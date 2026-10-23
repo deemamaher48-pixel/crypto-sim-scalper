@@ -13,10 +13,8 @@ export function movePts(p: MgrPos) {
 
 export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, ageSec = Infinity, bePts: number = MGR.bePts): MgrDecision {
   const long = p.type === "BUY";
-  // Grace period (60s): only exception is a closed bar through EMA21 against us.
+  // Grace period: never close a fresh trade; the stop loss handles risk.
   if (ageSec < MGR.graceSec) {
-    const cl = bars.map(b => b.close), m = cl.length - 1, e = ema(cl, 21)[m];
-    if (m >= 22 && Number.isFinite(e) && (long ? cl[m]! < e! : cl[m]! > e!) && movePts(p) < 0) return { action: "CLOSE", reason: "ema21_break_grace" };
     return { action: "hold", reason: "grace" };
   }
   const move = movePts(p);
@@ -40,10 +38,10 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
     const avg3 = bars.slice(-3).reduce((a, b) => a + rng(b), 0) / 3;
     stall = avg20 > 0 && avg3 < MGR.stallFrac * avg20;
   }
+  // Profit guard only: losing trades are left to the broker stop loss (user rule).
+  void slDist;
   if (move >= MGR.exitMinPts && reversal) return { action: "CLOSE", reason: "reversal_lock_profit" };
-  if (slDist > 0 && move <= -MGR.lossCutFrac * slDist && against) return { action: "CLOSE", reason: "trend_flipped_cut_loss" };
-  if (move < 0 && flip) return { action: "CLOSE", reason: "momentum_flip_cut" };
-  if (stall && move >= -0.2 && move <= MGR.stallMaxPts) return { action: "CLOSE", reason: "stall_exit" };
+  if (stall && move > 0.3 && move <= MGR.stallMaxPts && secured) return { action: "CLOSE", reason: "stall_exit" };
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {

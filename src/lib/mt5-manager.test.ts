@@ -18,17 +18,17 @@ describe("mt5 manager", () => {
     const bars = [...flat.slice(0, 29), { open: 103, high: 103.05, low: 101, close: 101.1 }];
     expect(manageDecision(pos({ profit: 1.5 }), bars, false).action).toBe("CLOSE");
   });
-  it("cuts a losing trade on a strong opposite candle", () => {
+  it("leaves a losing trade to the stop loss on a strong opposite candle", () => {
     const bars = [...flat.slice(0, 29), { open: 103, high: 103.05, low: 101, close: 101.1 }];
-    expect(manageDecision(pos({ profit: -0.5 }), bars, false)).toMatchObject({ action: "CLOSE", reason: "momentum_flip_cut" });
+    expect(manageDecision(pos({ profit: -0.5 }), bars, false)).toMatchObject({ action: "hold" });
   });
-  it("exits a stalled trade near entry", () => {
+  it("does not close an unsecured stalled trade near entry", () => {
     const bars = [...flat.slice(0, 27), ...[0, 1, 2].map(() => ({ open: 102.8, high: 102.82, low: 102.79, close: 102.81 }))];
-    expect(manageDecision(pos({ profit: 0.1 }), bars, false)).toMatchObject({ action: "CLOSE", reason: "stall_exit" });
+    expect(manageDecision(pos({ profit: 0.1 }), bars, false)).toMatchObject({ action: "hold" });
   });
-  it("cuts inside the grace period when price closes through EMA21 against us", () => {
+  it("never closes inside the grace period", () => {
     const bars = [...flat.slice(0, 29), { open: 102, high: 102, low: 98, close: 98.5 }];
-    expect(manageDecision(pos({ profit: -1 }), bars, false, 20)).toMatchObject({ action: "CLOSE", reason: "ema21_break_grace" });
+    expect(manageDecision(pos({ profit: -1 }), bars, false, 20)).toMatchObject({ action: "hold" });
   });
   it("holds a small loss", () => expect(manageDecision(pos({ profit: -0.5 }), flat, false).action).toBe("hold"));
 });
