@@ -22,3 +22,22 @@ test("blocks a counter-trend buy on falling 1H unless 5m RSI < 30 or firm 5m buy
 test("never touches with-trend turbo trades", () => {
   expect(counterTrendGuard(bars(-1), [], "short", 20, null)).toBeNull();
 });
+
+import { bottomConfirmed } from "./htf-gate";
+const m5 = (lows: number[], lastUp = true) => lows.map((l, i) => {
+  const last = i === lows.length - 1;
+  return { open: last ? l + 0.2 : l + 1, close: last ? (lastUp ? l + 2 : l + 0.1) : l + 0.5, high: l + 2.2, low: l };
+});
+test("double bottom that holds allows a counter-trend buy", () => {
+  const lows = [...Array(10).fill(4010), 4000, 4010, ...Array(9).fill(4008), 4000.3];
+  expect(bottomConfirmed(m5(lows), Array(22).fill(40), "long")).toBe("قاع مزدوج 5د صمد");
+});
+test("new low without divergence or turn is not a confirmed bottom", () => {
+  const lows = [...Array(10).fill(4010), 4000, 4010, ...Array(9).fill(4008), 3995];
+  expect(bottomConfirmed(m5(lows, false), Array(22).fill(40), "long")).toBeNull();
+});
+test("new low with higher RSI is a bullish divergence", () => {
+  const lows = [...Array(10).fill(4010), 4000, 4010, ...Array(9).fill(4008), 3997];
+  const r = Array(22).fill(40); r[10] = 25; r[21] = 35;
+  expect(bottomConfirmed(m5(lows), r, "long")).toBe("دايفرجنس صاعد 5د");
+});
