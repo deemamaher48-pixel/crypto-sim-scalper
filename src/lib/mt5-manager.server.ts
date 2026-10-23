@@ -106,8 +106,8 @@ export async function verifyProtective(db: any, positions: MgrPos[], snapAt?: st
     const pre = Number(/bal:(-?[\d.]+)/.exec(c.comment ?? "")?.[1]);
     const real = ok && c.action !== "BREAKEVEN" && Number.isFinite(pre) && typeof balance === "number" ? Math.round((balance - pre) * 100) / 100 : null;
     const pl = real === null ? "" : `\n💰 الربح الفعلي من MT5: ${real >= 0 ? "+" : ""}${real.toFixed(2)}$\n🏦 الرصيد: ${balance!.toFixed(2)}$`;
-    const why = whyOf(c.comment);
-    const msg = ok ? `✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
+    const { why, lesson } = whyOf(c.comment);
+    const msg = ok ? `✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
   }
 }
