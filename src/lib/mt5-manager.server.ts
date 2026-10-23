@@ -15,7 +15,16 @@ const WHY: Record<string, string> = {
   stall_exit: "السوق ركد 3 شمعات بدون حركة والصفقة قريبة من الدخول — خرجنا بدون خسارة بدل ما نعلق",
   tp_weak_take: "الصفقة قريبة من الهدف والزخم ضعف — أخذنا الربح قبل ما يتراجع السعر",
 };
-const whyOf = (comment?: string) => { const r = String(comment ?? "").split(" ")[3] ?? ""; return WHY[r] ?? r; };
+// What went wrong + what the bot takes from it (self-learning pauses a side after 2 straight losses).
+const LESSON: Record<string, string> = {
+  ema21_break_grace: "❌ الغلط: دخلنا بدري قبل ما تتأكد الشمعة مع الترند\n📚 اتعلّم: إذا تكررت خسارتين بنفس الاتجاه بيوقف هالاتجاه مؤقتًا وبيستنى تأكيد أقوى",
+  momentum_flip_cut: "❌ الغلط: الزخم انقلب بعد الدخول — الإشارة ما صمدت\n📚 اتعلّم: بعد خسارتين بنفس الاتجاه بيوقفه، وإذا نسبة النجاح ضعفت بيطلب إشارات أقوى",
+  trend_flipped_cut_loss: "❌ الغلط: الترند الصغير انقلب ضدنا\n📚 اتعلّم: بيشدّد فلتر ترند الساعة و5 دقائق بعد الخسارة",
+  stall_exit: "ℹ️ ما في غلط كبير — السوق ركد\n📚 اتعلّم: خروج بدون خسارة ما بينحسب خسارة بالتعلّم",
+  reversal_lock_profit: "✅ ما في غلط — حمينا الربح من انعكاس",
+  tp_weak_take: "✅ ما في غلط — أخدنا الربح قبل ما يرجع السعر",
+};
+const whyOf = (comment?: string) => { const r = String(comment ?? "").split(" ")[3] ?? ""; return { why: WHY[r] ?? r, lesson: LESSON[r] ?? "" }; };
 
 // Bars cached briefly so the fast tracking loop stays within the price API rate limit.
 let barCache: { at: number; rows: any[] } | null = null;
