@@ -16,6 +16,9 @@ export function sessionAt(ms: number): Session {
   if (h < 13) return "LONDON_MID";
   if (h < 16) return "NY_OVERLAP";
   if (h < 20) return "NY_LATE";
+  // Friday exception (user choice): stay active until 20:45 UTC, right before the weekly close.
+  const d = new Date(ms);
+  if (d.getUTCDay() === 5 && h === 20 && d.getUTCMinutes() < 45) return "NY_LATE";
   return "ROLLOVER";
 }
 
@@ -101,7 +104,9 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
     if (bias === "long" && c.close > asia.high && bull && r < 75) return pick("long", 3, "TL", "كسر قمة آسيا");
     if (bias === "short" && c.close < asia.low && bear && r > 25) return pick("short", 3, "TL", "كسر قاع آسيا");
   }
-  if (!(x >= ENGINE.minAdx)) return { side: null, reason: `ADX ضعيف (${Number.isFinite(x) ? x.toFixed(0) : "-"})` };
+  // Friday exception (user choice): lower ADX bar so the bot stays active into the weekly close.
+  const minAdx = new Date().getUTCDay() === 5 ? 10 : ENGINE.minAdx;
+  if (!(x >= minAdx)) return { side: null, reason: `ADX ضعيف (${Number.isFinite(x) ? x.toFixed(0) : "-"})` };
   const strong = x > 25 && (session === "NY_OVERLAP" || session === "LONDON_OPEN") ? 3 : 2;
   if (bias === "long" && up && (pullBuy || microUp) && bull) return pick("long", strong, "TT", microUp ? "كسر قمة مصغر مع الترند" : "تصحيح مرن مع الترند");
   if (bias === "short" && down && (pullSell || microDn) && bear) return pick("short", strong, "TT", microDn ? "كسر قاع مصغر مع الترند" : "تصحيح مرن مع الترند");
