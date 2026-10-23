@@ -36,7 +36,8 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
           const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:mt5_down").maybeSingle();
           const wasDown = (flag?.hits ?? 0) > 0;
           if (down !== wasDown) {
-            await supabaseAdmin.from("mt5_rate_limits").upsert({ bucket: "alert:mt5_down", hits: down ? 1 : 0, window_start: new Date().toISOString() });
+            await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_down");
+            await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:mt5_down", hits: down ? 1 : 0, window_start: new Date().toISOString() });
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
             await notifyOwners(down ? "🚨 تنبيه: السيرفر (VPS) أو الميتاتريدر فاصل! البوت ما رح يقدر ينفذ صفقات لحتى يرجع." : "✅ رجع الاتصال مع الميتاتريدر، البوت شغال طبيعي.");
           }
