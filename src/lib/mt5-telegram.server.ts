@@ -22,7 +22,10 @@ async function control() {
 
 export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }> {
   const d = await db();
-  const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+  const day0 = new Date(); day0.setUTCHours(0, 0, 0, 0);
+  // Manual reset (user choice): panel counts from the stored reset time when it is today.
+  const { data: rst } = await d.from("mt5_rate_limits").select("window_start").eq("bucket", "breaker_reset").maybeSingle();
+  const day = rst?.window_start && new Date(rst.window_start) > day0 ? new Date(rst.window_start) : day0;
   const [c, { data: st }, { data: cmds }, { count }, { data: first }] = await Promise.all([
     control(),
     d.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
@@ -30,12 +33,13 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     d.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).eq("status", "executed").gte("created_at", day.toISOString()),
     d.from("mt5_commands").select("comment").like("comment", "%bal:%").gte("created_at", day.toISOString()).order("created_at", { ascending: true }).limit(1),
   ]);
+  const startFromReset = day > day0;
   const p = st?.payload ?? {};
   const pos: any[] = Array.isArray(p.positions) ? p.positions : [];
   const posLines = pos.map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${x.volume} @ ${x.price_open}  ${Number(x.profit) >= 0 ? "🟢 +" : "🔴 "}${x.profit}$`).join("\n") || "لا يوجد — بانتظار فرصة";
   // Clean history: only executed commands, no technical errors or failed retries.
   const lines = (cmds ?? []).map((x: any) => `${String(x.created_at).slice(11, 16)}  ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""}`).join("\n") || "لا يوجد";
-  const startBal = Number(/bal:(-?[\d.]+)/.exec(first?.[0]?.comment ?? "")?.[1]);
+  const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
   const dayPl = p.balance != null && Number.isFinite(startBal) ? +(Number(p.balance) - startBal).toFixed(2) : null;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
   const text = [
