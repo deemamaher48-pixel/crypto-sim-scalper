@@ -15,10 +15,21 @@ async function bars() {
   return barCache.rows;
 }
 
+// Only positions opened by the bot ("auto" entries); manual/Telegram/MT5-direct trades are never touched (user rule).
+export async function botPositions<T extends { ticket: number }>(db: any, positions: T[]): Promise<T[]> {
+  if (!positions.length) return [];
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data } = await db.from("mt5_commands").select("result").in("action", ["BUY", "SELL"]).like("comment", "auto%").eq("status", "executed").gte("created_at", since).limit(1000);
+  const mine = new Set((data ?? []).map((r: any) => Number(r.result?.ticket)).filter(Boolean));
+  return positions.filter((p) => mine.has(Number(p.ticket)));
+}
+
 // One managing command per ticket per 30 seconds.
-export async function manageOpenPositions(db: any, positions: MgrPos[], balance?: number) {
+export async function manageOpenPositions(db: any, allPositions: MgrPos[], balance?: number) {
   const { data: ctl } = await db.from("mt5_control").select("auto_manage").eq("id", 1).maybeSingle();
   if (ctl && ctl.auto_manage === false) return [{ action: "hold", reason: "auto_manage_off" }];
+  const positions = await botPositions(db, allPositions);
+  if (!positions.length) return [];
   const rows = await bars();
   const out = [];
   for (const p of positions) {

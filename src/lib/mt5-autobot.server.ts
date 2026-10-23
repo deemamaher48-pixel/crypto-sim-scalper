@@ -63,10 +63,12 @@ async function tick() {
   // Live MT5 snapshot (relay posts every ~20s): don't spam entries while a position is open.
   const { data: st } = await (db as any).from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   const fresh = st?.updated_at && Date.now() - Date.parse(st.updated_at) < 120_000;
-  const positions: any[] = fresh && Array.isArray(st.payload?.positions) ? st.payload.positions : [];
+  const allPositions: any[] = fresh && Array.isArray(st.payload?.positions) ? st.payload.positions : [];
+  // Manual trades never occupy bot slots or get managed (user rule).
+  const { botPositions, manageOpenPositions } = await import("@/lib/mt5-manager.server");
+  const positions: any[] = await botPositions(db, allPositions);
   let managed: unknown = undefined;
   if (positions.length > 0) {
-    const { manageOpenPositions } = await import("@/lib/mt5-manager.server");
     managed = await manageOpenPositions(db, positions, typeof st.payload?.balance === "number" ? st.payload.balance : undefined);
   }
   // Two slots: one swing + one turbo. SNIPER keeps the old one-position rule.
@@ -89,9 +91,8 @@ async function tick() {
       return { side: (r.action === "BUY" ? "long" : "short") as "long" | "short", bal: manual ? 0 : Number(/bal:(-?[\d.]+)/.exec(r.comment ?? "")?.[1]), manual };
     }).filter((e: any) => e.manual || Number.isFinite(e.bal));
     const outs = outcomesFrom(entries, bal);
-    const firstBot = entries.find((e: any) => !e.manual);
-    const cb = firstBot ? circuitBreaker(botBalances(firstBot.bal, outs)) : null;
-    if (cb) return { action: "blocked", reason: cb };
+    // Loss-streak circuit breaker disabled (user choice): bot keeps trading normally.
+    void circuitBreaker; void botBalances;
     adapt = adaptTurbo(outs);
     lastPnl = outs.at(-1)?.pnl;
   }
