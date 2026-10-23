@@ -28,6 +28,19 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         await trackLoop(supabaseAdmin).catch(e => console.error("trackLoop", e));
         const { refreshRoadmap } = await import("@/lib/ai-roadmap.server");
         await refreshRoadmap(supabaseAdmin).catch(e => console.error("roadmap", e));
+        // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
+        try {
+          const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
+          const age = st ? Date.now() - new Date(st.updated_at).getTime() : Infinity;
+          const down = age > 3 * 60_000 || (st?.payload as { connected?: boolean } | null)?.connected === false;
+          const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:mt5_down").maybeSingle();
+          const wasDown = (flag?.hits ?? 0) > 0;
+          if (down !== wasDown) {
+            await supabaseAdmin.from("mt5_rate_limits").upsert({ bucket: "alert:mt5_down", hits: down ? 1 : 0, window_start: new Date().toISOString() });
+            const { notifyOwners } = await import("@/lib/mt5-telegram.server");
+            await notifyOwners(down ? "🚨 تنبيه: السيرفر (VPS) أو الميتاتريدر فاصل! البوت ما رح يقدر ينفذ صفقات لحتى يرجع." : "✅ رجع الاتصال مع الميتاتريدر، البوت شغال طبيعي.");
+          }
+        } catch (e) { console.error("mt5 watchdog", e); }
         const failed = results.filter((r) => r.status === "rejected").length;
         return Response.json({ users: tasks.length, failed });
       },
