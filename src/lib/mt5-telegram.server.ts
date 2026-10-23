@@ -39,7 +39,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const posLines = pos.map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${x.volume} @ ${x.price_open}  ${Number(x.profit) >= 0 ? "🟢 +" : "🔴 "}${x.profit}$`).join("\n") || "لا يوجد — بانتظار فرصة";
   // Clean history: only executed commands, no technical errors or failed retries.
   const lines = (cmds ?? []).map((x: any) => `${String(x.created_at).slice(11, 16)}  ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""}`).join("\n") || "لا يوجد";
-  const startBal = Number(/bal:(-?[\d.]+)/.exec(first?.[0]?.comment ?? "")?.[1]);
+  const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
   const dayPl = p.balance != null && Number.isFinite(startBal) ? +(Number(p.balance) - startBal).toFixed(2) : null;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
   const text = [
