@@ -176,6 +176,11 @@ async function tick() {
     }
     side = sig.side;
     if (adapt.blockSide === side && sig.score < 3) return { action: "wait", reason: `learn: ${adapt.note}` };
+    // AI roadmap (background plan, zero latency): skip turbo entries against a fresh confident AI direction.
+    const { readRoadmap } = await import("@/lib/ai-roadmap.server");
+    const { roadmapGate } = await import("@/lib/ai-roadmap");
+    const rmBlock = roadmapGate(await readRoadmap(db).catch(() => null), side!, Date.now());
+    if (rmBlock) return { action: "wait", reason: rmBlock };
     // User SL/TP points stay maximums.
     const slPts = Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts)), tpPts = Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
     const d = side === "long" ? 1 : -1;
