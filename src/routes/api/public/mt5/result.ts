@@ -36,12 +36,12 @@ export const Route = createFileRoute("/api/public/mt5/result")({
             try { const { notifyFollowers } = await import("@/lib/mt5-telegram.server"); await notifyFollowers(msg); } catch (e) { console.error("followers", e); }
           }
           // Success is NOT announced here: the relay's ack can lie. verifyProtective() confirms from the live broker snapshot.
-          if (!r.success && (String(c.comment ?? "").startsWith("mgr ") || String(c.comment ?? "").startsWith("telegram "))) {
-            const name: Record<string, string> = { CLOSE: "الإغلاق", CLOSE_PARTIAL: "الإغلاق الجزئي", BREAKEVEN: "التأمين" };
-            if (name[c.action]) {
-              const msg = `⚠️ فشل ${name[c.action]} على MT5\n🎫 ${c.ticket || "كل الصفقات"}\nالسبب: ${r.error ?? "غير معروف"}`;
-              try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
-            }
+          // Any failed command alerts the owners (user rule: never fail silently).
+          if (!r.success) {
+            const name: Record<string, string> = { BUY: "فتح شراء", SELL: "فتح بيع", CLOSE: "الإغلاق", CLOSE_PARTIAL: "الإغلاق الجزئي", BREAKEVEN: "التأمين" };
+            const why = r.error === "ea_not_running" ? "الميتاتريدر فاصل أو الإكسبيرت واقف على الـ VPS — لازم إعادة تشغيل" : (r.error ?? "غير معروف");
+            const msg = `⚠️ تنبيه: ${name[c.action] ?? c.action} ما تنفذ على MT5!\n${c.lot ? `📦 اللوت: ${c.lot}\n` : ""}🎫 ${c.ticket || "-"}\nالسبب: ${why}`;
+            try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
           }
           return Response.json({ ok: true });
         }
