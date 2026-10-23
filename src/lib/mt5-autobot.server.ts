@@ -154,9 +154,18 @@ async function tick() {
     const { rsi } = await import("@/lib/trading");
     const heavy = sig.side ? needsHeavyGate(lastPnl, m5rows, sig.side) : false;
     let blocked = sig.side ? (heavy ? (m5Gate(m5rows, sig.side) ?? htfGate(h1, sig.side)) : null) : sig.reason;
+    let counter: string | null = null;
     if (!blocked && sig.side && m5rows.length > 20) {
-      const r5 = rsi(m5rows.map((k: any) => k.close), 14).at(-1) ?? 50;
-      blocked = counterTrendGuard(h1, m5rows, sig.side, r5, firm(m5rows));
+      const r5arr = rsi(m5rows.map((k: any) => k.close), 14);
+      const r5 = r5arr.at(-1) ?? 50;
+      blocked = counterTrendGuard(h1, m5rows, sig.side, r5, firm(m5rows), r5arr);
+      const { isCounterTrend, bottomConfirmed } = await import("@/lib/htf-gate");
+      if (!blocked && isCounterTrend(h1, sig.side)) counter = bottomConfirmed(m5rows, r5arr, sig.side) ?? "عكس ترند الساعة";
+    }
+    // Counter-trend trades that pass: half lot (min 0.01) and a quick stop (≤1.5 pts, user rule).
+    if (counter && !blocked) {
+      lot = Math.max(0.01, +(Number(ctl.lot ?? AUTO.lot) / 2).toFixed(2));
+      sig = { ...sig, slPts: Math.min(sig.slPts, 1.5), tpPts: Math.min(sig.tpPts, 2.5), reason: `${sig.reason} | ↩️ ${counter} (لوت مخفف)` };
     }
     // Reversal engine (user rule): firm 5m + 1H = quick scalp; firm 15m body + 4H = strong. Lets the bot flip after a stop.
     if (blocked) {

@@ -32,13 +32,46 @@ export function htfGate(h1: Bar[], side: "long" | "short"): string | null {
   return null;
 }
 
-/** Always-on light guard: a turbo trade against the 1H trend needs an extreme 5m RSI (<30 buy / >70 sell)
- *  or a firm 5m candle in its own direction. With-trend trades are never touched. */
-export function counterTrendGuard(h1: Bar[], m5: { open: number; high: number; low: number; close: number }[], side: "long" | "short", m5Rsi: number, firmSide: "long" | "short" | null): string | null {
+/** True when the trade is against the 1H trend (used to shrink lot/stop on allowed counter trades). */
+export function isCounterTrend(h1: Bar[], side: "long" | "short"): boolean {
+  const t1 = trend(h1, 21, 50);
+  return !!t1 && t1 !== side;
+}
+
+/** Smart floor/ceiling check on 5m: re-test (double bottom/top holding the prior extreme) or RSI divergence.
+ *  Looks at the last 20 bars split into an older and a recent half. */
+export function bottomConfirmed(m5: Bar[], rsiArr: number[], side: "long" | "short"): string | null {
+  const n = m5.length;
+  if (n < 22 || rsiArr.length < n) return null;
+  const a = m5.slice(n - 20, n - 8), b = m5.slice(n - 8);
+  const ra = rsiArr.slice(n - 20, n - 8), rb = rsiArr.slice(n - 8);
+  const last = m5[n - 1]!;
+  const avgRange = m5.slice(n - 14).reduce((s, k) => s + (k.high - k.low), 0) / 14;
+  if (side === "long") {
+    const lowA = Math.min(...a.map((k) => k.low)), lowB = Math.min(...b.map((k) => k.low));
+    const iA = a.findIndex((k) => k.low === lowA), iB = b.findIndex((k) => k.low === lowB);
+    const turning = last.close > (last.open ?? last.close) && last.close > lowB + avgRange * 0.5;
+    if (!turning) return null;
+    if (lowB < lowA && rb[iB]! > ra[iA]! + 2) return "دايفرجنس صاعد 5د";
+    if (Math.abs(lowB - lowA) <= avgRange * 0.6) return "قاع مزدوج 5د صمد";
+  } else {
+    const hiA = Math.max(...a.map((k) => k.high)), hiB = Math.max(...b.map((k) => k.high));
+    const iA = a.findIndex((k) => k.high === hiA), iB = b.findIndex((k) => k.high === hiB);
+    const turning = last.close < (last.open ?? last.close) && last.close < hiB - avgRange * 0.5;
+    if (!turning) return null;
+    if (hiB > hiA && rb[iB]! < ra[iA]! - 2) return "دايفرجنس هابط 5د";
+    if (Math.abs(hiB - hiA) <= avgRange * 0.6) return "قمة مزدوجة 5د صمدت";
+  }
+  return null;
+}
+
+/** Always-on light guard: a turbo trade against the 1H trend needs an extreme 5m RSI (<30 buy / >70 sell),
+ *  a firm 5m candle in its own direction, or a confirmed 5m floor/ceiling (re-test or divergence). */
+export function counterTrendGuard(h1: Bar[], m5: { open: number; high: number; low: number; close: number }[], side: "long" | "short", m5Rsi: number, firmSide: "long" | "short" | null, rsiArr: number[] = []): string | null {
   const t1 = trend(h1, 21, 50);
   if (!t1 || t1 === side) return null;
   if (side === "long" ? m5Rsi < 30 : m5Rsi > 70) return null;
   if (firmSide === side) return null;
-  void m5;
+  if (bottomConfirmed(m5, rsiArr, side)) return null;
   return side === "long" ? "ترند الساعة هابط — ما منشتري على ارتداد دقيقة" : "ترند الساعة صاعد — ما منبيع على تصحيح دقيقة";
 }
