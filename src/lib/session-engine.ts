@@ -105,7 +105,7 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
     if (bias === "short" && c.close < asia.low && bear && r > 25) return pick("short", 3, "TL", "كسر قاع آسيا");
   }
   // Friday exception (user choice): lower ADX bar so the bot stays active into the weekly close.
-  const minAdx = new Date(c.time ?? Date.now()).getUTCDay() === 5 ? 10 : ENGINE.minAdx;
+  const minAdx = new Date().getUTCDay() === 5 ? 10 : ENGINE.minAdx;
   if (!(x >= minAdx)) return { side: null, reason: `ADX ضعيف (${Number.isFinite(x) ? x.toFixed(0) : "-"})` };
   const strong = x > 25 && (session === "NY_OVERLAP" || session === "LONDON_OPEN") ? 3 : 2;
   if (bias === "long" && up && (pullBuy || microUp) && bull) return pick("long", strong, "TT", microUp ? "كسر قمة مصغر مع الترند" : "تصحيح مرن مع الترند");
