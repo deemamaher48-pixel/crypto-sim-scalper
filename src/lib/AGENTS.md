@@ -14,3 +14,4 @@
 - Nightly Telegram report (pure daily-report.ts, /api/public/jobs/daily-report 21:00 UTC) takes per-trade P&L from EA snapshot deals, else balance-diff estimate — broker is truth.
 - TURBO counterTrendGuard (htf-gate.ts) always on: vs 1H trend needs 5m RSI <30/>70, firm 5m candle, or a confirmed 5m floor/ceiling (double bottom/top or RSI divergence); allowed counter-trend trades use half lot and SL ≤1.5/TP ≤2.5 — stops dip-catching without freezing.
 - MT5 manager is a profit guard only: losing/fresh trades are never closed early by it, the broker stop loss handles losses — avoids entry/exit contradiction (user rule).
+- MT5 TURBO AI roadmap (pure src/lib/ai-roadmap.ts): bot-tick refreshes a background AI bias every 25 min into mt5_rate_limits; turbo only skips entries against a fresh (<45m) ≥70% bias, fail-open — AI insight without entry latency.

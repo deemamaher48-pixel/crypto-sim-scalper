@@ -26,6 +26,8 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         for (const task of tasks) results.push(...await Promise.allSettled([task()]));
         const { trackLoop } = await import("@/lib/mt5-manager.server");
         await trackLoop(supabaseAdmin).catch(e => console.error("trackLoop", e));
+        const { refreshRoadmap } = await import("@/lib/ai-roadmap.server");
+        await refreshRoadmap(supabaseAdmin).catch(e => console.error("roadmap", e));
         const failed = results.filter((r) => r.status === "rejected").length;
         return Response.json({ users: tasks.length, failed });
       },
