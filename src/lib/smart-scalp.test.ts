@@ -46,3 +46,14 @@ d2("smartBracket for BTC", () => {
     e2(smartBracket("long", 60000, 100, false).stop).toBeCloseTo(59850);
   });
 });
+
+import { inWeekendClose } from "./smart-scalp";
+describe("weekend close", () => {
+  it("blocks Fri 21:00 UTC to Sun 22:00 UTC", () => {
+    expect(inWeekendClose(Date.UTC(2026, 9, 23, 20, 59))).toBe(false); // Fri
+    expect(inWeekendClose(Date.UTC(2026, 9, 23, 21, 0))).toBe(true);
+    expect(inWeekendClose(Date.UTC(2026, 9, 24, 2, 20))).toBe(true); // Sat
+    expect(inWeekendClose(Date.UTC(2026, 9, 25, 21, 59))).toBe(true); // Sun
+    expect(inWeekendClose(Date.UTC(2026, 9, 25, 22, 0))).toBe(false);
+  });
+});
