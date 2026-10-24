@@ -80,6 +80,12 @@ export function inRolloverWindow(ms: number) {
   return h >= 23 || h < 1;
 }
 
+/** Gold weekend close: Friday 21:00 UTC → Sunday 22:00 UTC, no entries at all. */
+export function inWeekendClose(ms: number) {
+  const d = new Date(ms), wd = d.getUTCDay(), h = d.getUTCHours();
+  return wd === 6 || (wd === 5 && h >= 21) || (wd === 0 && h < 22);
+}
+
 /** SL 1.5×ATR (clamped to $1.5–$4 for gold only), TP1 1.5×ATR, TP2 3×ATR. */
 export function smartBracket(side: Side, entry: number, a: number, gold = true) {
   const d = side === "long" ? 1 : -1;

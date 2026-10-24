@@ -1,4 +1,4 @@
-import { inRolloverWindow } from "@/lib/smart-scalp";
+import { inRolloverWindow, inWeekendClose } from "@/lib/smart-scalp";
 import { sniperLiteBracket, sniperLiteSignal } from "@/lib/sniper-lite";
 import { asianRange, dailyPivot, engineTurbo, pivotBias, sessionAt } from "@/lib/session-engine";
 import { aiReviewTrade } from "@/lib/ai-analyst.server";
@@ -12,6 +12,7 @@ import { NEWS, newsPhase } from "@/lib/news-window";
 const BLOCK_AR: Record<string, string> = {
   emergency_stop: "⛔ قاطع الطوارئ مفعّل — البوت ما رح يفتح صفقات لحتى تشغّليه",
   rollover: "🌙 وقت التسوية اليومية (2-4 فجراً بالشام) — سبريد عالي، البوت بيرجع لحاله بعدها",
+  weekend: "😴 السوق مسكّر عطلة الأسبوع — البوت نايم وبيرجع لحاله ليل الأحد",
   daily_limit: "📊 وصلنا الحد اليومي لعدد الصفقات",
   loss_streak_3: "🛡️ 3 خسائر حقيقية ورا بعض — صمام الأمان وقّف الدخول لحماية الحساب",
   daily_loss_limit: "🛡️ وصلت خسارة اليوم 20$ — توقف لحماية الحساب لبكرا",
@@ -48,6 +49,7 @@ async function tick() {
   const { data: ctl } = await (db as any).from("mt5_control").select("emergency_stop,strategy,lot,tp_points,sl_points,max_per_day").eq("id", 1).maybeSingle();
   if (!ctl || ctl.emergency_stop) return { action: "idle", reason: "emergency_stop" };
   const strategy = (ctl as { strategy?: string }).strategy ?? AUTO.strategy;
+  if (inWeekendClose(Date.now())) return { action: "idle", reason: "weekend" };
   if (inRolloverWindow(Date.now())) return { action: "idle", reason: "rollover" };
 
   const since = new Date(Date.now() - AUTO.minGapMin * 60_000).toISOString();
