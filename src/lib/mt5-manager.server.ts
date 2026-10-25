@@ -46,8 +46,12 @@ export async function botPositions<T extends { ticket: number }>(db: any, positi
 
 // One managing command per ticket per 30 seconds.
 export async function manageOpenPositions(db: any, allPositions: MgrPos[], balance?: number) {
-  const { data: ctl } = await db.from("mt5_control").select("auto_manage").eq("id", 1).maybeSingle();
-  if (ctl && ctl.auto_manage === false) return [{ action: "hold", reason: "auto_manage_off" }];
+  const { data: ctl, error: controlError } = await db.from("mt5_control").select("auto_manage").eq("id", 1).maybeSingle();
+  if (controlError || typeof ctl?.auto_manage !== "boolean") {
+    console.error("mgr control unavailable", controlError?.code ?? "missing_auto_manage");
+    return [{ action: "hold", reason: "auto_manage_unavailable" }];
+  }
+  if (ctl.auto_manage === false) return [{ action: "hold", reason: "auto_manage_off" }];
   const positions = await botPositions(db, allPositions);
   if (!positions.length) return [];
   const rows = await bars();

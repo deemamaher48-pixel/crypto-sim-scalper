@@ -158,6 +158,7 @@ export type Database = {
       mt5_control: {
         Row: {
           allowed_symbols: string[]
+          auto_manage: boolean
           emergency_stop: boolean
           id: number
           lot: number
@@ -171,6 +172,7 @@ export type Database = {
         }
         Insert: {
           allowed_symbols?: string[]
+          auto_manage?: boolean
           emergency_stop?: boolean
           id?: number
           lot?: number
@@ -184,6 +186,7 @@ export type Database = {
         }
         Update: {
           allowed_symbols?: string[]
+          auto_manage?: boolean
           emergency_stop?: boolean
           id?: number
           lot?: number
