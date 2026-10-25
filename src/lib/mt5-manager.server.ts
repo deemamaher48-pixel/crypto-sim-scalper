@@ -113,6 +113,11 @@ export async function verifyProtective(db: any, positions: MgrPos[], snapAt?: st
     const { why, lesson } = whyOf(c.comment);
     const msg = ok ? `✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
+    // Followers: read-only confirmed close / profit-lock notices (no buttons, no balance).
+    if (ok) {
+      const fmsg = c.action === "CLOSE" ? `🏁 تم إغلاق الصفقة${real !== null ? `\n${real >= 0 ? "🟢 ربح" : "🔴 خسارة"}` : ""}` : c.action === "CLOSE_PARTIAL" ? "💰 تم حجز جزء من الأرباح" : "🔒 تم تأمين الصفقة على سعر الدخول";
+      try { const { notifyFollowers } = await import("@/lib/mt5-telegram.server"); await notifyFollowers(fmsg); } catch (e) { console.error("followers", e); }
+    }
   }
 }
 
