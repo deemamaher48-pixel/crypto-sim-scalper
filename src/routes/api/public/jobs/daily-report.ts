@@ -20,8 +20,11 @@ export const Route = createFileRoute("/api/public/jobs/daily-report")({
         const cmds = ((all ?? []) as any[]).map((r) => ({ action: r.action, comment: r.comment, ticket: Number(r.result?.ticket ?? r.ticket) || 0 }));
         const deals = Array.isArray(p.deals) ? p.deals as BrokerDeal[] : null;
         const { trades, start, exact } = buildReportTrades(cmds, deals, end);
-        const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-        await notifyOwners(dailyReport(trades, start, end) + (exact ? "\n✅ أرباح الصفقات من MT5 مباشرة" : "\nℹ️ أرباح الصفقات تقديرية (حدّثوا الإكسبيرت للأرقام الدقيقة)"));
+        const { notifyOwners, notifyFollowers } = await import("@/lib/mt5-telegram.server");
+        const report = dailyReport(trades, start, end);
+        await notifyOwners(report + (exact ? "\n✅ أرباح الصفقات من MT5 مباشرة" : "\nℹ️ أرباح الصفقات تقديرية (حدّثوا الإكسبيرت للأرقام الدقيقة)"));
+        // Followers get the same report as plain text, without control buttons.
+        try { await notifyFollowers(report); } catch (e) { console.error("followers report", e); }
         return Response.json({ ok: true, trades: trades.length });
       },
     },
