@@ -34,6 +34,9 @@ export const Route = createFileRoute("/api/public/mt5/result")({
             const side = c.action === "BUY" ? "🟢 شراء" : "🔴 بيع";
             const msg = `📢 دخلنا صفقة جديدة\n${side} ${c.symbol ?? "XAUUSD"}\n📦 اللوت: ${c.lot ?? "-"}${r.price ? `\n💲 سعر الدخول: ${r.price}` : ""}`;
             try { const { notifyFollowers } = await import("@/lib/mt5-telegram.server"); await notifyFollowers(msg); } catch (e) { console.error("followers", e); }
+            const kind = String(c.comment ?? "").startsWith("auto") ? (String(c.comment).includes(" SW ") ? "سوينغ" : "تيربو") : "يدوي";
+            const omsg = `✅ تأكيد من MT5: انفتحت الصفقة فعلياً\n${side} ${c.symbol ?? "XAUUSD"} | 📦 ${c.lot ?? "-"}\n🎫 ${r.ticket || "-"}${r.price ? `\n💲 سعر التنفيذ: ${r.price}` : ""}\n🧠 ${kind}`;
+            try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(omsg); } catch (e) { console.error("notify", e); }
           }
           // Success is NOT announced here: the relay's ack can lie. verifyProtective() confirms from the live broker snapshot.
           // Any failed command alerts the owners (user rule: never fail silently).
