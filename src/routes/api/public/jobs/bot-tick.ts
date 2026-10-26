@@ -32,10 +32,20 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         try {
           const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
           const age = st ? Date.now() - new Date(st.updated_at).getTime() : Infinity;
-          const down = age > 45_000 || (st?.payload as { connected?: boolean } | null)?.connected === false;
+          const rawDown = age > 45_000 || (st?.payload as { connected?: boolean } | null)?.connected === false;
           const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:mt5_down").maybeSingle();
           const wasDown = (flag?.hits ?? 0) > 0;
+          // Wine causes short freezes: only alert after the outage lasts 2+ consecutive ticks (~2 min).
+          const { data: sus } = await supabaseAdmin.from("mt5_rate_limits").select("window_start").eq("bucket", "alert:mt5_suspect").maybeSingle();
+          let down = wasDown ? rawDown : false;
+          if (rawDown && !wasDown) {
+            if (!sus) await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:mt5_suspect", hits: 1, window_start: new Date().toISOString() });
+            else if (Date.now() - new Date(sus.window_start).getTime() >= 100_000) down = true;
+          } else if (!rawDown && sus) {
+            await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_suspect");
+          }
           if (down !== wasDown) {
+            await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_suspect");
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_down");
             await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:mt5_down", hits: down ? 1 : 0, window_start: new Date().toISOString() });
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
