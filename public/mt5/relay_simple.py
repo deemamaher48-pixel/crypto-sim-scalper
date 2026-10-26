@@ -5,8 +5,13 @@ from datetime import datetime
 from pathlib import Path
 
 BASE = "https://crypto-sim-scalper.lovable.app/api/public/mt5"
-HOME = Path("/home/mt5/bridge")
-FILES = Path("/home/mt5/.wine/drive_c/users/mt5/AppData/Roaming/MetaQuotes/Terminal/Common/Files")
+if os.name == "nt":  # native Windows VPS
+    HOME = Path(os.environ.get("USERPROFILE", "C:/")) / "mt5_bridge"
+    FILES = Path(os.environ["APPDATA"]) / "MetaQuotes" / "Terminal" / "Common" / "Files"
+else:
+    HOME = Path("/home/mt5/bridge")
+    FILES = Path("/home/mt5/.wine/drive_c/users/mt5/AppData/Roaming/MetaQuotes/Terminal/Common/Files")
+for _d in ("logs", "state"): (HOME / _d).mkdir(parents=True, exist_ok=True)
 DONE = HOME / "state" / "simple_done.json"
 PENDING_RESULTS = HOME / "state" / "simple_results.json"
 DRY = "--dry-run" in sys.argv
