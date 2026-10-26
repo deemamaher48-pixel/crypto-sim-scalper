@@ -177,6 +177,10 @@ async function tick() {
       sig = { side: rv.side, slPts: rv.slPts, tpPts: rv.tpPts, score: rv.score, reason: rv.reason, tag: rv.strong ? "REV+" : "REV" };
     }
     side = sig.side;
+    // Pullback gate (user rule): don't buy/sell the tip of an impulse candle; wait for a retest of 1m EMA9.
+    const { pullbackGate } = await import("@/lib/pullback");
+    const pb = pullbackGate(c1, price, side!);
+    if (pb) return { action: "wait", reason: pb };
     if (adapt.blockSide === side && sig.score < 3) return { action: "wait", reason: `learn: ${adapt.note}` };
     // AI roadmap (background plan, zero latency): skip turbo entries against a fresh confident AI direction.
     const { readRoadmap } = await import("@/lib/ai-roadmap.server");

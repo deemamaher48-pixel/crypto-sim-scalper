@@ -17,3 +17,4 @@
 - MT5 TURBO AI roadmap (pure src/lib/ai-roadmap.ts): bot-tick refreshes a background AI bias every 25 min into mt5_rate_limits; turbo only skips entries against a fresh (<45m) ≥70% bias, fail-open — AI insight without entry latency.
 - MT5 failures and VPS/MT5 disconnects always alert owners on Telegram (result.ts + bot-tick watchdog) — user rule: never fail silently.
 - MT5 position management requires an explicit true mt5_control.auto_manage value; disabled, missing, or failed control reads stop management before command access — prevents a broken off-switch from managing live positions.
+- TURBO entries pass pure src/lib/pullback.ts (price must be back near 1m EMA9) and reversal entries need a second 5m candle confirming the firm signal bar (confirmed() in reversal.ts) — user rule: no entering at the tip of an impulse.
