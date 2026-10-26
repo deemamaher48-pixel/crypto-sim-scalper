@@ -55,6 +55,11 @@ def iso(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 MAX_LOT = 0.10
 SNAPSHOT = FILES / "snapshot.json"
+STALE_SEC = 20  # EA rewrites snapshot every 5s; older than this = EA/MT5 frozen or closed
+
+def ea_alive():
+    try: return time.time() - SNAPSHOT.stat().st_mtime < STALE_SEC
+    except OSError: return False
 
 def check(c):
     if c.get("action") not in ACTIONS: return "bad_action"
@@ -97,11 +102,12 @@ def main():
     last_snap = 0
     while True:
         try:
-            if time.time() - last_snap >= 3 and SNAPSHOT.exists():  # live balance/positions for Telegram
-                snap = jload(SNAPSHOT, None)
-                if isinstance(snap, dict):
-                    st, _ = api("POST", "/status", snap)
-                    if st != 200: log.warning("status HTTP %s", st)
+            if time.time() - last_snap >= 3:  # live balance/positions; stale file = MT5 disconnected
+                snap = jload(SNAPSHOT, None) if SNAPSHOT.exists() else None
+                if not ea_alive() or not isinstance(snap, dict):
+                    snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
+                st, _ = api("POST", "/status", snap)
+                if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.time()
             for cid, body in list(outbox.items()):  # retry unsent results
                 st, _ = api("POST", "/result", body)
@@ -120,6 +126,7 @@ def main():
                     log.info("DRY would send %s %s %s lot=%s sl=%s tp=%s err=%s", cid, c["action"], c["symbol"], c.get("lot"), c.get("sl"), c.get("tp"), err)
                     done.add(cid); continue
                 done.add(cid); jsave(DONE, sorted(done))  # mark first: at-most-once
+                if not err and not ea_alive(): err = "mt5_not_connected"  # fail fast: EA silent, don't wait 35s
                 result = {"command_id": cid, "success": False, "error": err} if err else run_ea(c)
                 # Protective actions: retry twice if MT5 rejected (e.g. price moved during modify).
                 tries = 0
