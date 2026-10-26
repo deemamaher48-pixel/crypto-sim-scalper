@@ -37,8 +37,21 @@ function tr(bars: { close: number }[], f: number, s: number): "long" | "short" |
   return a > b && c[n]! > b ? "long" : a < b && c[n]! < b ? "short" : null;
 }
 
+/** Second-candle confirmation (user rule): the firm signal bar is the previous 5m bar; the last closed bar
+ *  must hold it — close on the signal side of its midpoint without breaking its far extreme. */
+export function confirmed(m5: Bar[]): "long" | "short" | null {
+  const sigBar = m5.at(-2), k = m5.at(-1);
+  if (!sigBar || !k) return null;
+  const side = firm(m5.slice(0, -1));
+  if (!side) return null;
+  const mid = (sigBar.high + sigBar.low) / 2;
+  if (side === "long" && k.close > mid && k.low > sigBar.low) return "long";
+  if (side === "short" && k.close < mid && k.high < sigBar.high) return "short";
+  return null;
+}
+
 export function reversalSignal(m5: Bar[], m15: Bar[], h1: Bar[]): Reversal {
-  const side = firm(m5);
+  const side = confirmed(m5);
   if (!side) return null;
   const opp = side === "long" ? "short" : "long";
   // Anti-chase: never sell into an oversold low / buy an overbought top.
