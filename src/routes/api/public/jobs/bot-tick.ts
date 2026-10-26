@@ -32,7 +32,7 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         try {
           const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
           const age = st ? Date.now() - new Date(st.updated_at).getTime() : Infinity;
-          const down = age > 3 * 60_000 || (st?.payload as { connected?: boolean } | null)?.connected === false;
+          const down = age > 45_000 || (st?.payload as { connected?: boolean } | null)?.connected === false;
           const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:mt5_down").maybeSingle();
           const wasDown = (flag?.hits ?? 0) > 0;
           if (down !== wasDown) {
