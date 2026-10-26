@@ -1,4 +1,4 @@
-// SimpleBridge v4 (momentum TP extension): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v5 (stable 1s timer): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -87,9 +87,16 @@ void Trail() {
 }
 datetime lastSnap = 0;
 
-int OnInit() { EventSetMillisecondTimer(100); trade.SetDeviationInPoints(50); return INIT_SUCCEEDED; }
-void OnTick() { OnTimer(); } // also pick up commands on every price tick
-void OnDeinit(const int r) { EventKillTimer(); }
+// v5 stable: calm 1s timer (Wine-safe), ticks throttled, never exits on errors.
+bool busy = false; ulong lastRun = 0;
+int OnInit() {
+   trade.SetDeviationInPoints(50);
+   if (!EventSetTimer(1)) { Print("SimpleBridge: timer failed, retrying on ticks"); }
+   WriteSnapshot();
+   return INIT_SUCCEEDED; // never fail init: keeps the EA on the chart
+}
+void OnTick() { if (GetTickCount64() - lastRun >= 1000) OnTimer(); } // at most once per second
+void OnDeinit(const int r) { EventKillTimer(); Print("SimpleBridge removed, reason=", r); }
 
 string Get(string &keys[], string &vals[], string k) {
    for (int i = 0; i < ArraySize(keys); i++) if (keys[i] == k) return vals[i];
@@ -232,11 +239,14 @@ void Handle(string file) {
 }
 
 void OnTimer() {
-   string name; long hf = FileFindFirst("cmd_*.txt", name, FILE_COMMON);
+   if (busy) return; busy = true; lastRun = GetTickCount64();
+   string names[]; string name; long hf = FileFindFirst("cmd_*.txt", name, FILE_COMMON);
    if (hf != INVALID_HANDLE) {
-      do { Handle(name); } while (FileFindNext(hf, name));
-      FileFindClose(hf);
+      do { int n = ArraySize(names); if (n >= 10) break; ArrayResize(names, n + 1); names[n] = name; } while (FileFindNext(hf, name));
+      FileFindClose(hf); // close the search before touching files (Wine-safe)
    }
+   for (int i = 0; i < ArraySize(names); i++) Handle(names[i]);
    Trail();
-   if (TimeLocal() - lastSnap >= 5) { WriteSnapshot(); lastSnap = TimeLocal(); }
+   if (TimeLocal() - lastSnap >= 3) { WriteSnapshot(); lastSnap = TimeLocal(); }
+   ResetLastError(); busy = false;
 }
