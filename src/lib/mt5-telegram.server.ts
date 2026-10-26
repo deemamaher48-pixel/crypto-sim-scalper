@@ -107,6 +107,10 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
   }
   if (k === "buy" || k === "sell") {
     const c = await control();
+    // Refuse instantly when MT5 isn't live (stale relay heartbeat or EA reported disconnected).
+    const { data: st } = await d.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
+    const live = st && Date.now() - Date.parse(st.updated_at) < 60_000 && (st.payload as { connected?: boolean } | null)?.connected !== false;
+    if (!live) return mt5Panel("🚨 ماني شايف الميتاتريدر هلق — الأمر ما انبعت.\nتأكدي إن MT5 مفتوح وزر Algo Trading أخضر والإكسبيرت شغال.");
     const { loadGoldKlines } = await import("@/functions/gold.functions");
     const kl = await loadGoldKlines({ interval: "1m" });
     const price = kl.rows[kl.rows.length - 1]!.close;
