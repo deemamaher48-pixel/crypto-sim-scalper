@@ -3,7 +3,7 @@
 import { adx, atr, ema, rsi, type Side } from "@/lib/trading";
 import type { Bar } from "@/lib/smart-scalp";
 
-export const SWING = { minSl: 3.5, maxSl: 5, minTp: 6, maxTp: 12, minRr: 2.0, minAdx: 18, look: 12, longRsi: [42, 70], shortRsi: [30, 58], beUsdPts: 4, lockStartPts: 8, lockPts: 4, posMinSl: 3.25 } as const;
+export const SWING = { minSl: 3.5, maxSl: 5, minTp: 6, maxTp: 12, minRr: 2.0, minAdx: 18, look: 12, longRsi: [42, 70], shortRsi: [30, 58], beUsdPts: 4, runnerPts: 5, lockStartPts: 8, lockPts: 4, posMinSl: 3.25 } as const;
 
 export type SwingSignal = { side: Side; stop: number; target: number; reason: string } | { side: null; reason: string };
 
@@ -38,8 +38,11 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   const recent = m15.slice(n - 2, n + 1);
   const bos = long ? Math.max(...recent.map((k) => k.high)) > Math.max(...prior.map((k) => k.high)) : Math.min(...recent.map((k) => k.low)) < Math.min(...prior.map((k) => k.low));
   if (!bos) return { side: null, reason: "سوينغ: لا كسر هيكل" };
+  // Flexible entry (user rule): a pullback to EMA21, or a firm momentum close in trend direction above/below EMA21 — no endless wait.
   const touched = long ? recent.some((k) => k.low <= e21 + at * 0.3) : recent.some((k) => k.high >= e21 - at * 0.3);
-  if (!touched) return { side: null, reason: "سوينغ: بانتظار ارتداد لـ EMA21" };
+  const body = Math.abs(bar.close - bar.open), rng = bar.high - bar.low;
+  const momentum = rng > 0 && body / rng >= 0.5 && (long ? bar.close > e21 : bar.close < e21) && Math.abs(bar.close - e21) <= at * 2.5;
+  if (!touched && !momentum) return { side: null, reason: "سوينغ: بانتظار ارتداد أو شمعة زخم" };
   const [lo, hi] = long ? SWING.longRsi : SWING.shortRsi;
   if (r < lo || r > hi) return { side: null, reason: `سوينغ: RSI ${r.toFixed(0)} خارج النطاق` };
   if (long ? bar.close <= bar.open : bar.close >= bar.open) return { side: null, reason: "سوينغ: شمعة التأكيد عكسية" };
@@ -49,9 +52,9 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   const hiH = h1.slice(-48).map((k) => (long ? k.high : k.low)).filter((v) => (long ? v > price + 1 : v < price - 1));
   const level = hiH.length ? (long ? Math.min(...hiH) : Math.max(...hiH)) : NaN;
   // The nearest 1H level becomes the target (just before it) instead of cancelling the trade.
-  let tpDist = Math.min(SWING.maxTp, slDist * 3);
-  if (Number.isFinite(level)) tpDist = Math.min(tpDist, Math.abs(level - price) - 0.5);
-  tpDist = +tpDist.toFixed(2);
+  // Old 1H highs no longer cancel the trade (user rule): the runner rides through them; level only noted.
+  void level;
+  const tpDist = +Math.min(SWING.maxTp, slDist * 3).toFixed(2);
   if (tpDist < SWING.minTp || tpDist / slDist < SWING.minRr) return { side: null, reason: "سوينغ: المقاومة قريبة كتير — عائد ضعيف" };
   return {
     side: trend,
@@ -67,10 +70,13 @@ export function isSwingPos(p: { price_open: number; sl: number }, entrySlDist?: 
   return d >= SWING.posMinSl;
 }
 
-/** Swing management: break-even at +4, then lock +4 once +8 is reached. */
-export function swingManage(p: { type: "BUY" | "SELL"; price_open: number; sl: number }, price: number): "hold" | "BREAKEVEN" {
+/** Swing runner (user rule): at +runnerPts bank all but 0.01, secure the rest at entry, then ride to the broker TP/trail. */
+export function swingManage(p: { type: "BUY" | "SELL"; price_open: number; sl: number; volume?: number }, price: number, partialDone = false): { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL"; reason: string; lot?: number } {
   const long = p.type === "BUY";
   const move = long ? price - p.price_open : p.price_open - price;
   const secured = p.sl > 0 && (long ? p.sl >= p.price_open : p.sl <= p.price_open);
-  return !secured && move >= SWING.beUsdPts ? "BREAKEVEN" : "hold";
+  const vol = p.volume ?? 0.01;
+  if (!partialDone && vol >= 0.02 && move >= SWING.runnerPts) return { action: "CLOSE_PARTIAL", reason: "swing_first_tp", lot: +(vol - 0.01).toFixed(2) };
+  if (!secured && (partialDone || move >= SWING.beUsdPts) && move >= 0.5) return { action: "BREAKEVEN", reason: "swing_secure" };
+  return { action: "hold", reason: "swing_ride" };
 }

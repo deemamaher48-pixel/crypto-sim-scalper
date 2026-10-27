@@ -119,7 +119,7 @@ async function tick() {
     m5rows = m5;
     if (pivot && m5.length) bias = pivotBias(m5[m5.length - 1]!.close, pivot);
   }
-  if (strategy === "TURBO_SCALP_1M" && !swingOpen && (ctl.swing_enabled ?? true) && session !== "NY_LATE" && session !== "ROLLOVER") {
+  if (strategy === "TURBO_SCALP_1M" && !swingOpen && (ctl.swing_enabled ?? true) && session !== "ROLLOVER") {
     const sw = swingSignal(m15, h1, price);
     swingWait = sw.reason;
     if (sw.side && bias && sw.side !== bias) swingWait = "سوينغ: البيفوت اليومي عكس الاتجاه";

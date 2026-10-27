@@ -17,6 +17,7 @@ const WHY: Record<string, string> = {
   trend_flipped_cut_loss: "متوسط EMA9 قطع EMA21 عكس اتجاه الصفقة — الترند انقلب فخرجنا بخسارة أصغر من الستوب",
   momentum_flip_cut: "شمعة قوية (جسم 60% أو أكتر) عكس الصفقة والمتوسطات انقلبت ضدنا — خرجنا بخسارة صغيرة بدل ما ننتظر ضرب الستوب",
   ema21_break_grace: "بأول دقيقة من الدخول أغلقت شمعة الدقيقة عكس متوسط EMA21 والصفقة بخسارة — الدخول طلع غلط فخرجنا فورًا بأقل خسارة",
+  swing_first_tp: "السوينغ وصل +5 نقاط — قفلنا جزء وحجزنا الربح، والباقي بيركب الموجة لهدف السوينغ",
   swing_secure: "صفقة السوينغ ربحت 4 نقاط — نقلنا الستوب للدخول",
   stall_exit: "السوق ركد 3 شمعات بدون حركة والصفقة قريبة من الدخول — خرجنا بدون خسارة بدل ما نعلق",
   tp_weak_take: "الصفقة قريبة من الهدف والزخم ضعف — أخذنا الربح قبل ما يتراجع السعر",
@@ -73,7 +74,7 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
     const { data: entry } = await db.from("mt5_commands").select("created_at").in("action", ["BUY", "SELL"]).contains("result", { ticket: p.ticket }).order("created_at", { ascending: false }).limit(1);
     const ageSec = entry?.[0]?.created_at ? (Date.now() - Date.parse(entry[0].created_at)) / 1000 : Infinity;
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
-    let d = isSwingPos(p) ? { action: swingManage(p, rows[rows.length - 1]?.close ?? p.price_open), reason: "swing_secure" } as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec, beTrigger(sessionAt(Date.now())));
+    let d = isSwingPos(p) ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length) as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec, beTrigger(sessionAt(Date.now())));
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
     // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
     void smartCut;
@@ -120,7 +121,7 @@ export async function verifyProtective(db: any, positions: MgrPos[], snapAt?: st
     const real = ok && c.action !== "BREAKEVEN" && Number.isFinite(pre) && typeof balance === "number" ? Math.round((balance - pre) * 100) / 100 : null;
     const pl = real === null ? "" : `\n💰 الربح الفعلي من MT5: ${real >= 0 ? "+" : ""}${real.toFixed(2)}$\n🏦 الرصيد: ${balance!.toFixed(2)}$`;
     const { why, lesson } = whyOf(c.comment);
-    const wave = ok && c.action === "CLOSE_PARTIAL" && (c.comment ?? "").includes("runner_first_tp") ? "🌊🏄‍♀️ ركبنا الموجة! 😆\nحجزنا الهدف الأول والعقد الباقي محمي ع الدخول وعم يلحق السعر\n" : "";
+    const wave = ok && c.action === "CLOSE_PARTIAL" && /runner_first_tp|swing_first_tp/.test(c.comment ?? "") ? (c.comment ?? "").includes("swing_first_tp") ? "🌊🏄‍♀️ ركبنا الموجة بالسوينغ! 😆\nحجزنا جزء والباقي محمي ع الدخول ورايح للهدف\n" : "🌊🏄‍♀️ ركبنا الموجة! 😆\nحجزنا الهدف الأول والعقد الباقي محمي ع الدخول وعم يلحق السعر\n" : "";
     const msg = ok ? `${wave}✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
     // Followers: read-only confirmed close / profit-lock notices (no buttons, no balance).
