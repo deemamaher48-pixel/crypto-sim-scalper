@@ -5,7 +5,7 @@ import { ema, rsi } from "@/lib/trading";
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
-export const MGR = { bePts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100 };
+export const MGR = { bePts: 2.5, runnerPts: 3.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100 };
 
 export function movePts(p: MgrPos) {
   return p.volume > 0 ? p.profit / (p.volume * MGR.pointValuePerLot) : 0;
@@ -40,20 +40,40 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   }
   // Profit guard only: losing trades are left to the broker stop loss (user rule).
   void slDist;
+  // Smart runner (user rule): after the first 0.01 is banked and SL is at entry, the rest rides the wave;
+  // the EA ratchets SL and extends TP on momentum, and we exit only when the burst is exhausted.
+  if (partialDone && secured) {
+    if (move >= MGR.exitMinPts && runnerExhausted(long, bars)) return { action: "CLOSE", reason: "runner_exhausted" };
+    return { action: "hold", reason: "runner_ride" };
+  }
   if (move >= MGR.exitMinPts && reversal) return { action: "CLOSE", reason: "reversal_lock_profit" };
   if (stall && move > 0.3 && move <= MGR.stallMaxPts && secured) return { action: "CLOSE", reason: "stall_exit" };
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
+  // First target: bank all but 0.01 at +runnerPts (or the BE trigger if earlier), then secure the runner.
+  const firstPts = Math.min(MGR.runnerPts, bePts);
+  if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
+  if (partialDone && !secured && move >= 0.5) return { action: "BREAKEVEN", reason: "runner_secure" };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
     const cooling = long ? r[n]! < r[n - 1]! && r[n]! < 60 : r[n]! > r[n - 1]! && r[n]! > 40;
     if (stall || flip || (cooling && against)) return { action: "CLOSE", reason: "tp_weak_take" };
   }
-  // Partial close (50%) at 80% of target on 0.02+ lots, so the rest can ride the momentum extension.
-  if (!partialDone && tpDist > 0 && move >= 0.8 * tpDist && p.volume >= 0.02) return { action: "CLOSE_PARTIAL", reason: "take_half", lot: +(Math.floor(p.volume * 50) / 100).toFixed(2) };
-  // Session-aware secure: at the BE trigger, bank all but 0.01 on 0.02+ lots first, then move SL to entry.
-  if (!secured && move >= bePts) {
-    if (!partialDone && p.volume >= 0.02) return { action: "CLOSE_PARTIAL", reason: "take_half", lot: +(p.volume - 0.01).toFixed(2) };
-    return { action: "BREAKEVEN", reason: "secure_entry" };
-  }
+  if (!secured && move >= bePts) return { action: "BREAKEVEN", reason: "secure_entry" };
   return { action: "hold", reason: "ok" };
+}
+
+// Burst finished: firm opposite bar closing through EMA9 and the previous bar's extreme,
+// or RSI was stretched (>=75 / <=25) and the last bar closed back against us.
+export function runnerExhausted(long: boolean, bars: MgrBar[]): boolean {
+  const n = bars.length - 1;
+  if (n < 22) return false;
+  const closes = bars.map(b => b.close), e9 = ema(closes, 9), r = rsi(closes, 9);
+  const last = bars[n]!, prev = bars[n - 1]!;
+  const range = last.high - last.low, body = Math.abs(last.close - last.open);
+  const opp = long ? last.close < last.open : last.close > last.open;
+  const firm = range > 0 && body / range >= 0.5;
+  const throughEma = long ? last.close < e9[n]! : last.close > e9[n]!;
+  const brokePrev = long ? last.close < prev.low : last.close > prev.high;
+  const stretched = long ? r[n - 1]! >= 75 && r[n]! < r[n - 1]! - 8 : r[n - 1]! <= 25 && r[n]! > r[n - 1]! + 8;
+  return opp && ((firm && throughEma && brokePrev) || (stretched && throughEma));
 }
