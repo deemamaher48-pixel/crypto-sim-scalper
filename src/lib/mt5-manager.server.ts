@@ -75,7 +75,8 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
     let d = isSwingPos(p) ? { action: swingManage(p, rows[rows.length - 1]?.close ?? p.price_open), reason: "swing_secure" } as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec, beTrigger(sessionAt(Date.now())));
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
-    if (d.action === "hold" && !isSwingPos(p) && ageSec >= 60 && smartCut(p, movePts(p), rows)) d = { action: "CLOSE", reason: "smart_cut" };
+    // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
+    void smartCut;
     if (d.action === "hold") { out.push({ ticket: p.ticket, action: "hold" }); continue; }
     const { error } = await db.from("mt5_commands").insert({
       action: d.action, symbol: "XAUUSD", ticket: p.ticket, lot: d.lot ?? p.volume, status: "pending",
