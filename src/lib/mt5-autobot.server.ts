@@ -7,7 +7,7 @@ import { ptsTag } from "@/lib/mt5-points";
 import { circuitBreaker } from "@/lib/circuit-breaker";
 import { adaptTurbo, botBalances, outcomesFrom, type Adapt } from "@/lib/turbo-learn";
 import { isSwingPos, swingSignal } from "@/lib/swing";
-import { NEWS, newsPhase } from "@/lib/news-window";
+import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
   emergency_stop: "⛔ قاطع الطوارئ مفعّل — البوت ما رح يفتح صفقات لحتى تشغّليه",
@@ -134,15 +134,11 @@ async function tick() {
   if (swingTag) { /* swing chosen */ }
   else if (turboOpen) return { action: "manage", results: managed, swing: swingWait };
   else if (strategy === "TURBO_SCALP_1M") {
-    // News window: block before/at the release, then max 2 AI-reviewed turbo trades once direction settles.
-    // News/spike protection disabled by user choice; keep code path for easy re-enable.
-    const NEWS_GUARD = false;
-    const news = NEWS_GUARD ? newsPhase(Date.now(), c1) : null;
-    if (news && news.phase !== "post") return { action: "wait", reason: `📰 ${news.phase === "pre" ? "قبل الخبر" : "صدمة الخبر"} — ${news.why}` };
-    if (news) {
-      const { count: nw } = await db.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).like("comment", "auto%NW%").neq("status", "cancelled").gte("created_at", new Date(news.start).toISOString());
-      if ((nw ?? 0) >= NEWS.maxTrades) return { action: "wait", reason: "📰 خلصت صفقتين الخبر" };
-    }
+    // News shock filter (user choice): only the first 3 min after a scheduled high-impact release block entries; then trade freely.
+    const shock = scheduledPhase(Date.now());
+    if (shock?.phase === "shock") return { action: "wait", reason: `📰 صدمة الخبر — ${shock.why} (أول 3 دقائق بس)` };
+    const news = null as ReturnType<typeof newsPhase>;
+    void NEWS;
     // Turbo direction follows the 1m trend (EMA21 vs EMA50), not the daily pivot — user choice.
     const { ema } = await import("@/lib/trading");
     const cls = c1.map((k) => k.close);
