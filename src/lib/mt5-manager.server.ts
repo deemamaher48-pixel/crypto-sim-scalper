@@ -119,7 +119,8 @@ export async function verifyProtective(db: any, positions: MgrPos[], snapAt?: st
     const real = ok && c.action !== "BREAKEVEN" && Number.isFinite(pre) && typeof balance === "number" ? Math.round((balance - pre) * 100) / 100 : null;
     const pl = real === null ? "" : `\n💰 الربح الفعلي من MT5: ${real >= 0 ? "+" : ""}${real.toFixed(2)}$\n🏦 الرصيد: ${balance!.toFixed(2)}$`;
     const { why, lesson } = whyOf(c.comment);
-    const msg = ok ? `✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
+    const wave = ok && c.action === "CLOSE_PARTIAL" && (c.comment ?? "").includes("runner_first_tp") ? "🌊🏄‍♀️ ركبنا الموجة! 😆\nحجزنا الهدف الأول والعقد الباقي محمي ع الدخول وعم يلحق السعر\n" : "";
+    const msg = ok ? `${wave}✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
     // Followers: read-only confirmed close / profit-lock notices (no buttons, no balance).
     if (ok) {
