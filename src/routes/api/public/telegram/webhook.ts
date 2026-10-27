@@ -83,6 +83,10 @@ async function handle(u: any) {
       await db.from('tg_license_keys').insert({ code, days });
       return T.tg('sendMessage', { chat_id: chatId, text: `🔑 كود تفعيل ${days} يوم:\n${code}\n\nالزبون يرسل للبوت: /redeem ${code}` });
     }
+    // Persistent bottom button: one tap = quick system health check.
+    const kbd = { keyboard: [[{ text: CHECK_BTN }]], resize_keyboard: true, is_persistent: true };
+    await T.tg('sendMessage', { chat_id: chatId, text: await healthText(db), reply_markup: kbd });
+    if (raw.includes('فحص النظام')) return;
     return show(await M.mt5Panel());
   }
 
