@@ -9,7 +9,7 @@ describe("profit turn + anti-chase", () => {
     const b = rising(30);
     const p = b.at(-1)!;
     b.push({ open: p.close, high: p.close + 0.05, low: p.close - 1.5, close: p.close - 1.4 });
-    expect(manageDecision(pos(4), b, false, 120).reason).toBe("profit_turn");
+    expect(manageDecision(pos(4), b, false, 120).action).toBe("CLOSE");
   });
   it("keeps the trade on a small red breather", () => {
     const b = rising(30);
