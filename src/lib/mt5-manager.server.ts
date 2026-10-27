@@ -13,6 +13,7 @@ const WHY: Record<string, string> = {
   secure_entry: "السعر مشي لصالحنا 2.5 نقطة — نقلنا الستوب فوق الدخول حتى ما تنقلب الصفقة لخسارة",
   take_half: "الصفقة وصلت ربح كافي — قفلنا نص اللوت ليتحجز الربح، والنص التاني مكمّل للهدف",
   reversal_lock_profit: "ظهرت شمعة دقيقة قوية عكس الصفقة مع تشبع RSI أو تقاطع EMA9/21 ضدنا — قفلنا لنحمي الربح قبل ما يرجع",
+  profit_turn: "شمعة قوية عكسنا كسرت قاع/قمة الشمعة السابقة وEMA9 — حجزنا الربح قبل ما يرجع للدخول",
   trend_flipped_cut_loss: "متوسط EMA9 قطع EMA21 عكس اتجاه الصفقة — الترند انقلب فخرجنا بخسارة أصغر من الستوب",
   momentum_flip_cut: "شمعة قوية (جسم 60% أو أكتر) عكس الصفقة والمتوسطات انقلبت ضدنا — خرجنا بخسارة صغيرة بدل ما ننتظر ضرب الستوب",
   ema21_break_grace: "بأول دقيقة من الدخول أغلقت شمعة الدقيقة عكس متوسط EMA21 والصفقة بخسارة — الدخول طلع غلط فخرجنا فورًا بأقل خسارة",
@@ -118,7 +119,8 @@ export async function verifyProtective(db: any, positions: MgrPos[], snapAt?: st
     const real = ok && c.action !== "BREAKEVEN" && Number.isFinite(pre) && typeof balance === "number" ? Math.round((balance - pre) * 100) / 100 : null;
     const pl = real === null ? "" : `\n💰 الربح الفعلي من MT5: ${real >= 0 ? "+" : ""}${real.toFixed(2)}$\n🏦 الرصيد: ${balance!.toFixed(2)}$`;
     const { why, lesson } = whyOf(c.comment);
-    const msg = ok ? `✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
+    const wave = ok && c.action === "CLOSE_PARTIAL" && (c.comment ?? "").includes("runner_first_tp") ? "🌊🏄‍♀️ ركبنا الموجة! 😆\nحجزنا الهدف الأول والعقد الباقي محمي ع الدخول وعم يلحق السعر\n" : "";
+    const msg = ok ? `${wave}✅ تأكد ${name} فعليًا على MT5\n🎫 ${t}${pl}${why ? `\n💡 السبب: ${why}` : ""}${lesson && c.action === "CLOSE" ? `\n${lesson}` : ""}` : `⚠️ MT5 ردّ بالنجاح بس ${name} ما صار فعليًا\n🎫 ${t}\nرح يعيد النظام المحاولة تلقائيًا`;
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
     // Followers: read-only confirmed close / profit-lock notices (no buttons, no balance).
     if (ok) {
