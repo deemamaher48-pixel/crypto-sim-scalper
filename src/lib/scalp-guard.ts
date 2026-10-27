@@ -1,0 +1,75 @@
+// Pure fast-scalp guards (broker 1m bars, time in UTC seconds): session VWAP side, 5-bar micro-structure break,
+// one-stop side lock with instant flip, and smart early cut of a trade whose idea clearly broke.
+import { ema } from "@/lib/trading";
+
+export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
+export type Side = "long" | "short";
+export const SG = { breakN: 5, firmBody: 0.6, cutMinFrac: 0.35, cutMaxFrac: 0.85, flipMinSl: 1.0, flipMaxSl: 2.5, flipRR: 1.6 } as const;
+
+/** Session VWAP since 00:00 UTC of the last bar's day (typical price × broker tick volume). */
+export function sessionVwap(bars: Bar[]): number | null {
+  const last = bars.at(-1);
+  if (!last) return null;
+  const day = Math.floor(last.time / 86400) * 86400;
+  let pv = 0, v = 0;
+  for (const b of bars) {
+    if (b.time < day) continue;
+    const w = b.volume > 0 ? b.volume : 1;
+    pv += ((b.high + b.low + b.close) / 3) * w; v += w;
+  }
+  return v > 0 ? pv / v : null;
+}
+
+/** Buy only above VWAP, sell only below (user rule). Returns a block reason or null. */
+export function vwapBlock(bars: Bar[], side: Side): string | null {
+  const vw = sessionVwap(bars), c = bars.at(-1)?.close;
+  if (vw == null || c == null) return null;
+  if (side === "short" && c > vw) return `VWAP: السعر فوق ${vw.toFixed(2)} — ممنوع بيع`;
+  if (side === "long" && c < vw) return `VWAP: السعر تحت ${vw.toFixed(2)} — ممنوع شراء`;
+  return null;
+}
+
+/** Last closed bar closes beyond the high/low of the previous N bars with a firm body → that side. */
+export function microBreak(bars: Bar[], n: number = SG.breakN): Side | null {
+  if (bars.length < n + 1) return null;
+  const last = bars.at(-1)!, prev = bars.slice(-n - 1, -1);
+  const hi = Math.max(...prev.map((b) => b.high)), lo = Math.min(...prev.map((b) => b.low));
+  const range = last.high - last.low, body = Math.abs(last.close - last.open);
+  if (range <= 0 || body / range < 0.5) return null;
+  if (last.close > hi && last.close > last.open) return "long";
+  if (last.close < lo && last.close < last.open) return "short";
+  return null;
+}
+
+/** After a bot stop loss on a side, that side is locked until price breaks structure in its favour again. */
+export function sideLocked(last: { side: Side; pnl: number } | undefined, bars: Bar[], side: Side): boolean {
+  if (!last || last.pnl >= 0 || last.side !== side) return false;
+  return microBreak(bars) !== side;
+}
+
+/** Flip entry: fresh micro break agreeing with VWAP; stop beyond the break's 5-bar extreme. */
+export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: number; reason: string } | null {
+  const side = microBreak(bars);
+  if (!side || vwapBlock(bars, side)) return null;
+  const last = bars.at(-1)!, prev = bars.slice(-SG.breakN - 1);
+  const ext = side === "long" ? Math.min(...prev.map((b) => b.low)) : Math.max(...prev.map((b) => b.high));
+  const raw = Math.abs(last.close - ext) + 0.2;
+  const slPts = +Math.min(SG.flipMaxSl, Math.max(SG.flipMinSl, raw)).toFixed(2);
+  return { side, slPts, tpPts: +(slPts * SG.flipRR).toFixed(2), reason: side === "long" ? "🔄 كسر قمة 5 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 5 شموع تحت VWAP — قلب بيع" };
+}
+
+/** Smart early cut: a losing trade whose idea broke (firm opposite bar through EMA9 and the 5-bar extreme,
+ *  on the wrong side of VWAP) closes at a partial loss instead of waiting for the full stop. */
+export function smartCut(p: { type: "BUY" | "SELL"; price_open: number; sl: number }, movePts: number, bars: Bar[]): boolean {
+  const slDist = p.sl > 0 ? Math.abs(p.price_open - p.sl) : 0;
+  if (slDist <= 0 || movePts >= 0) return false;
+  const loss = -movePts;
+  if (loss < SG.cutMinFrac * slDist || loss > SG.cutMaxFrac * slDist) return false;
+  const opp: Side = p.type === "BUY" ? "short" : "long";
+  if (microBreak(bars) !== opp) return false;
+  const last = bars.at(-1)!, range = last.high - last.low;
+  if (range <= 0 || Math.abs(last.close - last.open) / range < SG.firmBody) return false;
+  const e9 = ema(bars.map((b) => b.close), 9).at(-1)!;
+  const throughEma = opp === "long" ? last.close > e9 : last.close < e9;
+  return throughEma && !vwapBlock(bars, opp);
+}
