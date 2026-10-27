@@ -30,15 +30,11 @@ export function botBalances(start: number, outs: Outcome[]): number[] {
 export function adaptTurbo(outcomes: Outcome[]): Adapt {
   // Small smart-exit trims (|pnl| < minUsd) are neutral: neither a loss nor a win.
   const recent = outcomes.filter((o) => Math.abs(o.pnl) >= LEARN.minUsd).slice(-LEARN.window);
-  let blockSide: Side | null = null;
-  for (const s of ["long", "short"] as Side[]) {
-    const own = recent.filter((o) => o.side === s).slice(-LEARN.sideLosses);
-    if (own.length === LEARN.sideLosses && own.every((o) => o.pnl < 0)) blockSide = s;
-  }
+  // No blind loss-count side freeze (user rule): after a stop, sideLocked() in scalp-guard waits for a chart structure break instead.
+  const blockSide: Side | null = null;
   const wins = recent.filter((o) => o.pnl > 0).length;
   const poor = recent.length >= 4 && wins / recent.length < LEARN.poorWinRate;
   const notes: string[] = [];
-  if (blockSide) notes.push(blockSide === "long" ? "الشراء خسر مرتين — موقوف مؤقتاً" : "البيع خسر مرتين — موقوف مؤقتاً");
   if (poor) notes.push(`نسبة نجاح ضعيفة (${wins}/${recent.length}) — إشارات قوية فقط`);
   return { blockSide, minStrength: poor ? LEARN.strictStrength : 0, note: notes.join(" | ") };
 }
