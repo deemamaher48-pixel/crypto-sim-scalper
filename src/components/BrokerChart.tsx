@@ -19,10 +19,10 @@ export default function BrokerChart() {
     import("lightweight-charts").then(({ createChart, CandlestickSeries }) => {
       if (dead || !box.current) return;
       const css = getComputedStyle(document.documentElement);
-      const c = (v: string) => `hsl(${css.getPropertyValue(v).trim()})`;
+      const c = (v: string) => css.getPropertyValue(v).trim() || "#999";
       const chart = createChart(box.current, {
         autoSize: true,
-        layout: { background: { color: "transparent" }, textColor: css.getPropertyValue("--muted-foreground") ? c("--muted-foreground") : "#999" },
+        layout: { background: { color: "transparent" }, textColor: c("--muted-foreground") },
         grid: { vertLines: { visible: false }, horzLines: { visible: false } },
         timeScale: { timeVisible: true },
       });
