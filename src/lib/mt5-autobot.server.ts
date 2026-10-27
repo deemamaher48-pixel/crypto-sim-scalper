@@ -186,9 +186,10 @@ async function tick() {
       if (!rv || vwapBlock(c1, rv.side) || sideLocked(lastOut, c1, rv.side)) return { action: "wait", reason: blocked };
       sig = { side: rv.side, slPts: rv.slPts, tpPts: rv.tpPts, score: rv.score, reason: rv.reason, tag: rv.strong ? "REV+" : "REV" };
     }
-    // Anti-chase (user rule): never buy/sell the tip of a stretched bar — wait while price is > MGR.chasePts from EMA9.
+    // Anti-chase (user rule): only blocks truly stretched tips (ATR-aware), never normal trend momentum.
     const { chaseBlock } = await import("@/lib/mt5-manager");
-    const chase = chaseBlock(sig.side, price, ema(cls, 9).at(-1)!);
+    const { atr: atrFn } = await import("@/lib/trading");
+    const chase = chaseBlock(sig.side, price, ema(cls, 9).at(-1)!, atrFn(c1, 14).at(-1) ?? 0);
     if (chase) return { action: "wait", reason: chase };
     side = sig.side;
     if (adapt.blockSide === side && sig.score < 3) return { action: "wait", reason: `learn: ${adapt.note}` };

@@ -7,12 +7,16 @@ export const SWING = { minSl: 3.5, maxSl: 5, minTp: 6, maxTp: 12, minRr: 2.0, mi
 
 export type SwingSignal = { side: Side; stop: number; target: number; reason: string } | { side: null; reason: string };
 
+/** 1H trend: mature (EMA50/200 aligned) or fresh turn (price > EMA21 > EMA50) so swings catch a new wave early. */
 export function h1Trend(h1: Bar[]): Side | null {
   const c = h1.map((k) => k.close), n = c.length - 1;
-  if (n < 200) return null;
-  const e50 = ema(c, 50)[n]!, e200 = ema(c, 200)[n]!, px = c[n]!;
+  if (n < 60) return null;
+  const e21 = ema(c, 21)[n]!, e50 = ema(c, 50)[n]!, px = c[n]!;
+  const e200 = n >= 200 ? ema(c, 200)[n]! : NaN;
   if (px > e50 && e50 > e200) return "long";
   if (px < e50 && e50 < e200) return "short";
+  if (px > e21 && e21 > e50) return "long";
+  if (px < e21 && e21 < e50) return "short";
   return null;
 }
 
