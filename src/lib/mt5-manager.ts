@@ -5,12 +5,13 @@ import { ema, rsi } from "@/lib/trading";
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
-export const MGR = { bePts: 2.5, runnerPts: 3.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 1.2 };
+export const MGR = { bePts: 2.5, runnerPts: 3.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 3.0, chaseAtr: 1.5 };
 
-/** Anti-chase: block an entry when price is stretched more than MGR.chasePts beyond EMA9 in the trade direction. */
-export function chaseBlock(side: "long" | "short", price: number, ema9: number): string | null {
+/** Anti-chase: block only a truly stretched entry — beyond max(MGR.chasePts, MGR.chaseAtr × ATR) from EMA9. */
+export function chaseBlock(side: "long" | "short", price: number, ema9: number, atr = 0): string | null {
   const ext = side === "long" ? price - ema9 : ema9 - price;
-  return ext > MGR.chasePts ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA9 — ننتظر يهدأ وما منلحق القمة` : null;
+  const limit = Math.max(MGR.chasePts, MGR.chaseAtr * (Number.isFinite(atr) ? atr : 0));
+  return ext > limit ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA9 — ننتظر يهدأ وما منلحق القمة` : null;
 }
 
 /** Real turn: firm opposite bar (body ≥ 60%) closing through EMA9 and beyond the previous bar's low/high. */

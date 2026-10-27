@@ -17,9 +17,12 @@ describe("profit turn + anti-chase", () => {
     b.push({ open: p.close, high: p.close + 0.1, low: p.close - 0.15, close: p.close - 0.1 });
     expect(manageDecision(pos(4), b, false, 120).reason).not.toBe("profit_turn");
   });
-  it("blocks buying 1.5 pts above EMA9 but allows 1.0", () => {
-    expect(chaseBlock("long", 4011.5, 4010)).not.toBeNull();
-    expect(chaseBlock("long", 4011, 4010)).toBeNull();
-    expect(chaseBlock("short", 4008.5, 4010)).not.toBeNull();
+  it("allows normal trend momentum (2 pts) but blocks a 3.5 pt stretch", () => {
+    expect(chaseBlock("long", 4012, 4010, 1.7)).toBeNull();
+    expect(chaseBlock("long", 4013.5, 4010, 1.7)).not.toBeNull();
+    expect(chaseBlock("short", 4006.5, 4010, 1.7)).not.toBeNull();
+  });
+  it("widens the limit on volatile bars (ATR 3 → 4.5 pts)", () => {
+    expect(chaseBlock("long", 4014, 4010, 3)).toBeNull();
   });
 });
