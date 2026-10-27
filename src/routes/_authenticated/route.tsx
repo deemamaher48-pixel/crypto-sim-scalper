@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { LayoutDashboard, Settings, History, LogOut } from "lucide-react";
+import { LayoutDashboard, LogOut } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -46,7 +46,7 @@ function Shell() {
               </Link>
             ))}
           </nav>
-          <span className="ms-auto rounded border border-primary/40 px-2 py-0.5 text-xs text-primary">TESTNET</span>
+          <span className="ms-auto rounded border border-primary/40 px-2 py-0.5 text-xs text-primary">MT5 LIVE</span>
           <button onClick={signOut} className="text-muted-foreground hover:text-foreground" aria-label="تسجيل الخروج">
             <LogOut className="h-4 w-4" />
           </button>

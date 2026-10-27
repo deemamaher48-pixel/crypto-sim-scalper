@@ -13,10 +13,6 @@
 - Trade history is never truncated on insert; account reads paginate until exhausted, and src/lib/trade-history.ts shares outcome presentation.
 - Pure trading logic (indicators, signals, risk) lives in src/lib/trading.ts with tests; server code imports it.
 - Bot execution runs in authenticated server functions (src/functions/bot.functions.ts) — workers are stateless, no in-memory bot state.
-- Chart and paper-mode prices come from the live Binance public API (Testnet mode decides on Testnet prices to match its fills); paper balances live in bot_settings — user wants real prices with simulated trading.
 - API credentials table has no client grants; only server functions read it via admin client — secrets never reach the browser.
-- Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, ticking every enabled account; a unique open-trade index prevents duplicate buys from overlapping ticks.
-- Home uses the local paper engine only for guests; authenticated home uses durable paper_services state and the shared background-paper pure engine, with leased transactional state/history commits — closed tabs cannot stop trading or double-book balances.
-- A paper_services account is excluded from legacy bot ticks; permanent account trade history is never deleted by a balance reset — avoids competing engines and keeps absence records intact.
-- Shared PriceChart preserves the visible time range on price updates and separates drag-to-pan from explicit zoom controls — prevents live updates and gestures from unexpectedly changing zoom.
+- Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 auto-bot, manager and watchdog — paper simulation was removed (user choice) to keep the system light.
 - src/lib has its own AGENTS.md (MT5 bot rules) — read it before changing files there.
