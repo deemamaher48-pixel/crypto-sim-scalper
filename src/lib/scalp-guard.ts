@@ -6,14 +6,13 @@ export type Bar = { time: number; open: number; high: number; low: number; close
 export type Side = "long" | "short";
 export const SG = { breakN: 5, firmBody: 0.6, cutMinFrac: 0.35, cutMaxFrac: 0.85, flipMinSl: 1.0, flipMaxSl: 2.5, flipRR: 1.6 } as const;
 
-/** Session VWAP since 00:00 UTC of the last bar's day (typical price × broker tick volume). */
+/** Rolling VWAP of the last 60 bars (live wave, not stuck at the morning level). */
+export const VWAP_BARS = 60;
 export function sessionVwap(bars: Bar[]): number | null {
   const last = bars.at(-1);
   if (!last) return null;
-  const day = Math.floor(last.time / 86400) * 86400;
   let pv = 0, v = 0;
-  for (const b of bars) {
-    if (b.time < day) continue;
+  for (const b of bars.slice(-VWAP_BARS)) {
     const w = b.volume > 0 ? b.volume : 1;
     pv += ((b.high + b.low + b.close) / 3) * w; v += w;
   }
