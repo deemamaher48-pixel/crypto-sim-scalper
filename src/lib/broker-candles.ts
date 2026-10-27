@@ -13,7 +13,8 @@ export function parseBrokerCandles(payload: unknown, interval: string, nowMs: nu
   const rows: Kline[] = [];
   for (const r of raw) {
     if (!Array.isArray(r) || r.length < 5) continue;
-    const [time, open, high, low, close, volume] = r.map(Number);
+    const n = r.map(Number) as number[];
+    const [time = NaN, open = NaN, high = NaN, low = NaN, close = NaN, volume = 1] = n;
     if (![time, open, high, low, close].every(Number.isFinite) || close <= 0) continue;
     rows.push({ time, open, high, low, close, volume: volume || 1 });
   }
