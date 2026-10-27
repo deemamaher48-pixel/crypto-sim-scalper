@@ -72,3 +72,13 @@ export function smartCut(p: { type: "BUY" | "SELL"; price_open: number; sl: numb
   const throughEma = opp === "long" ? last.close > e9 : last.close < e9;
   return throughEma && !vwapBlock(bars, opp);
 }
+
+/** Retest rule (user rule): never enter at the tail of a candle — wait until price is back near EMA9
+ *  (within SG_RETEST × ATR on the trend side). One or two minutes of patience, never a freeze. */
+export const SG_RETEST = 0.35;
+export function retestBlock(side: Side, price: number, ema9: number, atr: number): string | null {
+  const lim = Math.max(0.3, SG_RETEST * (atr > 0 ? atr : 1));
+  if (side === "short" && price < ema9 - lim) return `⏳ ننتظر ارتداد لـ EMA9 (${ema9.toFixed(2)}) — ما منبيع من ذيل الشمعة`;
+  if (side === "long" && price > ema9 + lim) return `⏳ ننتظر تصحيح لـ EMA9 (${ema9.toFixed(2)}) — ما منشتري من راس الشمعة`;
+  return null;
+}

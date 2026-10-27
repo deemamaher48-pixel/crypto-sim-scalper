@@ -31,3 +31,15 @@ describe("scalp guard", () => {
     expect(smartCut({ type: "SELL", price_open: 4000.5, sl: 4003.5 }, -1.5, flat(30, 4000))).toBe(false);
   });
 });
+
+import { retestBlock } from "./scalp-guard";
+describe("retest rule", () => {
+  it("waits instead of selling at the bottom of the tail", () => {
+    expect(retestBlock("short", 4058.46, 4059.3, 1)).not.toBeNull();
+    expect(retestBlock("short", 4059.1, 4059.3, 1)).toBeNull();
+  });
+  it("waits instead of buying at the top of the candle", () => {
+    expect(retestBlock("long", 4061.0, 4060.2, 1)).not.toBeNull();
+    expect(retestBlock("long", 4060.4, 4060.2, 1)).toBeNull();
+  });
+});
