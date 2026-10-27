@@ -5,7 +5,24 @@ import { ema, rsi } from "@/lib/trading";
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
-export const MGR = { bePts: 2.5, runnerPts: 3.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100 };
+export const MGR = { bePts: 2.5, runnerPts: 3.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 1.2 };
+
+/** Anti-chase: block an entry when price is stretched more than MGR.chasePts beyond EMA9 in the trade direction. */
+export function chaseBlock(side: "long" | "short", price: number, ema9: number): string | null {
+  const ext = side === "long" ? price - ema9 : ema9 - price;
+  return ext > MGR.chasePts ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA9 — ننتظر يهدأ وما منلحق القمة` : null;
+}
+
+/** Real turn: firm opposite bar (body ≥ 60%) closing through EMA9 and beyond the previous bar's low/high. */
+export function profitTurn(long: boolean, bars: MgrBar[]): boolean {
+  const n = bars.length - 1;
+  if (n < 22) return false;
+  const last = bars[n]!, prev = bars[n - 1]!, e9 = ema(bars.map(b => b.close), 9)[n]!;
+  const range = last.high - last.low;
+  if (range <= 0 || Math.abs(last.close - last.open) / range < 0.6) return false;
+  return long ? last.close < last.open && last.close < e9 && last.close < prev.low
+              : last.close > last.open && last.close > e9 && last.close > prev.high;
+}
 
 export function movePts(p: MgrPos) {
   return p.volume > 0 ? p.profit / (p.volume * MGR.pointValuePerLot) : 0;
@@ -47,6 +64,8 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
     return { action: "hold", reason: "runner_ride" };
   }
   if (move >= MGR.exitMinPts && reversal) return { action: "CLOSE", reason: "reversal_lock_profit" };
+  // Profit lock (user rule): in good profit and a firm opposite bar breaks the previous bar's extreme and EMA9 → bank it.
+  if (move >= MGR.exitMinPts && profitTurn(long, bars)) return { action: "CLOSE", reason: "profit_turn" };
   if (stall && move > 0.3 && move <= MGR.stallMaxPts && secured) return { action: "CLOSE", reason: "stall_exit" };
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
