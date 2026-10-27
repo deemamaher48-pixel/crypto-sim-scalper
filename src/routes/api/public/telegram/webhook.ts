@@ -98,3 +98,23 @@ async function handle(u: any) {
   catch (e) { view = await M.mt5Panel(`⚠️ صار خطأ: ${(e as Error).message}`); }
   return show(view);
 }
+
+const CHECK_BTN = '📡 فحص النظام والسيرفر';
+
+async function healthText(db: any): Promise<string> {
+  const [{ data: st }, { data: c }] = await Promise.all([
+    db.from('mt5_status').select('updated_at,payload').eq('id', 1).maybeSingle(),
+    db.from('mt5_control').select('emergency_stop').eq('id', 1).maybeSingle(),
+  ]);
+  const p = (st?.payload ?? {}) as any;
+  const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
+  const live = age != null && age < 60 && p.connected !== false;
+  const cAge = p.candles_at ? Math.round((Date.now() - Number(p.candles_at)) / 1000) : null;
+  const pos = Array.isArray(p.positions) ? p.positions.length : 0;
+  return [
+    live ? `📡 السيرفر والميتاتريدر: متصل ✅ (قبل ${age} ث)` : `🚨 السيرفر أو الميتاتريدر: فاصل ❌${age != null ? ` (آخر نبض قبل ${age} ث)` : ''}`,
+    cAge != null && cAge < 180 ? `🕯️ الشموع: عم توصل من إنزو ✅ (قبل ${cAge} ث)` : '⚠️ الشموع: ما عم توصل',
+    c?.emergency_stop ? '⏸️ البوت: متوقف' : `⚡ البوت: شغّال ${pos ? `— ${pos} صفقة مفتوحة` : '— ناطر فرصة دخول'}`,
+    p.balance != null ? `💰 الرصيد: ${p.balance}$` : '💰 الرصيد غير متوفر',
+  ].join('\n');
+}
