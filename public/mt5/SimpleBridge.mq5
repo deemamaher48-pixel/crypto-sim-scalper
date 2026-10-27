@@ -6,6 +6,7 @@
 #include <Trade/Trade.mqh>
 CTrade trade;
 input double MaxLot = 0.10;
+input string CandleSymbol = "XAUUSD.INZO"; // candles sent to the cloud bot
 input int    MaxPositions = 2;   // swing + turbo at the same time
 input double SwTrailStartPts = 8.0; // swing trades: trail only after +8
 input double SwTrailDistPts = 4.0;  // swing trail distance
@@ -167,6 +168,27 @@ void WriteSnapshot() {
    FileMove("snapshot.tmp", FILE_COMMON, "snapshot.json", FILE_COMMON | FILE_REWRITE);
 }
 
+// Broker candles (UTC seconds) for the cloud bot: the bot analyses Inzo bars only, no outside feeds.
+datetime lastCandles = 0;
+string RatesJson(ENUM_TIMEFRAMES tf, int n, long off) {
+   MqlRates r[]; int got = CopyRates(CandleSymbol, tf, 0, n, r); string s = "";
+   for (int i = 0; i < got; i++) {
+      if (i > 0) s += ",";
+      s += "[" + IntegerToString((long)r[i].time - off) + "," + DoubleToString(r[i].open, 2) + "," + DoubleToString(r[i].high, 2) + "," +
+           DoubleToString(r[i].low, 2) + "," + DoubleToString(r[i].close, 2) + "," + IntegerToString(r[i].tick_volume) + "]";
+   }
+   return s;
+}
+void WriteCandles() {
+   long off = (long)(TimeTradeServer() - TimeGMT()); off = (long)MathRound(off / 1800.0) * 1800; // broker server tz -> UTC
+   string js = "{\"m1\":[" + RatesJson(PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(PERIOD_M5, 300, off) +
+               "],\"m15\":[" + RatesJson(PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(PERIOD_H1, 300, off) + "]}";
+   int h = FileOpen("candles.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if (h == INVALID_HANDLE) return;
+   FileWriteString(h, js); FileClose(h);
+   FileMove("candles.tmp", FILE_COMMON, "candles.json", FILE_COMMON | FILE_REWRITE);
+}
+
 void Handle(string file) {
    int h = FileOpen(file, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
@@ -248,5 +270,6 @@ void OnTimer() {
    for (int i = 0; i < ArraySize(names); i++) Handle(names[i]);
    Trail();
    if (TimeLocal() - lastSnap >= 3) { WriteSnapshot(); lastSnap = TimeLocal(); }
+   if (TimeLocal() - lastCandles >= 10) { WriteCandles(); lastCandles = TimeLocal(); }
    ResetLastError(); busy = false;
 }

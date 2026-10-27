@@ -1,42 +1,35 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { fetchKlines, type Kline } from "@/lib/binance";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { parseBrokerCandles, type Kline } from "@/lib/broker-candles";
 
-// Real spot gold (XAU/USD) from Twelve Data; cached to respect the free daily quota.
-const cache = new Map<string, { at: number; rows: Kline[] }>();
-const TTL = 120_000;
-const MAP: Record<string, string> = { "1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h" };
+// Candles come ONLY from the broker (Inzo via SimpleBridge -> relay -> mt5_status.payload.candles).
+// No outside feeds: if broker candles are missing or stale the bot must not trade (fail-closed).
+export const CANDLE_MAX_AGE_MS = 3 * 60_000;
+let cache: { at: number; payload: unknown; updatedAt: string | null } | null = null;
 
-export const getGoldKlines = createServerFn({ method: "GET" })
-  .inputValidator((d) => z.object({ interval: z.string() }).parse(d))
-  .handler(({ data }) => loadGoldKlines(data));
-
-export async function loadGoldKlines(data: { interval: string }): Promise<{ rows: Kline[]; source: "xau" | "paxg" }> {
-    const hit = cache.get(data.interval);
-    if (hit && Date.now() - hit.at < TTL) return { rows: hit.rows, source: "xau" };
-    const key = process.env["TWELVE_DATA_API_KEY"];
-    const iv = MAP[data.interval];
-    if (key && iv) {
-      try {
-        const res = await fetch(
-          `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${iv}&outputsize=300&timezone=UTC&apikey=${key}`,
-          { signal: AbortSignal.timeout(6000) },
-        );
-        type Row = { datetime: string; open: string; high: string; low: string; close: string; volume?: string };
-        const j = (await res.json()) as { status?: string; values?: Row[] };
-        if (j.status === "ok" && j.values?.length) {
-          const rows = j.values
-            .map((v) => ({
-              time: Math.floor(Date.parse(v.datetime.replace(" ", "T") + "Z") / 1000),
-              open: +v.open, high: +v.high, low: +v.low, close: +v.close,
-              volume: Number(v.volume ?? 0) || 1,
-            }))
-            .reverse();
-          cache.set(data.interval, { at: Date.now(), rows });
-          return { rows, source: "xau" };
-        }
-      } catch { /* fall back below */ }
-    }
-    if (hit) return { rows: hit.rows, source: "xau" };
-    return { rows: await fetchKlines("PAXGUSDT", data.interval, 300), source: "paxg" };
+async function readPayload() {
+  if (cache && Date.now() - cache.at < 5_000) return cache;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+  cache = { at: Date.now(), payload: data?.payload ?? null, updatedAt: (data?.updated_at as string | undefined) ?? null };
+  return cache;
 }
+
+export async function loadGoldKlines(data: { interval: string }): Promise<{ rows: Kline[]; source: "broker" }> {
+  const { payload } = await readPayload();
+  const rows = parseBrokerCandles(payload, data.interval, Date.now(), CANDLE_MAX_AGE_MS);
+  if (!rows) throw new Error(`شموع البروكر (${data.interval}) غير متوفرة أو قديمة — البوت ما بيدخل`);
+  return { rows, source: "broker" };
+}
+
+/** Dashboard chart: broker candles only (signed-in users). */
+export const getBrokerCandles = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ interval: z.enum(["1m", "5m", "15m", "1h"]) }).parse(d))
+  .handler(async ({ data }) => {
+    const { payload } = await readPayload();
+    const rows = parseBrokerCandles(payload, data.interval, Date.now(), Infinity) ?? [];
+    const at = Number((payload as { candles_at?: number } | null)?.candles_at ?? 0);
+    return { rows, ageSec: at ? Math.round((Date.now() - at) / 1000) : null };
+  });
