@@ -51,7 +51,7 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
   // First target: bank all but 0.01 at +runnerPts (or the BE trigger if earlier), then secure the runner.
-  const firstPts = Math.min(MGR.runnerPts, bePts);
+  const firstPts = MGR.runnerPts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
   if (partialDone && !secured && move >= 0.5) return { action: "BREAKEVEN", reason: "runner_secure" };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
