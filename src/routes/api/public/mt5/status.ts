@@ -28,8 +28,8 @@ export const Route = createFileRoute("/api/public/mt5/status")({
         // Broker candles arrive every ~10s; keep the last set between plain status posts.
         const pp = (prev?.payload ?? {}) as { candles?: unknown; candles_at?: number };
         const next: Record<string, unknown> = { ...parsed.data };
-        if (next.candles && typeof next.candles === "object") next.candles_at = Date.now();
-        else if (pp.candles) { next.candles = pp.candles; next.candles_at = pp.candles_at; }
+        if (next["candles"] && typeof next["candles"] === "object") next["candles_at"] = Date.now();
+        else if (pp.candles) { next["candles"] = pp.candles; next["candles_at"] = pp.candles_at; }
         await db.from("mt5_status").upsert({ id: 1, payload: next as any, updated_at: new Date().toISOString() });
         if (parsed.data.connected !== false && Array.isArray(parsed.data.positions)) {
           const msgs = closedTrades(prev?.payload as any, parsed.data as any);
