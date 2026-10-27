@@ -187,9 +187,7 @@ async function tick() {
     const { atr: atrFn } = await import("@/lib/trading");
     const chase = chaseBlock(sig.side, price, ema(cls, 9).at(-1)!, atrFn(c1, 14).at(-1) ?? 0);
     if (chase) return { action: "wait", reason: chase };
-    const { retestBlock } = await import("@/lib/scalp-guard");
-    const rt = retestBlock(sig.side, price, ema(cls, 9).at(-1)!, atrFn(c1, 14).at(-1) ?? 0);
-    if (rt) return { action: "wait", reason: rt };
+    // Retest wait removed (user choice): it contradicted the ATR-aware anti-chase and choked entries.
     side = sig.side;
     if (adapt.blockSide === side && sig.score < 3) return { action: "wait", reason: `learn: ${adapt.note}` };
     // AI roadmap (background plan, zero latency): skip turbo entries against a fresh confident AI direction.
