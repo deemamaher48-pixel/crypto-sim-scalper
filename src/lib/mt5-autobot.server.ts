@@ -82,6 +82,7 @@ async function tick() {
   // Daily circuit breaker: balance at each executed auto entry (bal: tag) gives each trade's real P/L.
   let adapt: Adapt = { blockSide: null, minStrength: 0, note: "" };
   let lastPnl: number | undefined;
+  let lastOut: { side: "long" | "short"; pnl: number } | undefined;
   if (bal !== undefined) {
     // All executed entries today; manual/Telegram test trades are marked so learning and the breaker ignore them.
     // Manual breaker reset (user choice): only entries after the stored reset time count.
@@ -97,6 +98,7 @@ async function tick() {
     void circuitBreaker; void botBalances;
     adapt = adaptTurbo(outs);
     lastPnl = outs.at(-1)?.pnl;
+    lastOut = outs.at(-1);
   }
 
   const k1 = await loadGoldKlines({ interval: "1m" });
@@ -169,11 +171,19 @@ async function tick() {
       lot = Math.max(0.01, +(Number(ctl.lot ?? AUTO.lot) / 2).toFixed(2));
       sig = { ...sig, slPts: Math.min(sig.slPts, 1.5), tpPts: Math.min(sig.tpPts, 2.5), reason: `${sig.reason} | ↩️ ${counter} (لوت مخفف)` };
     }
+    // Fast-scalp guards (user rule): buy only above VWAP / sell only below, and a side that just hit a stop is
+    // locked until structure breaks its way again; a blocked or wrong-side signal flips on a fresh 5-bar break.
+    const { vwapBlock, sideLocked, flipSignal } = await import("@/lib/scalp-guard");
+    if (!blocked && sig.side) blocked = vwapBlock(c1, sig.side) ?? (sideLocked(lastOut, c1, sig.side) ? "🔒 هالاتجاه أكل ستوب — ما منعيده لحتى يكسر الهيكل لصالحه" : null);
+    if (blocked) {
+      const fl = flipSignal(c1);
+      if (fl && !sideLocked(lastOut, c1, fl.side)) { sig = { ...fl, score: 2, tag: "FLIP" }; blocked = null; }
+    }
     // Reversal engine (user rule): firm 5m + 1H = quick scalp; firm 15m body + 4H = strong. Lets the bot flip after a stop.
     if (blocked) {
       const { reversalSignal } = await import("@/lib/reversal");
       const rv = reversalSignal(m5rows, m15, h1);
-      if (!rv) return { action: "wait", reason: blocked };
+      if (!rv || vwapBlock(c1, rv.side) || sideLocked(lastOut, c1, rv.side)) return { action: "wait", reason: blocked };
       sig = { side: rv.side, slPts: rv.slPts, tpPts: rv.tpPts, score: rv.score, reason: rv.reason, tag: rv.strong ? "REV+" : "REV" };
     }
     side = sig.side;
