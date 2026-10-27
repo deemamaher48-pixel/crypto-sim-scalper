@@ -18,3 +18,4 @@
 - MT5 failures and VPS/MT5 disconnects always alert owners on Telegram (result.ts + bot-tick watchdog) — user rule: never fail silently.
 - MT5 position management requires an explicit true mt5_control.auto_manage value; disabled, missing, or failed control reads stop management before command access — prevents a broken off-switch from managing live positions.
 - Reversal entries need a second 5m candle confirming the firm signal bar (confirmed() in reversal.ts) — user rule: no entering at the tip of an impulse.
+- Bot and dashboard candles come only from the broker: SimpleBridge writes candles.json (M1/M5/M15/H1, UTC) every 10s, relay posts it in /status, loadGoldKlines (broker-candles.ts) refuses data older than 3 min — user rule: no outside price feeds; stale candles stop entries and alert on Telegram.

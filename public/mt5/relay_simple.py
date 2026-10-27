@@ -60,6 +60,7 @@ def iso(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 MAX_LOT = 0.10
 SNAPSHOT = FILES / "snapshot.json"
+CANDLES = FILES / "candles.json"
 STALE_SEC = 90  # only a real freeze (90s+) counts as disconnected
 
 def ea_alive():
@@ -104,13 +105,20 @@ def main():
     FILES.mkdir(parents=True, exist_ok=True)
     done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {})
     log.info("relay_simple start dry_run=%s files=%s", DRY, FILES)
-    last_snap = 0
+    last_snap = 0; last_candles = 0
     while True:
         try:
             if time.time() - last_snap >= 3:  # live balance/positions; stale file = MT5 disconnected
                 snap = jload(SNAPSHOT, None) if SNAPSHOT.exists() else None
                 if not ea_alive() or not isinstance(snap, dict):
                     snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
+                else:  # broker candles (Inzo) only when the EA wrote a fresh set
+                    try:
+                        m = CANDLES.stat().st_mtime
+                        if m != last_candles and time.time() - m < STALE_SEC:
+                            cd = jload(CANDLES, None)
+                            if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
+                    except OSError: pass
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.time()

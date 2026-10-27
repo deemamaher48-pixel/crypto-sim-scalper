@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Power } from "lucide-react";
 import { getMt5Overview, setEmergencyStop } from "@/functions/mt5-admin.functions";
-import TradingViewChart from "@/components/TradingViewChart";
+import BrokerChart from "@/components/BrokerChart";
 import { Button } from "@/components/ui/button";
 
 const overview = (fn: () => ReturnType<typeof getMt5Overview>) =>
@@ -65,7 +65,7 @@ function Dashboard() {
       )}
 
       <div className="overflow-hidden rounded-lg border">
-        <TradingViewChart symbol="OANDA:XAUUSD" interval="1" />
+        <BrokerChart />
       </div>
 
       <section className="rounded-lg border bg-card p-3">

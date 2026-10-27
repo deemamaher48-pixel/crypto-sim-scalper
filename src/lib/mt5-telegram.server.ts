@@ -112,7 +112,8 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
     const live = st && Date.now() - Date.parse(st.updated_at) < 60_000 && (st.payload as { connected?: boolean } | null)?.connected !== false;
     if (!live) return mt5Panel("🚨 ماني شايف الميتاتريدر هلق — الأمر ما انبعت.\nتأكدي إن MT5 مفتوح وزر Algo Trading أخضر والإكسبيرت شغال.");
     const { loadGoldKlines } = await import("@/functions/gold.functions");
-    const kl = await loadGoldKlines({ interval: "1m" });
+    const kl = await loadGoldKlines({ interval: "1m" }).catch(() => null);
+    if (!kl) return mt5Panel("⚠️ شموع إنزو ما عم توصل هلق — الأمر ما انبعت. تأكدي إن SimpleBridge الجديد شغال.");
     const price = kl.rows[kl.rows.length - 1]!.close;
     const dir = k === "buy" ? 1 : -1;
     const sl = +(price - dir * c.sl_points).toFixed(2), tp = +(price + dir * c.tp_points).toFixed(2);

@@ -39,6 +39,20 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
             await notifyOwners(down ? "🚨 تنبيه: السيرفر (VPS) أو الميتاتريدر فاصل! البوت ما رح يقدر ينفذ صفقات لحتى يرجع." : "✅ رجع الاتصال مع الميتاتريدر، البوت شغال طبيعي.");
           }
         } catch (e) { console.error("mt5 watchdog", e); }
+        // Broker candles watchdog: MT5 connected but Inzo candles stale => bot can't analyse; alert once + on recovery.
+        try {
+          const { data: st } = await supabaseAdmin.from("mt5_status").select("payload").eq("id", 1).maybeSingle();
+          const p = (st?.payload ?? {}) as { connected?: boolean; candles_at?: number };
+          const stale = p.connected !== false && (!p.candles_at || Date.now() - p.candles_at > 3 * 60_000);
+          const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:candles").maybeSingle();
+          const was = (flag?.hits ?? 0) > 0;
+          if (stale !== was) {
+            await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:candles");
+            await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:candles", hits: stale ? 1 : 0, window_start: new Date().toISOString() });
+            const { notifyOwners } = await import("@/lib/mt5-telegram.server");
+            await notifyOwners(stale ? "⚠️ شموع إنزو ما عم توصل من الإكسبيرت — البوت واقف عن الدخول لحتى ترجع. تأكدي إن SimpleBridge الجديد شغال." : "✅ رجعت شموع إنزو توصل، البوت عم يحلل طبيعي.");
+          }
+        } catch (e) { console.error("candles watchdog", e); }
         const failed = results.filter((r) => r.status === "rejected").length;
         return Response.json({ ok: true, failed });
       },
