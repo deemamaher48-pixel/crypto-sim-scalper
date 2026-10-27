@@ -15,8 +15,10 @@ export function h1Trend(h1: Bar[]): Side | null {
   const e200 = n >= 200 ? ema(c, 200)[n]! : NaN;
   if (px > e50 && e50 > e200) return "long";
   if (px < e50 && e50 < e200) return "short";
-  if (px > e21 && e21 > e50) return "long";
-  if (px < e21 && e21 < e50) return "short";
+  // Fresh turn: price clears both EMA21/50 and EMA21 is rising (falling) over the last 3 hours.
+  const e21s = ema(c, 21), up = e21 > e21s[n - 3]!, dn = e21 < e21s[n - 3]!;
+  if (px > Math.max(e21, e50) && up) return "long";
+  if (px < Math.min(e21, e50) && dn) return "short";
   return null;
 }
 
