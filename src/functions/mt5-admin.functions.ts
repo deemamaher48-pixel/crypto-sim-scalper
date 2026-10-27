@@ -45,6 +45,6 @@ export const getMt5Overview = createServerFn({ method: "GET" })
         price: Number(x.price_open ?? 0), profit: Number(x.profit ?? 0),
       })),
       control: c ? { stop: !!c.emergency_stop, strategy: String(c.strategy), lot: Number(c.lot), tp: Number(c.tp_points), sl: Number(c.sl_points) } : null,
-      commands: (cmds ?? []).map((x: any) => ({ id: String(x.id), action: String(x.action), status: String(x.status), lot: x.lot == null ? null : Number(x.lot), at: String(x.created_at), auto: String(x.comment ?? "").startsWith("auto") })),
+      commands: ((cmds ?? []) as any[]).map((x): { id: string; action: string; status: string; lot: number | null; at: string; auto: boolean } => ({ id: String(x.id), action: String(x.action), status: String(x.status), lot: x.lot == null ? null : Number(x.lot), at: String(x.created_at), auto: String(x.comment ?? "").startsWith("auto") })),
     };
   });
