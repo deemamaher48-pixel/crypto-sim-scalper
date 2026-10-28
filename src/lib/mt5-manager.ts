@@ -5,7 +5,8 @@ import { ema, rsi } from "@/lib/trading";
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
-export const MGR = { bePts: 1.2, runnerPts: 2.0, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 3.0, chaseAtr: 1.5 };
+// Runner first (user rule): bank 0.01 at +2.5 pts before touching the stop; no early BE that noise can hit.
+export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 3.0, chaseAtr: 1.5 };
 
 /** Anti-chase: block only a truly stretched entry — beyond max(MGR.chasePts, MGR.chaseAtr × ATR) from EMA9. */
 export function chaseBlock(side: "long" | "short", price: number, ema9: number, atr = 0): string | null {

@@ -5,24 +5,23 @@ const rising = (n: number): MgrBar[] => Array.from({ length: n }, (_, i) => ({ o
 const pos = (profit: number, sl: number, volume = 0.02) => ({ ticket: 1, type: "BUY" as const, volume, price_open: 4000, sl, tp: 4015, profit });
 
 describe("smart runner", () => {
-  it("banks half of 0.02 at $4 profit (+2 points)", () => {
-    const d = manageDecision(pos(4, 4000.5), rising(30), false, 120);
+  it("banks half of 0.02 at $5 profit (+2.5 points)", () => {
+    const d = manageDecision(pos(5, 3997), rising(30), false, 120);
     expect(d).toMatchObject({ action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: 0.01 });
   });
-  it("does not take the first target below $4", () => {
-    expect(manageDecision(pos(3.99, 4000.5), rising(30), false, 120).action).toBe("hold");
+  it("does not take the first target below $5", () => {
+    expect(manageDecision(pos(4.99, 3997), rising(30), false, 120).action).toBe("hold");
   });
-  it("secures 0.02 at $2.4 profit (+1.2 points)", () => {
-    expect(manageDecision(pos(2.4, 3997), rising(30), false, 120)).toMatchObject({ action: "BREAKEVEN", reason: "secure_entry" });
-    expect(manageDecision(pos(2.39, 3997), rising(30), false, 120).action).toBe("hold");
+  it("never moves the stop to entry before the partial on a 0.02 trade", () => {
+    expect(manageDecision(pos(2.4, 3997), rising(30), false, 120).action).toBe("hold");
+    expect(manageDecision(pos(4.6, 3997), rising(30), false, 120).action).toBe("hold");
   });
-  it("does not delay securing profit during the first minute", () => {
-    expect(manageDecision(pos(2.4, 3997), rising(30), false, 10).action).toBe("BREAKEVEN");
-    expect(manageDecision(pos(4, 4000.5), rising(30), false, 10).action).toBe("CLOSE_PARTIAL");
+  it("does not delay the partial during the first minute", () => {
+    expect(manageDecision(pos(5, 3997), rising(30), false, 10).action).toBe("CLOSE_PARTIAL");
   });
   it("protects sells using the same broker-profit thresholds", () => {
-    expect(manageDecision({ ...pos(2.4, 4003), type: "SELL", tp: 3985 }, [], false, 10).action).toBe("BREAKEVEN");
-    expect(manageDecision({ ...pos(4, 3999.5), type: "SELL", tp: 3985 }, [], false, 10)).toMatchObject({ action: "CLOSE_PARTIAL", lot: 0.01 });
+    expect(manageDecision({ ...pos(2.4, 4003), type: "SELL", tp: 3985 }, [], false, 10).action).toBe("hold");
+    expect(manageDecision({ ...pos(5, 4003), type: "SELL", tp: 3985 }, [], false, 10)).toMatchObject({ action: "CLOSE_PARTIAL", lot: 0.01 });
   });
   it("leaves losing trades to the broker stop", () => {
     expect(manageDecision(pos(-6, 3997), rising(30), false, 120).action).toBe("hold");
