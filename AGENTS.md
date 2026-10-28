@@ -16,3 +16,4 @@
 - API credentials table has no client grants; only server functions read it via admin client — secrets never reach the browser.
 - Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 auto-bot, manager and watchdog — paper simulation was removed (user choice) to keep the system light.
 - src/lib has its own AGENTS.md (MT5 bot rules) — read it before changing files there.
+- TURBO protective thresholds have one authoritative source in its pure manager, with SWING management kept separate — prevents session settings from silently delaying scalp protection.

@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Apply and test earlier TURBO protection, partial profit and unchanged SWING management.
 - [x] Home background paper service, permanent account trade history and authenticated controls.
 - [ ] Verify signed-in closed-page flow: blocked by no registered account; published deployment needed for scheduled execution.
 - [x] Cloud, login, tables, trading logic + tests
