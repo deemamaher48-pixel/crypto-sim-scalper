@@ -20,5 +20,6 @@
 - MT5 position management requires an explicit true mt5_control.auto_manage value; disabled, missing, or failed control reads stop management before command access — prevents a broken off-switch from managing live positions.
 - Reversal entries need a second 5m candle confirming the firm signal bar (confirmed() in reversal.ts) — user rule: no entering at the tip of an impulse.
 - Bot and dashboard candles come only from the broker: SimpleBridge writes candles.json (M1/M5/M15/H1, UTC) every 10s, relay posts it in /status, loadGoldKlines (broker-candles.ts) refuses data older than 3 min — user rule: no outside price feeds; stale candles stop entries and alert on Telegram.
+- TURBO protection uses MGR thresholds directly, without session overrides or first-minute delays once protection is due; only executed partial commands count as banked — keeps scalp protection consistent while SWING uses its separate manager.
 - TURBO smart runner (pure manageDecision in mt5-manager.ts): at +MGR.runnerPts bank all but 0.01, move runner SL to entry, then hold (EA trails SL / extends TP) until runnerExhausted() — user rule: ride long waves, exit only when the burst ends.
 - TURBO anti-chase (chaseBlock in mt5-manager.ts) is ATR-aware: blocks only beyond max(3 pts, 1.5×ATR) from EMA9 — user rule: never miss a strong wave over a tight chase limit.

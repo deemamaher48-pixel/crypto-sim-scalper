@@ -2,15 +2,14 @@ import { manageDecision, movePts, type MgrPos, type MgrDecision } from "@/lib/mt
 import { smartCut } from "@/lib/scalp-guard";
 import { loadGoldKlines } from "@/functions/gold.functions";
 import { isSwingPos, swingManage } from "@/lib/swing";
-import { beTrigger, sessionAt } from "@/lib/session-engine";
 
 const AR: Record<string, string> = { BREAKEVEN: "🔒 تأمين الصفقة بربح +0.5", CLOSE_PARTIAL: "✂️ جني نصف الربح", CLOSE: "❌ خروج ذكي" };
 const WHY: Record<string, string> = {
   smart_cut: "الفكرة انكسرت: شمعة قوية عكسنا كسرت قمة/قاع 5 شموع والموفينج 9 والـ VWAP — طلعنا بخسارة صغيرة بدل الستوب الكامل",
-  runner_first_tp: "وصلنا الهدف الأول +3.5 نقطة — قفلنا عقد وحجزنا الربح، والعقد التاني صار «متسابق» بيركب الموجة",
+  runner_first_tp: "وصلنا هدف السكالب الأول +2 نقطة (4$ للوت 0.02) — حجزنا جزء من الربح والباقي بيركب الموجة",
   runner_secure: "العقد المتسابق صار محمي: الستوب انتقل لسعر الدخول، يعني صفر خطر",
   runner_exhausted: "الانفجار خلص: شمعة قوية عكسنا كسرت الموفينج 9 وقاع/قمة الشمعة السابقة — قفلنا المتسابق بأعلى ربح",
-  secure_entry: "السعر مشي لصالحنا 2.5 نقطة — نقلنا الستوب فوق الدخول حتى ما تنقلب الصفقة لخسارة",
+  secure_entry: "السعر مشي لصالحنا 1.2 نقطة (2.4$ للوت 0.02) — طلبنا نقل الستوب للدخول أو أفضل لحماية ربح السكالب",
   take_half: "الصفقة وصلت ربح كافي — قفلنا نص اللوت ليتحجز الربح، والنص التاني مكمّل للهدف",
   reversal_lock_profit: "ظهرت شمعة دقيقة قوية عكس الصفقة مع تشبع RSI أو تقاطع EMA9/21 ضدنا — قفلنا لنحمي الربح قبل ما يرجع",
   profit_turn: "شمعة قوية عكسنا كسرت قاع/قمة الشمعة السابقة وEMA9 — حجزنا الربح قبل ما يرجع للدخول",
@@ -68,13 +67,13 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
     const since = new Date(Date.now() - 30_000).toISOString();
     const [{ data: recent }, { data: partial }] = await Promise.all([
       db.from("mt5_commands").select("id").like("comment", `${tag}%`).gte("created_at", since).limit(1),
-      db.from("mt5_commands").select("id").like("comment", `${tag} CLOSE_PARTIAL%`).limit(1),
+      db.from("mt5_commands").select("id").like("comment", `${tag} CLOSE_PARTIAL%`).eq("status", "executed").limit(1),
     ]);
     if (recent?.length) { out.push({ ticket: p.ticket, action: "wait" }); continue; }
     const { data: entry } = await db.from("mt5_commands").select("created_at").in("action", ["BUY", "SELL"]).contains("result", { ticket: p.ticket }).order("created_at", { ascending: false }).limit(1);
     const ageSec = entry?.[0]?.created_at ? (Date.now() - Date.parse(entry[0].created_at)) / 1000 : Infinity;
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
-    let d = isSwingPos(p) ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length) as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec, beTrigger(sessionAt(Date.now())));
+    const d = isSwingPos(p) ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length) as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec);
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
     // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
     void smartCut;

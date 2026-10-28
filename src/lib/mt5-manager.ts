@@ -5,7 +5,7 @@ import { ema, rsi } from "@/lib/trading";
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
-export const MGR = { bePts: 2.5, runnerPts: 3.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 3.0, chaseAtr: 1.5 };
+export const MGR = { bePts: 1.2, runnerPts: 2.0, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.0, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 3.0, chaseAtr: 1.5 };
 
 /** Anti-chase: block only a truly stretched entry — beyond max(MGR.chasePts, MGR.chaseAtr × ATR) from EMA9. */
 export function chaseBlock(side: "long" | "short", price: number, ema9: number, atr = 0): string | null {
@@ -31,11 +31,11 @@ export function movePts(p: MgrPos) {
 
 export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, ageSec = Infinity, bePts: number = MGR.bePts): MgrDecision {
   const long = p.type === "BUY";
-  // Grace period: never close a fresh trade; the stop loss handles risk.
-  if (ageSec < MGR.graceSec) {
+  const move = movePts(p);
+  // Grace protects fresh trades from noise, never delays securing scalp profits.
+  if (ageSec < MGR.graceSec && move < bePts) {
     return { action: "hold", reason: "grace" };
   }
-  const move = movePts(p);
   const slDist = p.sl > 0 ? Math.abs(p.price_open - p.sl) : 0;
   const secured = p.sl > 0 && (long ? p.sl >= p.price_open : p.sl <= p.price_open);
   const closes = bars.map(b => b.close);
@@ -70,7 +70,7 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   if (stall && move > 0.3 && move <= MGR.stallMaxPts && secured) return { action: "CLOSE", reason: "stall_exit" };
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
-  // First target: bank all but 0.01 at +runnerPts (or the BE trigger if earlier), then secure the runner.
+  // Scalp first target: bank all but 0.01 at +2 points, then keep the secured runner.
   const firstPts = MGR.runnerPts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
   if (partialDone && !secured && move >= 0.5) return { action: "BREAKEVEN", reason: "runner_secure" };
