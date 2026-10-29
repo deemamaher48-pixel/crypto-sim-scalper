@@ -42,7 +42,17 @@ export async function mt5AutoTick() {
   const r: any = await tick();
   if (r && (r.action === "idle" || r.action === "blocked")) await reportState(db, r.reason);
   else await reportState(db, null);
+  await saveTick(db, r);
   return r;
+}
+
+/** Last tick action + reason, shown by the Telegram server-check button. Stored as one "tick:<json>" row. */
+async function saveTick(db: any, r: any) {
+  try {
+    const txt = JSON.stringify({ a: String(r?.action ?? ""), r: typeof r?.reason === "string" ? r.reason.slice(0, 180) : "" , s: typeof r?.swing === "string" ? r.swing.slice(0, 120) : "" });
+    await db.from("mt5_rate_limits").delete().like("bucket", "tick:%");
+    await db.from("mt5_rate_limits").insert({ bucket: `tick:${txt}`, hits: 0, window_start: new Date().toISOString() });
+  } catch (e) { console.error("saveTick", e); }
 }
 
 async function tick() {
