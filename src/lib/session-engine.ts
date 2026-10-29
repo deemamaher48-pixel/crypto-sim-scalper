@@ -7,6 +7,19 @@ export type Session = "ASIA" | "LONDON_OPEN" | "LONDON_MID" | "NY_OVERLAP" | "NY
 export type TimedBar = Bar & { time: number };
 export type Pivot = { P: number; R1: number; S1: number; R2: number; S2: number };
 
+// TURBO 1M rules (user spec): EMA8 + EMA21/55 trend (gap ≥ 0.35), RSI9, ADX10 ≥ 22 rising, ATR10 between 0.8 and 4.5,
+// SL behind the 5-bar extreme + 0.40, clamped to ≥ 2.2 and skipped above 4.0.
+export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 65], sellRsi: [35, 55], adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0 } as const;
+
+/** Stop distance behind the last 5 closed bars' extreme + pad; null when it would exceed TURBO.slMax. */
+export function turboSl(bars: Bar[], side: Side, entry: number): number | null {
+  const w = bars.slice(-TURBO.slBars);
+  if (!w.length) return null;
+  const raw = side === "long" ? entry - Math.min(...w.map((k) => k.low)) + TURBO.slPad : Math.max(...w.map((k) => k.high)) - entry + TURBO.slPad;
+  if (raw > TURBO.slMax) return null;
+  return +Math.max(TURBO.slMin, raw).toFixed(2);
+}
+
 export const ENGINE = { chaseAtr: 2.8, pullAtr: 0.35, minAdx: 15, minBody: 0.5, slMin: 1.2, slMax: 3.0, slPad: 0.3, tpAsia: 1.2, tpMain: 1.8, beNy: 2.5, beMain: 2.5, asiaBoxAtr: 2, asiaEdge: 0.2 } as const;
 
 export function sessionAt(ms: number): Session {
@@ -69,49 +82,41 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
   if (n < 55) return { side: null, reason: "بيانات غير كافية" };
   if (swingDir && swingDir !== bias) return { side: null, reason: "البيفوت عكس صفقة السوينغ" };
   const cl = c1.map((k) => k.close);
-  const c = c1[n]!, a = atr(c1, 14)[n]!, r = rsi(cl, 14)[n]!, x = adx(c1, 14).adx[n]!;
-  const e9 = ema(cl, 9)[n]!, e21 = ema(cl, 21)[n]!, e50 = ema(cl, 50)[n]!;
-  if (![a, r, e9, e21, e50].every(Number.isFinite) || a <= 0) return { side: null, reason: "مؤشرات غير جاهزة" };
+  const c = c1[n]!, a = atr(c1, TURBO.atrP)[n]!, r = rsi(cl, TURBO.rsiP)[n]!, ax = adx(c1, TURBO.adxP).adx;
+  const x = ax[n]!, xPrev = ax[n - 1]!;
+  const e8 = ema(cl, TURBO.fast)[n]!, e21 = ema(cl, TURBO.mid)[n]!, e55 = ema(cl, TURBO.slow)[n]!;
+  if (![a, r, e8, e21, e55].every(Number.isFinite) || a <= 0) return { side: null, reason: "مؤشرات غير جاهزة" };
+  if (a < TURBO.minAtr) return { side: null, reason: `ATR ${a.toFixed(2)} — سوق ميت` };
+  if (a > TURBO.maxAtr) return { side: null, reason: `ATR ${a.toFixed(2)} — تذبذب جنوني` };
   const size = c.high - c.low;
-  if (size > ENGINE.chaseAtr * a) return { side: null, reason: "شمعة انفجارية — منع المطاردة" };
-  const bull = c.close > c.open && c.close - c.open >= size * ENGINE.minBody;
-  const bear = c.close < c.open && c.open - c.close >= size * ENGINE.minBody;
-  const up = e21 > e50, down = e21 < e50;
-  const pullBuy = c.low <= e9 + a * ENGINE.pullAtr && c.close > e21;
-  const pullSell = c.high >= e9 - a * ENGINE.pullAtr && c.close < e21;
-  const prior = c1.slice(n - 4, n);
-  const microUp = c.close > Math.max(...prior.map((k) => k.high)) && r < 70;
-  const microDn = c.close < Math.min(...prior.map((k) => k.low)) && r > 30;
+  const bull = size > 0 && c.close > c.open && c.close - c.open >= size * TURBO.body;
+  const bear = size > 0 && c.close < c.open && c.open - c.close >= size * TURBO.body;
+  const trend = Math.abs(e21 - e55) >= TURBO.minGap;
+  const up = trend && e21 > e55, down = trend && e21 < e55;
+  const touchBuy = c.low <= e8 || c.low <= e21, touchSell = c.high >= e8 || c.high >= e21;
+  const rsiBuy = r >= TURBO.buyRsi[0] && r <= TURBO.buyRsi[1], rsiSell = r >= TURBO.sellRsi[0] && r <= TURBO.sellRsi[1];
   const pick = (side: Side, score: 1 | 2 | 3, tag: string, why: string): EngineSignal => {
-    const lows = c1.slice(n - 7, n).map((k) => k.low), highs = c1.slice(n - 7, n).map((k) => k.high);
-    const raw = side === "long" ? c.close - Math.min(...lows) + a * ENGINE.slPad : Math.max(...highs) - c.close + a * ENGINE.slPad;
-    const slPts = +Math.max(ENGINE.slMin, Math.min(ENGINE.slMax, raw)).toFixed(2);
-    const tpPts = +(slPts * (session === "ASIA" ? ENGINE.tpAsia : ENGINE.tpMain)).toFixed(2);
-    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)}` };
+    const slPts = turboSl(c1, side, c.close);
+    if (slPts == null) return { side: null, reason: `الستوب أبعد من ${TURBO.slMax} نقاط — تخطي` };
+    const tpPts = +(slPts * 3.5).toFixed(2);
+    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}` };
   };
   if (session === "ASIA") {
-    if (bias === "long" && up && pullBuy && bull && r < 68) return pick("long", 1, "TA", "ارتداد EMA فوق البيفوت");
-    if (bias === "short" && down && pullSell && bear && r > 32) return pick("short", 1, "TA", "ارتداد EMA تحت البيفوت");
-    // Range fade: Asia gold mostly ranges — buy the floor, sell the ceiling (needs a real box ≥ 2 ATR).
-    if (asia && asia.high - asia.low >= ENGINE.asiaBoxAtr * a) {
-      const w = asia.high - asia.low, edge = w * ENGINE.asiaEdge;
-      if (c.low <= asia.low + edge && bull && r < 45 && c.close > asia.low) return pick("long", 1, "TR", "ارتداد من قاع نطاق آسيا");
-      if (c.high >= asia.high - edge && bear && r > 55 && c.close < asia.high) return pick("short", 1, "TR", "ارتداد من قمة نطاق آسيا");
-    }
-    return { side: null, reason: `آسيا: ننتظر ارتداد من حدود النطاق أو مع الترند` };
+    if (bias === "long" && up && touchBuy && c.close > e21 && bull && rsiBuy) return pick("long", 1, "TA", "ارتداد EMA8/21 مع الترند");
+    if (bias === "short" && down && touchSell && c.close < e21 && bear && rsiSell) return pick("short", 1, "TA", "ارتداد EMA8/21 مع الترند");
+    return { side: null, reason: `آسيا: ننتظر ارتداد EMA8/21 مع الترند` };
   }
   if (session === "LONDON_OPEN" && asia) {
-    if (bias === "long" && c.close > asia.high && bull && r < 75) return pick("long", 3, "TL", "كسر قمة آسيا");
-    if (bias === "short" && c.close < asia.low && bear && r > 25) return pick("short", 3, "TL", "كسر قاع آسيا");
+    if (bias === "long" && up && c.close > asia.high && bull && rsiBuy) return pick("long", 3, "TL", "كسر قمة آسيا");
+    if (bias === "short" && down && c.close < asia.low && bear && rsiSell) return pick("short", 3, "TL", "كسر قاع آسيا");
   }
-  // Friday exception (user choice): lower ADX bar so the bot stays active into the weekly close.
-  const minAdx = new Date().getUTCDay() === 5 ? 10 : ENGINE.minAdx;
-  if (!(x >= minAdx)) return { side: null, reason: `ADX ضعيف (${Number.isFinite(x) ? x.toFixed(0) : "-"})` };
+  if (!(x >= TURBO.minAdx && x > xPrev)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد` };
+  if (!trend) return { side: null, reason: `EMA21/55 متلاصقين (<${TURBO.minGap}) — سوق عرضي` };
   const strong = x > 25 && (session === "NY_OVERLAP" || session === "LONDON_OPEN") ? 3 : 2;
-  if (bias === "long" && up && (pullBuy || microUp) && bull) return pick("long", strong, "TT", microUp ? "كسر قمة مصغر مع الترند" : "تصحيح مرن مع الترند");
-  if (bias === "short" && down && (pullSell || microDn) && bear) return pick("short", strong, "TT", microDn ? "كسر قاع مصغر مع الترند" : "تصحيح مرن مع الترند");
-  if (bias === "long" ? !up : !down) return { side: null, reason: `البيفوت ${bias === "long" ? "شراء" : "بيع"} والترند الدقيقة عكسه` };
-  return { side: null, reason: "ننتظر تصحيح أو كسر مع الترند" };
+  if (bias === "long" && up && touchBuy && c.close > e21 && bull && rsiBuy) return pick("long", strong, "TT", "لمس EMA8/21 مع الترند");
+  if (bias === "short" && down && touchSell && c.close < e21 && bear && rsiSell) return pick("short", strong, "TT", "لمس EMA8/21 مع الترند");
+  if (bias === "long" ? !up : !down) return { side: null, reason: `الترند الدقيقة عكس ${bias === "long" ? "الشراء" : "البيع"}` };
+  return { side: null, reason: "ننتظر لمس EMA8/21 بشمعة جسمها ≥55%" };
 }
 
 /** Lot by score: 1→0.01, 2→0.02, 3→0.03; base lot only while another position is unsecured. */

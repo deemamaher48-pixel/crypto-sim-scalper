@@ -34,7 +34,7 @@ async function reportState(db: any, reason: string | null) {
 
 // Gold auto-bot for the MT5 bridge: strategy signal -> (AI veto for SNIPER) -> queue one BUY/SELL (0.01, SL+TP).
 // MT5 holds SL/TP itself; the EA allows two positions (one swing + one turbo).
-export const AUTO = { lot: 0.01, ttlSec: 30, minGapMin: 1, maxPerDay: 200, symbol: "XAUUSD", strategy: "TURBO_SCALP_1M" as "TURBO_SCALP_1M" | "SNIPER_1M" };
+export const AUTO = { lot: 0.01, ttlSec: 30, minGapMin: 1, lossGapMin: 5, maxPerDay: 200, symbol: "XAUUSD", strategy: "TURBO_SCALP_1M" as "TURBO_SCALP_1M" | "SNIPER_1M" };
 
 export async function mt5AutoTick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
@@ -83,6 +83,7 @@ async function tick() {
   let adapt: Adapt = { blockSide: null, minStrength: 0, note: "" };
   let lastPnl: number | undefined;
   let lastOut: { side: "long" | "short"; pnl: number } | undefined;
+  let outCount = 0;
   if (bal !== undefined) {
     // All executed entries today; manual/Telegram test trades are marked so learning and the breaker ignore them.
     // Manual breaker reset (user choice): only entries after the stored reset time count.
@@ -99,8 +100,18 @@ async function tick() {
     adapt = adaptTurbo(outs);
     lastPnl = outs.at(-1)?.pnl;
     lastOut = outs.at(-1);
+    outCount = outs.length;
   }
 
+  // Smart cooldown (user spec): 1 min after a win (AUTO.minGapMin), 5 min after a losing bot trade.
+  if (lastOut && lastOut.pnl < 0) {
+    // Remember when this loss was first seen (keyed by outcome count) so the 5 min run from the close, not the entry.
+    const key = `loss_cool`, seen = outCount;
+    const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,hits").eq("bucket", key).maybeSingle();
+    let at = cool && Number(cool.hits) === seen ? Date.parse(cool.window_start) : NaN;
+    if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), hits: seen }, { onConflict: "bucket" }); }
+    if (Date.now() - at < AUTO.lossGapMin * 60_000) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد خسارة` };
+  }
   const k1 = await loadGoldKlines({ interval: "1m" });
   const c1 = k1.rows.slice(0, -1);
   const price = k1.rows[k1.rows.length - 1]!.close;
@@ -142,7 +153,7 @@ async function tick() {
     // Turbo direction follows the 1m trend (EMA21 vs EMA50), not the daily pivot — user choice.
     const { ema } = await import("@/lib/trading");
     const cls = c1.map((k) => k.close);
-    const t21 = ema(cls, 21).at(-1)!, t50 = ema(cls, 50).at(-1)!;
+    const t21 = ema(cls, 21).at(-1)!, t50 = ema(cls, 55).at(-1)!;
     const turboBias: "long" | "short" = t21 > t50 ? "long" : "short";
     // Session engine: Asia bounce / London Asia-range breakout / flexible trend pullback or micro-breakout.
     const swingPos = positions.find((p) => isSwingPos(p));
@@ -162,30 +173,30 @@ async function tick() {
       const { isCounterTrend, bottomConfirmed } = await import("@/lib/htf-gate");
       if (!blocked && isCounterTrend(h1, sig.side)) counter = bottomConfirmed(m5rows, r5arr, sig.side) ?? "عكس ترند الساعة";
     }
-    // Counter-trend trades that pass: half lot (min 0.01) and a quick stop (≤1.5 pts, user rule).
+    // Counter-trend trades (user spec): half lot (min 0.01), need 1m ADX10 > 25; normal stop (2.2–4.0), no tight cap.
+    if (counter && !blocked) {
+      const { adx: adxFn } = await import("@/lib/trading");
+      const ax = adxFn(c1, 10).adx.at(-1) ?? NaN;
+      if (!(ax > 25)) blocked = `↩️ عكس ترند الساعة و ADX ${Number.isFinite(ax) ? ax.toFixed(0) : "-"} ≤ 25`;
+    }
     if (counter && !blocked) {
       lot = Math.max(0.01, +(Number(ctl.lot ?? AUTO.lot) / 2).toFixed(2));
-      sig = { ...sig, slPts: Math.min(sig.slPts, 1.5), tpPts: Math.min(sig.tpPts, 2.5), reason: `${sig.reason} | ↩️ ${counter} (لوت مخفف)` };
+      sig = { ...sig, reason: `${sig.reason} | ↩️ ${counter} (لوت مخفف)` };
     }
     // Fast-scalp guards (user rule): buy only above VWAP / sell only below, and a side that just hit a stop is
     // locked until structure breaks its way again; a blocked or wrong-side signal flips on a fresh 5-bar break.
     const { vwapBlock, sideLocked, flipSignal } = await import("@/lib/scalp-guard");
-    if (!blocked && sig.side) blocked = vwapBlock(c1, sig.side) ?? (sideLocked(lastOut, c1, sig.side) ? "🔒 هالاتجاه أكل ستوب — ما منعيده لحتى يكسر الهيكل لصالحه" : null);
+    if (!blocked && sig.side) blocked = vwapBlock(c1, sig.side) ?? (sideLocked(lastOut, m5rows, sig.side) ? "🔒 هالاتجاه أكل ستوب — ما منعيده لحتى يكسر الهيكل لصالحه" : null);
     if (blocked) {
       const fl = flipSignal(c1);
-      if (fl && !sideLocked(lastOut, c1, fl.side)) { sig = { ...fl, score: 2, tag: "FLIP" }; blocked = null; }
+      if (fl && !sideLocked(lastOut, m5rows, fl.side)) { sig = { ...fl, score: 2, tag: "FLIP" }; blocked = null; }
     }
-    // Reversal engine (user rule): firm 5m + 1H = quick scalp; firm 15m body + 4H = strong. Lets the bot flip after a stop.
-    if (blocked) {
-      const { reversalSignal } = await import("@/lib/reversal");
-      const rv = reversalSignal(m5rows, m15, h1);
-      if (!rv || vwapBlock(c1, rv.side) || sideLocked(lastOut, c1, rv.side)) return { action: "wait", reason: blocked };
-      sig = { side: rv.side, slPts: rv.slPts, tpPts: rv.tpPts, score: rv.score, reason: rv.reason, tag: rv.strong ? "REV+" : "REV" };
-    }
+    // Reversal entries (aiREV) removed (user choice): they caused counter-trend trades.
+    if (blocked) return { action: "wait", reason: blocked };
     // Anti-chase (user rule): only blocks truly stretched tips (ATR-aware), never normal trend momentum.
     const { chaseBlock } = await import("@/lib/mt5-manager");
     const { atr: atrFn } = await import("@/lib/trading");
-    const chase = chaseBlock(sig.side, price, ema(cls, 9).at(-1)!, atrFn(c1, 14).at(-1) ?? 0);
+    const chase = chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0);
     if (chase) return { action: "wait", reason: chase };
     // Retest wait removed (user choice): it contradicted the ATR-aware anti-chase and choked entries.
     side = sig.side;

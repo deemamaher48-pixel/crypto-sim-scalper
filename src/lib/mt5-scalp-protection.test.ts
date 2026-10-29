@@ -36,22 +36,22 @@ function brokerFixture() {
 const position = (profit: number, sl = 3997) => ({ ticket: 1, type: "BUY" as const, volume: 0.02, price_open: 4000, sl, tp: 4006, profit });
 
 describe("TURBO broker snapshot to protective command", () => {
-  it("queues the 0.01 partial at $5 on a ten-second-old 0.02 trade in every session", async () => {
+  it("queues the 0.01 partial at $6 (1:1 of a 3-pt stop) on a ten-second-old 0.02 trade in every session", async () => {
     const clock = vi.spyOn(Date, "now");
     try {
       for (const hour of [3, 8, 11, 14, 18]) {
         clock.mockReturnValue(Date.UTC(2026, 9, 28, hour));
         const { db, commands } = brokerFixture();
-        await manageOpenPositions(db, [position(5)]);
+        await manageOpenPositions(db, [position(6)]);
         expect(commands).toHaveLength(1);
         expect(commands[0]).toMatchObject({ action: "CLOSE_PARTIAL", ticket: 1, lot: 0.01 });
       }
     } finally { clock.mockRestore(); }
   });
 
-  it("does not touch the stop at $2.4 before the partial", async () => {
+  it("does not touch the stop at $5 before the partial", async () => {
     const { db, commands } = brokerFixture();
-    await manageOpenPositions(db, [position(2.4)]);
+    await manageOpenPositions(db, [position(5)]);
     expect(commands).toHaveLength(0);
   });
 });

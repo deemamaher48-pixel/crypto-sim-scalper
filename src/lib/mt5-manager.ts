@@ -6,13 +6,14 @@ export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; pri
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
 // Runner first (user rule): bank 0.01 at +2.5 pts before touching the stop; no early BE that noise can hit.
-export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 3.0, chaseAtr: 1.5 };
+export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 2.5, chaseAtr: 1.2, partialMinPts: 2.8, beMult: 1.2, beLock: 0.2, runnerMaxMult: 3.5 };
 
-/** Anti-chase: block only a truly stretched entry — beyond max(MGR.chasePts, MGR.chaseAtr × ATR) from EMA9. */
-export function chaseBlock(side: "long" | "short", price: number, ema9: number, atr = 0): string | null {
-  const ext = side === "long" ? price - ema9 : ema9 - price;
-  const limit = Math.max(MGR.chasePts, MGR.chaseAtr * (Number.isFinite(atr) ? atr : 0));
-  return ext > limit ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA9 — ننتظر يهدأ وما منلحق القمة` : null;
+/** Anti-chase: block when the close is beyond min(MGR.chaseAtr × ATR10, MGR.chasePts) from EMA8. */
+export function chaseBlock(side: "long" | "short", price: number, ema8: number, atr = 0): string | null {
+  const ext = side === "long" ? price - ema8 : ema8 - price;
+  const a = Number.isFinite(atr) && atr > 0 ? atr : Infinity;
+  const limit = Math.min(MGR.chasePts, MGR.chaseAtr * a);
+  return ext > limit ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA8 — ننتظر يهدأ وما منلحق القمة` : null;
 }
 
 /** Real turn: firm opposite bar (body ≥ 60%) closing through EMA9 and beyond the previous bar's low/high. */
@@ -61,7 +62,11 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   void slDist;
   // Smart runner (user rule): after the first 0.01 is banked and SL is at entry, the rest rides the wave;
   // the EA ratchets SL and extends TP on momentum, and we exit only when the burst is exhausted.
+  // Runner stages (user spec): partial at max(2.8, 1×SL), BE(+0.2) at 1.2×SL, exit on a close beyond EMA21 or at 3.5×SL.
+  const sl0 = slDist > 0 && !secured ? slDist : 0;
   if (partialDone && secured) {
+    const origSl = Math.abs(p.tp - p.price_open) / 3.5;
+    if (origSl > 0 && move >= MGR.runnerMaxMult * origSl) return { action: "CLOSE", reason: "runner_target" };
     if (move >= MGR.exitMinPts && runnerExhausted(long, bars)) return { action: "CLOSE", reason: "runner_exhausted" };
     return { action: "hold", reason: "runner_ride" };
   }
@@ -72,14 +77,16 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
   // Scalp first target: bank all but 0.01 at +2 points, then keep the secured runner.
-  const firstPts = MGR.runnerPts;
+  const firstPts = sl0 > 0 ? Math.max(MGR.partialMinPts, sl0) : Math.max(MGR.partialMinPts, MGR.runnerPts);
+  const beAt = sl0 > 0 ? MGR.beMult * sl0 : bePts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
-  if (partialDone && !secured && move >= 0.5) return { action: "BREAKEVEN", reason: "runner_secure" };
+  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure" };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
     const cooling = long ? r[n]! < r[n - 1]! && r[n]! < 60 : r[n]! > r[n - 1]! && r[n]! > 40;
     if (stall || flip || (cooling && against)) return { action: "CLOSE", reason: "tp_weak_take" };
   }
-  if (!secured && move >= bePts) return { action: "BREAKEVEN", reason: "secure_entry" };
+  // 0.02+ lots bank the partial first; single 0.01 lots secure at 1.2×SL.
+  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry" };
   return { action: "hold", reason: "ok" };
 }
 
@@ -88,13 +95,7 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
 export function runnerExhausted(long: boolean, bars: MgrBar[]): boolean {
   const n = bars.length - 1;
   if (n < 22) return false;
-  const closes = bars.map(b => b.close), e9 = ema(closes, 9), r = rsi(closes, 9);
-  const last = bars[n]!, prev = bars[n - 1]!;
-  const range = last.high - last.low, body = Math.abs(last.close - last.open);
-  const opp = long ? last.close < last.open : last.close > last.open;
-  const firm = range > 0 && body / range >= 0.5;
-  const throughEma = long ? last.close < e9[n]! : last.close > e9[n]!;
-  const brokePrev = long ? last.close < prev.low : last.close > prev.high;
-  const stretched = long ? r[n - 1]! >= 75 && r[n]! < r[n - 1]! - 8 : r[n - 1]! <= 25 && r[n]! > r[n - 1]! + 8;
-  return opp && ((firm && throughEma && brokePrev) || (stretched && throughEma));
+  const e21 = ema(bars.map(b => b.close), 21)[n]!, last = bars[n]!;
+  // Whole closed minute on the wrong side of EMA21 (user spec: EMA21, not EMA9, to avoid early exits).
+  return long ? last.high < e21 || (last.close < e21 && last.close < last.open) : last.low > e21 || (last.close > e21 && last.close > last.open);
 }

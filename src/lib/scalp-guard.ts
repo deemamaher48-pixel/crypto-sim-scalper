@@ -1,13 +1,14 @@
 // Pure fast-scalp guards (broker 1m bars, time in UTC seconds): session VWAP side, 5-bar micro-structure break,
 // one-stop side lock with instant flip, and smart early cut of a trade whose idea clearly broke.
-import { ema } from "@/lib/trading";
+import { atr, ema } from "@/lib/trading";
+import { TURBO, turboSl } from "@/lib/session-engine";
 
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 export type Side = "long" | "short";
-export const SG = { breakN: 5, firmBody: 0.6, cutMinFrac: 0.35, cutMaxFrac: 0.85, flipMinSl: 1.0, flipMaxSl: 2.5, flipRR: 1.6 } as const;
+export const SG = { breakN: 5, flipN: 7, flipAtr: 1.1, vwapBuf: 0.4, firmBody: 0.6, cutMinFrac: 0.35, cutMaxFrac: 0.85, flipMinSl: 1.0, flipMaxSl: 2.5, flipRR: 1.6 } as const;
 
-/** Rolling VWAP of the last 60 bars (live wave, not stuck at the morning level). */
-export const VWAP_BARS = 60;
+/** Rolling VWAP of the last 45 bars (live wave, not stuck at the morning level). */
+export const VWAP_BARS = 45;
 export function sessionVwap(bars: Bar[]): number | null {
   const last = bars.at(-1);
   if (!last) return null;
@@ -23,8 +24,8 @@ export function sessionVwap(bars: Bar[]): number | null {
 export function vwapBlock(bars: Bar[], side: Side): string | null {
   const vw = sessionVwap(bars), c = bars.at(-1)?.close;
   if (vw == null || c == null) return null;
-  if (side === "short" && c > vw) return `VWAP: السعر فوق ${vw.toFixed(2)} — ممنوع بيع`;
-  if (side === "long" && c < vw) return `VWAP: السعر تحت ${vw.toFixed(2)} — ممنوع شراء`;
+  if (side === "short" && c >= vw - SG.vwapBuf) return `VWAP: السعر مو تحت ${(vw - SG.vwapBuf).toFixed(2)} — ممنوع بيع`;
+  if (side === "long" && c <= vw + SG.vwapBuf) return `VWAP: السعر تحت ${vw.toFixed(2)} — ممنوع شراء (لازم فوق VWAP+0.40)`;
   return null;
 }
 
@@ -40,21 +41,24 @@ export function microBreak(bars: Bar[], n: number = SG.breakN): Side | null {
   return null;
 }
 
-/** After a bot stop loss on a side, that side is locked until price breaks structure in its favour again. */
-export function sideLocked(last: { side: Side; pnl: number } | undefined, bars: Bar[], side: Side): boolean {
+/** After a bot stop loss on a side, that side stays locked until a closed 5m bar breaks the loss zone its way
+ *  (closes beyond the high/low of the previous 3 closed 5m bars). */
+export function sideLocked(last: { side: Side; pnl: number } | undefined, m5: Bar[], side: Side): boolean {
   if (!last || last.pnl >= 0 || last.side !== side) return false;
-  return microBreak(bars) !== side;
+  if (m5.length < 4) return true;
+  const bar = m5.at(-1)!, prev = m5.slice(-4, -1);
+  return side === "long" ? !(bar.close > Math.max(...prev.map((b) => b.high))) : !(bar.close < Math.min(...prev.map((b) => b.low)));
 }
 
-/** Flip entry: fresh micro break agreeing with VWAP; stop beyond the break's 5-bar extreme. */
+/** Flip entry: close beyond the 7-bar high/low, break bar range > 1.1 × ATR10, agreeing with VWAP; stop by TURBO rules. */
 export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: number; reason: string } | null {
-  const side = microBreak(bars);
+  const side = microBreak(bars, SG.flipN);
   if (!side || vwapBlock(bars, side)) return null;
-  const last = bars.at(-1)!, prev = bars.slice(-SG.breakN - 1);
-  const ext = side === "long" ? Math.min(...prev.map((b) => b.low)) : Math.max(...prev.map((b) => b.high));
-  const raw = Math.abs(last.close - ext) + 0.2;
-  const slPts = +Math.min(SG.flipMaxSl, Math.max(SG.flipMinSl, raw)).toFixed(2);
-  return { side, slPts, tpPts: +(slPts * SG.flipRR).toFixed(2), reason: side === "long" ? "🔄 كسر قمة 5 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 5 شموع تحت VWAP — قلب بيع" };
+  const last = bars.at(-1)!, a = atr(bars, TURBO.atrP).at(-1) ?? NaN;
+  if (!(Number.isFinite(a) && last.high - last.low > SG.flipAtr * a)) return null;
+  const slPts = turboSl(bars, side, last.close);
+  if (slPts == null) return null;
+  return { side, slPts, tpPts: +(slPts * 3.5).toFixed(2), reason: side === "long" ? "🔄 كسر قمة 7 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 7 شموع تحت VWAP — قلب بيع" };
 }
 
 /** Smart early cut: a losing trade whose idea broke (firm opposite bar through EMA9 and the 5-bar extreme,

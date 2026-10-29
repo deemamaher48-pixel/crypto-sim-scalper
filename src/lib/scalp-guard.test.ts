@@ -43,3 +43,29 @@ describe("retest rule", () => {
     expect(retestBlock("long", 4060.4, 4060.2, 1)).toBeNull();
   });
 });
+
+import { sessionVwap } from "./scalp-guard";
+import { turboSl } from "./session-engine";
+describe("TURBO user spec rules", () => {
+  it("VWAP needs a 0.40 buffer: buy only above VWAP + 0.40", () => {
+    const b = flat(45, 4000);
+    const vw = sessionVwap(b)!;
+    b[b.length - 1] = { ...b.at(-1)!, close: vw + 0.39 };
+    expect(vwapBlock(b, "long")).not.toBeNull();
+    b[b.length - 1] = { ...b.at(-1)!, close: sessionVwap(b)! + 0.45 };
+    expect(vwapBlock(b, "long")).toBeNull();
+  });
+  it("stop sits behind the 5-bar low + 0.40, at least 2.2 pts", () => {
+    const b = flat(10, 4000); // lows 3999.7
+    expect(turboSl(b, "long", 4000)).toBe(2.2);
+    expect(turboSl(b, "long", 4002)).toBe(2.7);
+  });
+  it("skips the trade when the stop would exceed 4.0 pts", () => {
+    expect(turboSl(flat(10, 4000), "long", 4003.95)).toBeNull();
+  });
+  it("side lock after a loss holds until a 5m close breaks the last 3 bars", () => {
+    const m5 = flat(10, 4000);
+    expect(sideLocked({ side: "long", pnl: -5 }, m5, "long")).toBe(true);
+    expect(sideLocked({ side: "long", pnl: -5 }, up(m5, 4001), "long")).toBe(false);
+  });
+});
