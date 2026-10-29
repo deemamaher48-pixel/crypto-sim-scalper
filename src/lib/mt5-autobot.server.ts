@@ -1,4 +1,4 @@
-import { inRolloverWindow, inWeekendClose } from "@/lib/smart-scalp";
+import { spreadBlocked, inWeekendClose } from "@/lib/smart-scalp";
 import { sniperLiteBracket, sniperLiteSignal } from "@/lib/sniper-lite";
 import { asianRange, dailyPivot, engineTurbo, pivotBias, sessionAt } from "@/lib/session-engine";
 import { aiReviewTrade } from "@/lib/ai-analyst.server";
@@ -11,6 +11,7 @@ import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
   emergency_stop: "⛔ قاطع الطوارئ مفعّل — البوت ما رح يفتح صفقات لحتى تشغّليه",
+  spread_wide: "📏 السبريد عند إينزو واسع هلق — البوت بيستنى لحتى يرجع طبيعي",
   rollover: "🌙 وقت التسوية اليومية (2-4 فجراً بالشام) — سبريد عالي، البوت بيرجع لحاله بعدها",
   weekend: "😴 السوق مسكّر عطلة الأسبوع — البوت نايم وبيرجع لحاله ليل الأحد",
   daily_limit: "📊 وصلنا الحد اليومي لعدد الصفقات",
@@ -50,7 +51,6 @@ async function tick() {
   if (!ctl || ctl.emergency_stop) return { action: "idle", reason: "emergency_stop" };
   const strategy = (ctl as { strategy?: string }).strategy ?? AUTO.strategy;
   if (inWeekendClose(Date.now())) return { action: "idle", reason: "weekend" };
-  if (inRolloverWindow(Date.now())) return { action: "idle", reason: "rollover" };
 
   const since = new Date(Date.now() - AUTO.minGapMin * 60_000).toISOString();
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
@@ -65,6 +65,8 @@ async function tick() {
   // Live MT5 snapshot (relay posts every ~20s): don't spam entries while a position is open.
   const { data: st } = await (db as any).from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   const fresh = st?.updated_at && Date.now() - Date.parse(st.updated_at) < 120_000;
+  const liveSpread = fresh ? Number(st.payload?.spread) : NaN;
+  if (spreadBlocked(Number.isFinite(liveSpread) ? liveSpread : null, Date.now())) return { action: "idle", reason: Number.isFinite(liveSpread) ? "spread_wide" : "rollover" };
   const allPositions: any[] = fresh && Array.isArray(st.payload?.positions) ? st.payload.positions : [];
   // Manual trades never occupy bot slots or get managed (user rule).
   const { botPositions, manageOpenPositions } = await import("@/lib/mt5-manager.server");
