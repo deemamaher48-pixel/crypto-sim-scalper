@@ -107,9 +107,9 @@ async function tick() {
   if (lastOut && lastOut.pnl < 0) {
     // Remember when this loss was first seen (keyed by outcome count) so the 5 min run from the close, not the entry.
     const key = `loss_cool`, seen = outCount;
-    const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,count").eq("bucket", key).maybeSingle();
-    let at = cool && Number(cool.count) === seen ? Date.parse(cool.window_start) : NaN;
-    if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), count: seen }); }
+    const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,hits").eq("bucket", key).maybeSingle();
+    let at = cool && Number(cool.hits) === seen ? Date.parse(cool.window_start) : NaN;
+    if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), hits: seen }, { onConflict: "bucket" }); }
     if (Date.now() - at < AUTO.lossGapMin * 60_000) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد خسارة` };
   }
   const k1 = await loadGoldKlines({ interval: "1m" });
