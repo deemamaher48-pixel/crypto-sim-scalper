@@ -116,5 +116,8 @@ async function healthText(db: any): Promise<string> {
     cAge != null && cAge < 180 ? `🕯️ الشموع: عم توصل من إنزو ✅ (قبل ${cAge} ث)` : '⚠️ الشموع: ما عم توصل',
     c?.emergency_stop ? '⏸️ البوت: متوقف' : `⚡ البوت: شغّال ${pos ? `— ${pos} صفقة مفتوحة` : '— ناطر فرصة دخول'}`,
     p.balance != null ? `💰 الرصيد: ${p.balance}$` : '💰 الرصيد غير متوفر',
+    typeof p.spread === 'number'
+      ? `📏 السبريد هلق: ${p.spread.toFixed(2)} ${p.spread <= 0.4 ? '✅ طبيعي (البوت بيدخل)' : '⚠️ واسع (البوت بيستنى)'}`
+      : '📏 السبريد: ما عم يوصل — لازم تحديث الإكسبيرت',
   ].join('\n');
 }
