@@ -158,7 +158,8 @@ void WriteSnapshot() {
              ",\"tp\":" + DoubleToString(PositionGetDouble(POSITION_TP), 2) +
              ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) + "}";
    }
-   string js = "{\"connected\":true,\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+   double spr = SymbolInfoDouble(CandleSymbol, SYMBOL_ASK) - SymbolInfoDouble(CandleSymbol, SYMBOL_BID);
+   string js = "{\"connected\":true,\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
                ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
                ",\"free_margin\":" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) +
                ",\"positions\":[" + pos + "],\"deals\":[" + DealsJson() + "]}";

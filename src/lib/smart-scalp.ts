@@ -80,6 +80,16 @@ export function inRolloverWindow(ms: number) {
   return h >= 23 || h < 1;
 }
 
+/** Max live broker spread (price units) for new entries. */
+export const MAX_SPREAD = 0.4;
+
+/** Live spread decides, not the clock: block only when the broker spread is wide.
+ *  Unknown spread (old EA) falls back to the rollover-hours block. */
+export function spreadBlocked(spread: number | null | undefined, ms: number) {
+  if (typeof spread === "number" && Number.isFinite(spread) && spread >= 0) return spread > MAX_SPREAD;
+  return inRolloverWindow(ms);
+}
+
 /** Gold weekend close: Friday 21:00 UTC → Sunday 22:00 UTC, no entries at all. */
 export function inWeekendClose(ms: number) {
   const d = new Date(ms), wd = d.getUTCDay(), h = d.getUTCHours();
