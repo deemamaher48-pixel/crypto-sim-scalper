@@ -102,9 +102,10 @@ async function handle(u: any) {
 const CHECK_BTN = '📡 فحص النظام والسيرفر';
 
 async function healthText(db: any): Promise<string> {
-  const [{ data: st }, { data: c }] = await Promise.all([
+  const [{ data: st }, { data: c }, { data: tk }] = await Promise.all([
     db.from('mt5_status').select('updated_at,payload').eq('id', 1).maybeSingle(),
     db.from('mt5_control').select('emergency_stop').eq('id', 1).maybeSingle(),
+    (db as any).from('mt5_rate_limits').select('bucket,window_start').like('bucket', 'tick:%').limit(1),
   ]);
   const p = (st?.payload ?? {}) as any;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
@@ -119,5 +120,18 @@ async function healthText(db: any): Promise<string> {
     typeof p.spread === 'number'
       ? `📏 السبريد هلق: ${p.spread.toFixed(2)} ${p.spread <= 0.4 ? '✅ طبيعي (البوت بيدخل)' : '⚠️ واسع (البوت بيستنى)'}`
       : '📏 السبريد: ما عم يوصل — لازم تحديث الإكسبيرت',
+    tickLine(tk?.[0]),
   ].join('\n');
+}
+
+const ACT: Record<string, string> = { queued: '🚀 بعت أمر دخول', manage: '🧭 عم يدير الصفقة المفتوحة', wait: '⏳ ناطر', idle: '😴 واقف', blocked: '🛑 ممنوع', vetoed: '🤖 الذكاء رفض الدخول' };
+const WHY: Record<string, string> = { recent_entry: 'فتح صفقة من شوي', entry_in_queue: 'في أمر عم يتنفذ', spread_wide: 'السبريد واسع', rollover: 'وقت التسوية', weekend: 'عطلة', emergency_stop: 'البوت موقف', daily_limit: 'الحد اليومي' };
+function tickLine(row?: { bucket: string; window_start: string }) {
+  if (!row) return '🧠 البوت: ما في قراءة لسا';
+  try {
+    const t = JSON.parse(row.bucket.slice(5)) as { a: string; r: string; s: string };
+    const ago = Math.round((Date.now() - Date.parse(row.window_start)) / 1000);
+    const why = WHY[t.r] ?? t.r;
+    return `🧠 شو عم يعمل (قبل ${ago} ث): ${ACT[t.a] ?? t.a}${why ? ` — ${why}` : ''}${t.s ? `\n🌊 ${t.s}` : ''}`;
+  } catch { return '🧠 البوت: ما في قراءة لسا'; }
 }
