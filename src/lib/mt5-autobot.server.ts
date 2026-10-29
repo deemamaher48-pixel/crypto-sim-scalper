@@ -83,6 +83,7 @@ async function tick() {
   let adapt: Adapt = { blockSide: null, minStrength: 0, note: "" };
   let lastPnl: number | undefined;
   let lastOut: { side: "long" | "short"; pnl: number } | undefined;
+  let outCount = 0;
   if (bal !== undefined) {
     // All executed entries today; manual/Telegram test trades are marked so learning and the breaker ignore them.
     // Manual breaker reset (user choice): only entries after the stored reset time count.
@@ -99,12 +100,17 @@ async function tick() {
     adapt = adaptTurbo(outs);
     lastPnl = outs.at(-1)?.pnl;
     lastOut = outs.at(-1);
+    outCount = outs.length;
   }
 
   // Smart cooldown (user spec): 1 min after a win (AUTO.minGapMin), 5 min after a losing bot trade.
   if (lastOut && lastOut.pnl < 0) {
-    const { data: last5 } = await db.from("mt5_commands").select("id").in("action", ["BUY", "SELL"]).like("comment", "auto%").gte("created_at", new Date(Date.now() - AUTO.lossGapMin * 60_000).toISOString()).limit(1);
-    if (last5?.length) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد خسارة` };
+    // Remember when this loss was first seen (keyed by outcome count) so the 5 min run from the close, not the entry.
+    const key = `loss_cool`, seen = outCount;
+    const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,count").eq("bucket", key).maybeSingle();
+    let at = cool && Number(cool.count) === seen ? Date.parse(cool.window_start) : NaN;
+    if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), count: seen }); }
+    if (Date.now() - at < AUTO.lossGapMin * 60_000) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد خسارة` };
   }
   const k1 = await loadGoldKlines({ interval: "1m" });
   const c1 = k1.rows.slice(0, -1);
