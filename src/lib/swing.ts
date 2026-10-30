@@ -8,7 +8,17 @@ export const SWING = {
   pullRsi: { long: [48, 66], short: [34, 52] }, bosRsi: { long: [48, 72], short: [28, 52] },
   momAdx: 25, momRsi: { long: [48, 78], short: [22, 52] }, wideAtr: 1.8, wideCap: 10, slBars: 6, slPadAtr: 0.3, minSl: 5.5, maxSl: 8.5, hardSl: 11, rr: 2.5, minTp: 12, maxTp: 28,
   pivotRoom: 6, firstPts: 6.5, beLock: 0.5, trailRr: 1.8, trailBars: 3, posMinSl: 5.5,
+  tsuAdx: 36, tsuAtr: 7.0, tsuGap: 8.0, tsuBody: 0.65, tsuWick: 0.2, tsuRsi: { long: [48, 92], short: [8, 52] }, tsuSlBars: 2, tsuMaxSl: 14,
 } as const;
+
+/** Tsunami / crash mode on 15m: ADX14 ≥ 36 and (ATR14 ≥ 7 or |EMA9−EMA21| > 8). */
+export function isSwingTsunami(m15: Bar[]): boolean {
+  const n = m15.length - 1;
+  if (n < 30) return false;
+  const c = m15.map((k) => k.close);
+  const a = adx(m15, 14).adx[n]!, at = atr(m15, 14)[n]!, gap = Math.abs(ema(c, 9)[n]! - ema(c, 21)[n]!);
+  return Number.isFinite(a) && a >= SWING.tsuAdx && (at >= SWING.tsuAtr || gap > SWING.tsuGap);
+}
 
 export type SwingSignal =
   | { side: Side; stop: number; target: number; slDist: number; half: boolean; fresh: boolean; path: "PB" | "BOS"; reason: string }
