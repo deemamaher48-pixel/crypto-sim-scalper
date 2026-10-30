@@ -9,15 +9,36 @@ export type Pivot = { P: number; R1: number; S1: number; R2: number; S2: number 
 
 // TURBO 1M rules (user spec): EMA8 + EMA21/55 trend (gap ≥ 0.35), RSI9, ADX10 ≥ 22 rising, ATR10 between 0.8 and 4.5,
 // SL behind the 5-bar extreme + 0.40, clamped to ≥ 2.2; 4.0–5.5 enters at half lot, above 5.5 skipped.
-export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 62], sellRsi: [38, 55], flipBuyMax: 68, flipSellMin: 32, adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, wick: 0.25, wickMinRange: 0.35, waveBars: 15, waveRange: 5.0, waveEdge: 0.2, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0, slHard: 5.5 } as const;
+export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 62], sellRsi: [38, 55], flipBuyMax: 68, flipSellMin: 32, adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, wick: 0.25, wickMinRange: 0.35, waveBars: 15, waveRange: 5.0, waveEdge: 0.2, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0, slHard: 5.5, strongAdx: 28, momAdx: 30, momBuyRsiMax: 80, momSellRsiMin: 20, wideSlCap: 4.5 } as const;
 
 /** Stop distance behind the last 5 closed bars' extreme + pad; null when it would exceed TURBO.slHard. */
-export function turboSl(bars: Bar[], side: Side, entry: number): number | null {
+export function turboSlRaw(bars: Bar[], side: Side, entry: number): number | null {
   const w = bars.slice(-TURBO.slBars);
   if (!w.length) return null;
-  const raw = side === "long" ? entry - Math.min(...w.map((k) => k.low)) + TURBO.slPad : Math.max(...w.map((k) => k.high)) - entry + TURBO.slPad;
-  if (raw > TURBO.slHard) return null;
+  return side === "long" ? entry - Math.min(...w.map((k) => k.low)) + TURBO.slPad : Math.max(...w.map((k) => k.high)) - entry + TURBO.slPad;
+}
+
+/** Momentum override (user rule): a 5-bar stop wider than slHard does not skip the trade — the stop goes behind
+ *  the previous bar [1] only, capped at wideSlCap (entry then runs at 0.01, see turboSlWide). */
+export function turboSl(bars: Bar[], side: Side, entry: number): number | null {
+  const raw = turboSlRaw(bars, side, entry);
+  if (raw == null) return null;
+  if (raw > TURBO.slHard) {
+    const p = bars.at(-2) ?? bars.at(-1)!;
+    const alt = side === "long" ? entry - p.low + TURBO.slPad : p.high - entry + TURBO.slPad;
+    return +Math.min(TURBO.wideSlCap, Math.max(TURBO.slMin, alt)).toFixed(2);
+  }
   return +Math.max(TURBO.slMin, raw).toFixed(2);
+}
+
+/** True when the stop came from the wide-stop fallback → lot 0.01. */
+export function turboSlWide(bars: Bar[], side: Side, entry: number): boolean {
+  return (turboSlRaw(bars, side, entry) ?? 0) > TURBO.slHard;
+}
+
+/** Momentum mode: 1m ADX10 ≥ momAdx (violent move / crash). */
+export function momentumMode(adxNow: number): boolean {
+  return Number.isFinite(adxNow) && adxNow >= TURBO.momAdx;
 }
 
 /** Dynamic lot scaling: stop above 4.0 enters at 0.01 to keep dollar risk. */
@@ -116,18 +137,21 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
   const trend = Math.abs(e21 - e55) >= TURBO.minGap;
   const up = trend && e21 > e55, down = trend && e21 < e55;
   // Wave exhaustion: near the top/bottom of a big 15-bar wave, only an EMA21 touch counts (not EMA8).
-  const exB = waveExhausted(c1, "long", c.close), exS = waveExhausted(c1, "short", c.close);
+  // Momentum mode (ADX ≥ 30): exhaustion filter off, EMA8 touches always count, RSI widened to 20/80.
+  const mom = momentumMode(x);
+  const exB = !mom && waveExhausted(c1, "long", c.close), exS = !mom && waveExhausted(c1, "short", c.close);
   const touchBuy = (!exB && c.low <= e8) || c.low <= e21, touchSell = (!exS && c.high >= e8) || c.high >= e21;
-  const rsiBuy = r >= TURBO.buyRsi[0] && r <= TURBO.buyRsi[1], rsiSell = r >= TURBO.sellRsi[0] && r <= TURBO.sellRsi[1];
+  const rsiBuy = r >= TURBO.buyRsi[0] && r <= (mom ? TURBO.momBuyRsiMax : TURBO.buyRsi[1]), rsiSell = r >= (mom ? TURBO.momSellRsiMin : TURBO.sellRsi[0]) && r <= TURBO.sellRsi[1];
   const pick = (side: Side, score: 1 | 2 | 3, tag: string, why: string): EngineSignal => {
     if (wickRejected(c, side)) return { side: null, reason: side === "long" ? "ذيل علوي طويل — رفض بيعي، ما منشتري" : "ذيل سفلي طويل — رفض شرائي، ما منبيع" };
     const slPts = turboSl(c1, side, c.close);
     if (slPts == null) return { side: null, reason: `الستوب أبعد من ${TURBO.slHard} نقاط — تخطي` };
     const tpPts = +(slPts * 3.5).toFixed(2);
-    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}${slPts > TURBO.slMax ? " | ستوب كبير → لوت 0.01" : ""}` };
+    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}${mom ? " | 🚀 وضع الانفجار" : ""}${slPts > TURBO.slMax || turboSlWide(c1, side, c.close) ? " | ستوب كبير → لوت 0.01" : ""}` };
   };
   // User rule: momentum (ADX ≥ min and rising) and EMA21/55 gap gate every session, Asia included.
-  if (!(x >= TURBO.minAdx && x > xPrev)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد` };
+  // ADX ≥ 22 and rising, or already strong (≥ 28) even if it dipped slightly.
+  if (!((x >= TURBO.minAdx && x > xPrev) || x >= TURBO.strongAdx)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد أو ≥${TURBO.strongAdx}` };
   if (!trend) return { side: null, reason: `EMA21/55 متلاصقين (<${TURBO.minGap}) — سوق عرضي` };
   if (session === "ASIA") {
     // Asia: only a real EMA21 pullback counts (EMA8 touches are noise in the quiet session).

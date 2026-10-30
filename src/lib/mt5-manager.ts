@@ -6,13 +6,14 @@ export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; pri
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
 // Runner first (user rule): bank 0.01 at +2.5 pts before touching the stop; no early BE that noise can hit.
-export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 2.5, chaseAtr: 1.2, partialMinPts: 2.8, beMult: 1.2, beLock: 0.2, runnerMaxMult: 3.5, decaySec: 1200, decayPts: 0.8 };
+export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 2.5, chaseAtr: 1.2, momChaseAtr: 2.2, partialMinPts: 2.8, beMult: 1.2, beLock: 0.2, runnerMaxMult: 3.5, decaySec: 1200, decayPts: 0.8 };
 
 /** Anti-chase: block when the close is beyond min(MGR.chaseAtr × ATR10, MGR.chasePts) from EMA8. */
-export function chaseBlock(side: "long" | "short", price: number, ema8: number, atr = 0): string | null {
+export function chaseBlock(side: "long" | "short", price: number, ema8: number, atr = 0, adxNow = NaN): string | null {
   const ext = side === "long" ? price - ema8 : ema8 - price;
   const a = Number.isFinite(atr) && atr > 0 ? atr : Infinity;
-  const limit = Math.min(MGR.chasePts, MGR.chaseAtr * a);
+  // Momentum mode (1m ADX ≥ 30): allow up to 2.2 × ATR from EMA8, no fixed points cap.
+  const limit = adxNow >= 30 ? MGR.momChaseAtr * a : Math.min(MGR.chasePts, MGR.chaseAtr * a);
   return ext > limit ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA8 — ننتظر يهدأ وما منلحق القمة` : null;
 }
 
@@ -87,8 +88,7 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   }
   // 0.02+ lots bank the partial first; single 0.01 lots secure at 1.2×SL.
   if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry" };
-  // Time-decay (user spec): 20 min open, no partial yet, small profit ≥ +0.80 → move SL to entry.
-  if (!partialDone && !secured && ageSec >= MGR.decaySec && ageSec !== Infinity && move >= MGR.decayPts) return { action: "BREAKEVEN", reason: "time_decay" };
+  // Time-decay removed (user choice): gold consolidates 20–30 min before bursting; the real stop stays until profit is banked.
   return { action: "hold", reason: "ok" };
 }
 

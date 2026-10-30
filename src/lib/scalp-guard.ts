@@ -1,7 +1,8 @@
 // Pure fast-scalp guards (broker 1m bars, time in UTC seconds): session VWAP side, 5-bar micro-structure break,
 // one-stop side lock with instant flip, and smart early cut of a trade whose idea clearly broke.
 import { atr, ema, rsi } from "@/lib/trading";
-import { TURBO, turboSl } from "@/lib/session-engine";
+import { TURBO, turboSl, momentumMode } from "@/lib/session-engine";
+import { adx } from "@/lib/trading";
 
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 export type Side = "long" | "short";
@@ -62,7 +63,8 @@ export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: num
   const last = bars.at(-1)!, a = atr(bars, TURBO.atrP).at(-1) ?? NaN;
   if (!(Number.isFinite(a) && last.high - last.low > SG.flipAtr * a)) return null;
   const r = rsi(bars.map((b) => b.close), TURBO.rsiP).at(-1) ?? 50;
-  if (side === "long" ? r > TURBO.flipBuyMax : r < TURBO.flipSellMin) return null;
+  const mom = momentumMode(adx(bars, TURBO.adxP).adx.at(-1) ?? NaN);
+  if (side === "long" ? r > (mom ? TURBO.momBuyRsiMax : TURBO.flipBuyMax) : r < (mom ? TURBO.momSellRsiMin : TURBO.flipSellMin)) return null;
   const prev = bars.slice(-SG.flipN - 1, -1);
   const level = side === "long" ? Math.max(...prev.map((b) => b.high)) : Math.min(...prev.map((b) => b.low));
   if (Math.abs(last.close - level) > FLIP_CHASE) return null;

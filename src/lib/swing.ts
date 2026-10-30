@@ -6,7 +6,7 @@ import type { Bar } from "@/lib/smart-scalp";
 export const SWING = {
   h1Gap: 1.2, minAdx: 20, look: 12, pullAtr: 0.35, body: 0.5, wick: 0.3, bosChaseAtr: 1.8,
   pullRsi: { long: [48, 66], short: [34, 52] }, bosRsi: { long: [48, 72], short: [28, 52] },
-  slBars: 6, slPadAtr: 0.3, minSl: 5.5, maxSl: 8.5, hardSl: 11, rr: 2.5, minTp: 12, maxTp: 28,
+  momAdx: 25, momRsi: { long: [48, 78], short: [22, 52] }, wideAtr: 1.8, wideCap: 10, slBars: 6, slPadAtr: 0.3, minSl: 5.5, maxSl: 8.5, hardSl: 11, rr: 2.5, minTp: 12, maxTp: 28,
   pivotRoom: 6, firstPts: 6.5, beLock: 0.5, trailRr: 1.8, trailBars: 3, posMinSl: 5.5,
 } as const;
 
@@ -54,7 +54,7 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   const n = m15.length - 1;
   if (n < 60) return { side: null, reason: "سوينغ: بيانات غير كافية" };
   const c = m15.map((k) => k.close);
-  const e21 = ema(c, 21)[n]!, r = rsi(c, 14)[n]!, a = adx(m15, 14).adx[n]!, at = atr(m15, 14)[n]!;
+  const e9 = ema(c, 9)[n]!, e21 = ema(c, 21)[n]!, r = rsi(c, 14)[n]!, a = adx(m15, 14).adx[n]!, at = atr(m15, 14)[n]!;
   if (![e21, r, a, at].every(Number.isFinite)) return { side: null, reason: "سوينغ: مؤشرات غير جاهزة" };
   if (a < SWING.minAdx) return { side: null, reason: `سوينغ: زخم ضعيف ADX ${a.toFixed(0)}` };
   const long = t.side === "long", bar = m15[n]!;
@@ -62,26 +62,30 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   const withDir = long ? bar.close > bar.open : bar.close < bar.open;
   const oppWick = rng > 0 ? (long ? bar.high - Math.max(bar.open, bar.close) : Math.min(bar.open, bar.close) - bar.low) / rng : 1;
   // Path 1: pullback to EMA21 + firm confirmation candle.
-  const touched = m15.slice(n - 2, n + 1).some((k) => (long ? k.low <= e21 + at * SWING.pullAtr : k.high >= e21 - at * SWING.pullAtr));
-  const pb = touched && withDir && rng > 0 && body / rng >= SWING.body && oppWick <= SWING.wick && (long ? bar.close > e21 : bar.close < e21);
+  // Momentum (ADX ≥ 25): an EMA9 touch is enough — in sharp moves price never returns to EMA21.
+  const mom = a >= SWING.momAdx, eRef = mom ? e9 : e21;
+  const touched = m15.slice(n - 2, n + 1).some((k) => (long ? k.low <= eRef + at * SWING.pullAtr : k.high >= eRef - at * SWING.pullAtr));
+  const pb = touched && withDir && rng > 0 && body / rng >= SWING.body && oppWick <= SWING.wick && (long ? bar.close > eRef : bar.close < eRef);
   // Path 2: close beyond the prior 12-bar high/low, not stretched from EMA21.
   const prior = m15.slice(n - SWING.look, n);
   const bos = (long ? bar.close > Math.max(...prior.map((k) => k.high)) : bar.close < Math.min(...prior.map((k) => k.low)))
     && Math.abs(bar.close - e21) <= SWING.bosChaseAtr * at;
   const inRange = (z: { long: readonly number[]; short: readonly number[] }) => { const [lo, hi] = long ? z.long : z.short; return r >= lo! && r <= hi!; };
-  const path = pb && inRange(SWING.pullRsi) ? "PB" : bos && inRange(SWING.bosRsi) ? "BOS" : null;
+  // RSI widened to 22/78 on BOS or in momentum.
+  const path = pb && inRange(mom ? SWING.momRsi : SWING.pullRsi) ? "PB" : bos && inRange(SWING.momRsi) ? "BOS" : null;
   if (!path) return { side: null, reason: pb || bos ? `سوينغ: RSI ${r.toFixed(0)} خارج النطاق` : "سوينغ: بانتظار ارتداد EMA21 أو كسر 12 شمعة" };
   const w = m15.slice(n - SWING.slBars + 1, n + 1);
   const ext = long ? Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high));
   const raw = Math.abs(price - ext) + SWING.slPadAtr * at;
-  if (raw > SWING.hardSl) return { side: null, reason: `سوينغ: الستوب ${raw.toFixed(1)} أكبر من ${SWING.hardSl}` };
-  const slDist = +Math.max(SWING.minSl, raw).toFixed(2);
+  // Wide stop (long crash candles): no skip — 1.8 × ATR14 capped at 10, half lot.
+  const wide = raw > SWING.hardSl;
+  const slDist = wide ? +Math.min(SWING.wideCap, Math.max(SWING.minSl, SWING.wideAtr * at)).toFixed(2) : +Math.max(SWING.minSl, raw).toFixed(2);
   const tpDist = +Math.min(SWING.maxTp, Math.max(SWING.minTp, slDist * SWING.rr)).toFixed(2);
   return {
-    side: t.side, slDist, half: slDist > SWING.maxSl, fresh: t.fresh, path,
+    side: t.side, slDist, half: wide || slDist > SWING.maxSl, fresh: t.fresh, path,
     stop: long ? price - slDist : price + slDist,
     target: long ? price + tpDist : price - tpDist,
-    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? "ارتداد EMA21" : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
+    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? (mom ? "🚀 لمس EMA9 بزخم" : "ارتداد EMA21") : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
   };
 }
 
