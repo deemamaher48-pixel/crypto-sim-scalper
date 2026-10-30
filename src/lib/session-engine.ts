@@ -126,17 +126,19 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
     const tpPts = +(slPts * 3.5).toFixed(2);
     return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}${slPts > TURBO.slMax ? " | ستوب كبير → لوت 0.01" : ""}` };
   };
+  // User rule: momentum (ADX ≥ min and rising) and EMA21/55 gap gate every session, Asia included.
+  if (!(x >= TURBO.minAdx && x > xPrev)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد` };
+  if (!trend) return { side: null, reason: `EMA21/55 متلاصقين (<${TURBO.minGap}) — سوق عرضي` };
   if (session === "ASIA") {
-    if (bias === "long" && up && touchBuy && c.close > e21 && bull && rsiBuy) return pick("long", 1, "TA", "ارتداد EMA8/21 مع الترند");
-    if (bias === "short" && down && touchSell && c.close < e21 && bear && rsiSell) return pick("short", 1, "TA", "ارتداد EMA8/21 مع الترند");
-    return { side: null, reason: `آسيا: ننتظر ارتداد EMA8/21 مع الترند` };
+    // Asia: only a real EMA21 pullback counts (EMA8 touches are noise in the quiet session).
+    if (bias === "long" && up && c.low <= e21 && c.close > e21 && bull && rsiBuy) return pick("long", 1, "TA", "ارتداد EMA21 مع الترند المؤكد بالزخم");
+    if (bias === "short" && down && c.high >= e21 && c.close < e21 && bear && rsiSell) return pick("short", 1, "TA", "ارتداد EMA21 مع الترند المؤكد بالزخم");
+    return { side: null, reason: `آسيا: ننتظر ارتداد EMA21 مع زخم` };
   }
   if (session === "LONDON_OPEN" && asia) {
     if (bias === "long" && up && c.close > asia.high && bull && rsiBuy) return pick("long", 3, "TL", "كسر قمة آسيا");
     if (bias === "short" && down && c.close < asia.low && bear && rsiSell) return pick("short", 3, "TL", "كسر قاع آسيا");
   }
-  if (!(x >= TURBO.minAdx && x > xPrev)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد` };
-  if (!trend) return { side: null, reason: `EMA21/55 متلاصقين (<${TURBO.minGap}) — سوق عرضي` };
   const strong = x > 25 && (session === "NY_OVERLAP" || session === "LONDON_OPEN") ? 3 : 2;
   if (bias === "long" && up && touchBuy && c.close > e21 && bull && rsiBuy) return pick("long", strong, "TT", "لمس EMA8/21 مع الترند");
   if (bias === "short" && down && touchSell && c.close < e21 && bear && rsiSell) return pick("short", strong, "TT", "لمس EMA8/21 مع الترند");
