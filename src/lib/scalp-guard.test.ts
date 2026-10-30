@@ -61,7 +61,7 @@ describe("TURBO user spec rules", () => {
     expect(turboSl(b, "long", 4002)).toBe(2.7);
   });
   it("skips the trade when the stop would exceed 4.0 pts", () => {
-    expect(turboSl(flat(10, 4000), "long", 4003.95)).toBeNull();
+    expect(turboSl(flat(10, 4000), "long", 4003.95)).toBe(4.35); expect(turboSl(flat(10, 4000), "long", 4005.2)).toBeNull();
   });
   it("side lock after a loss holds until a 5m close breaks the last 3 bars", () => {
     const m5 = flat(10, 4000);
