@@ -1,82 +1,123 @@
-// SWING_15M: 1H trend (EMA50/200) + 15m break of structure with pullback to EMA21 and healthy RSI.
-// Stop behind the last 15m swing (bounded), target at R:R ≥ 2.5 capped by the nearest 1H level.
+// SWING_15M (user spec v2): 1H trend (EMA50/200 or fresh turn, EMA21/50 gap > 1.2) + one of two 15m paths:
+// Pullback to EMA21 with a firm confirmation candle, or a 12-bar break of structure without chasing.
 import { adx, atr, ema, rsi, type Side } from "@/lib/trading";
 import type { Bar } from "@/lib/smart-scalp";
 
-export const SWING = { minSl: 3.5, maxSl: 5, minTp: 6, maxTp: 12, minRr: 2.0, minAdx: 18, look: 12, longRsi: [42, 70], shortRsi: [30, 58], beUsdPts: 4, runnerPts: 5, lockStartPts: 8, lockPts: 4, posMinSl: 3.25 } as const;
+export const SWING = {
+  h1Gap: 1.2, minAdx: 20, look: 12, pullAtr: 0.35, body: 0.5, wick: 0.3, bosChaseAtr: 1.8,
+  pullRsi: { long: [48, 66], short: [34, 52] }, bosRsi: { long: [48, 72], short: [28, 52] },
+  slBars: 6, slPadAtr: 0.3, minSl: 5.5, maxSl: 8.5, hardSl: 11, rr: 2.5, minTp: 12, maxTp: 28,
+  pivotRoom: 6, firstPts: 6.5, beLock: 0.5, trailRr: 1.8, trailBars: 3, posMinSl: 5.5,
+} as const;
 
-export type SwingSignal = { side: Side; stop: number; target: number; reason: string } | { side: null; reason: string };
+export type SwingSignal =
+  | { side: Side; stop: number; target: number; slDist: number; half: boolean; fresh: boolean; path: "PB" | "BOS"; reason: string }
+  | { side: null; reason: string };
 
-/** 1H trend: mature (EMA50/200 aligned) or fresh turn (price > EMA21 > EMA50) so swings catch a new wave early. */
-export function h1Trend(h1: Bar[]): Side | null {
+/** 1H trend: mature (EMA50/200 aligned) or fresh turn; `fresh` tells the pivot gate which case fired. */
+export function h1TrendInfo(h1: Bar[]): { side: Side; fresh: boolean; gap: number } | null {
   const c = h1.map((k) => k.close), n = c.length - 1;
   if (n < 60) return null;
-  const e21 = ema(c, 21)[n]!, e50 = ema(c, 50)[n]!, px = c[n]!;
+  const e21s = ema(c, 21), e21 = e21s[n]!, e50 = ema(c, 50)[n]!, px = c[n]!;
   const e200 = n >= 200 ? ema(c, 200)[n]! : NaN;
-  if (px > e50 && e50 > e200) return "long";
-  if (px < e50 && e50 < e200) return "short";
-  // Fresh turn: price clears both EMA21/50 and EMA21 is rising (falling) over the last 3 hours.
-  const e21s = ema(c, 21), up = e21 > e21s[n - 3]!, dn = e21 < e21s[n - 3]!;
-  if (px > Math.max(e21, e50) && up) return "long";
-  if (px < Math.min(e21, e50) && dn) return "short";
+  const gap = Math.abs(e21 - e50);
+  if (px > e50 && e50 > e200) return { side: "long", fresh: false, gap };
+  if (px < e50 && e50 < e200) return { side: "short", fresh: false, gap };
+  if (px > Math.max(e21, e50) && e21 > e21s[n - 3]!) return { side: "long", fresh: true, gap };
+  if (px < Math.min(e21, e50) && e21 < e21s[n - 3]!) return { side: "short", fresh: true, gap };
+  return null;
+}
+
+export function h1Trend(h1: Bar[]): Side | null {
+  return h1TrendInfo(h1)?.side ?? null;
+}
+
+/** Daily pivot rule: trade with the pivot; against it only on a fresh turn with ≥ pivotRoom points to the pivot. */
+export function swingPivotOk(side: Side, bias: Side | null, fresh: boolean, price: number, pivotP: number | null): boolean {
+  if (!bias || side === bias) return true;
+  return fresh && pivotP != null && Math.abs(price - pivotP) >= SWING.pivotRoom;
+}
+
+/** No new swings 90 min before the 20:00 UTC rollover, on Friday after 18:00 UTC, or on the weekend. */
+export function swingTimeBlock(ms: number): string | null {
+  const d = new Date(ms), day = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  if (day === 0 || day === 6) return "سوينغ: عطلة";
+  if (day === 5 && m >= 18 * 60) return "سوينغ: الجمعة بعد 18:00 — ما في صفقات جديدة";
+  if (m >= 18 * 60 + 30) return "سوينغ: قبل الرول أوفر بـ 90 دقيقة";
   return null;
 }
 
 export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
-  const trend = h1Trend(h1);
-  if (!trend) return { side: null, reason: "سوينغ: لا ترند واضح على الساعة" };
+  const t = h1TrendInfo(h1);
+  if (!t) return { side: null, reason: "سوينغ: لا ترند واضح على الساعة" };
+  if (t.gap <= SWING.h1Gap) return { side: null, reason: `سوينغ: متوسطات الساعة لازقة (${t.gap.toFixed(2)})` };
   const n = m15.length - 1;
   if (n < 60) return { side: null, reason: "سوينغ: بيانات غير كافية" };
   const c = m15.map((k) => k.close);
   const e21 = ema(c, 21)[n]!, r = rsi(c, 14)[n]!, a = adx(m15, 14).adx[n]!, at = atr(m15, 14)[n]!;
   if (![e21, r, a, at].every(Number.isFinite)) return { side: null, reason: "سوينغ: مؤشرات غير جاهزة" };
   if (a < SWING.minAdx) return { side: null, reason: `سوينغ: زخم ضعيف ADX ${a.toFixed(0)}` };
-  const long = trend === "long";
-  const prior = m15.slice(n - SWING.look - 3, n - 3);
-  const bar = m15[n]!;
-  // Break of structure: last 3 bars exceeded the prior swing high/low.
-  const recent = m15.slice(n - 2, n + 1);
-  const bos = long ? Math.max(...recent.map((k) => k.high)) > Math.max(...prior.map((k) => k.high)) : Math.min(...recent.map((k) => k.low)) < Math.min(...prior.map((k) => k.low));
-  if (!bos) return { side: null, reason: "سوينغ: لا كسر هيكل" };
-  // Flexible entry (user rule): a pullback to EMA21, or a firm momentum close in trend direction above/below EMA21 — no endless wait.
-  const touched = long ? recent.some((k) => k.low <= e21 + at * 0.3) : recent.some((k) => k.high >= e21 - at * 0.3);
-  const body = Math.abs(bar.close - bar.open), rng = bar.high - bar.low;
-  const momentum = rng > 0 && body / rng >= 0.5 && (long ? bar.close > e21 : bar.close < e21) && Math.abs(bar.close - e21) <= at * 2.5;
-  if (!touched && !momentum) return { side: null, reason: "سوينغ: بانتظار ارتداد أو شمعة زخم" };
-  const [lo, hi] = long ? SWING.longRsi : SWING.shortRsi;
-  if (r < lo || r > hi) return { side: null, reason: `سوينغ: RSI ${r.toFixed(0)} خارج النطاق` };
-  if (long ? bar.close <= bar.open : bar.close >= bar.open) return { side: null, reason: "سوينغ: شمعة التأكيد عكسية" };
-  const swing = long ? Math.min(...m15.slice(n - 8, n + 1).map((k) => k.low)) : Math.max(...m15.slice(n - 8, n + 1).map((k) => k.high));
-  const slDist = Math.min(SWING.maxSl, Math.max(SWING.minSl, Math.abs(price - swing) + at * 0.2));
-  // Nearest 1H level in our direction caps the target.
-  const hiH = h1.slice(-48).map((k) => (long ? k.high : k.low)).filter((v) => (long ? v > price + 1 : v < price - 1));
-  const level = hiH.length ? (long ? Math.min(...hiH) : Math.max(...hiH)) : NaN;
-  // The nearest 1H level becomes the target (just before it) instead of cancelling the trade.
-  // Old 1H highs no longer cancel the trade (user rule): the runner rides through them; level only noted.
-  void level;
-  const tpDist = +Math.min(SWING.maxTp, slDist * 3).toFixed(2);
-  if (tpDist < SWING.minTp || tpDist / slDist < SWING.minRr) return { side: null, reason: "سوينغ: المقاومة قريبة كتير — عائد ضعيف" };
+  const long = t.side === "long", bar = m15[n]!;
+  const rng = bar.high - bar.low, body = Math.abs(bar.close - bar.open);
+  const withDir = long ? bar.close > bar.open : bar.close < bar.open;
+  const oppWick = rng > 0 ? (long ? bar.high - Math.max(bar.open, bar.close) : Math.min(bar.open, bar.close) - bar.low) / rng : 1;
+  // Path 1: pullback to EMA21 + firm confirmation candle.
+  const touched = m15.slice(n - 2, n + 1).some((k) => (long ? k.low <= e21 + at * SWING.pullAtr : k.high >= e21 - at * SWING.pullAtr));
+  const pb = touched && withDir && rng > 0 && body / rng >= SWING.body && oppWick <= SWING.wick && (long ? bar.close > e21 : bar.close < e21);
+  // Path 2: close beyond the prior 12-bar high/low, not stretched from EMA21.
+  const prior = m15.slice(n - SWING.look, n);
+  const bos = (long ? bar.close > Math.max(...prior.map((k) => k.high)) : bar.close < Math.min(...prior.map((k) => k.low)))
+    && Math.abs(bar.close - e21) <= SWING.bosChaseAtr * at;
+  const inRange = (z: { long: readonly number[]; short: readonly number[] }) => { const [lo, hi] = long ? z.long : z.short; return r >= lo! && r <= hi!; };
+  const path = pb && inRange(SWING.pullRsi) ? "PB" : bos && inRange(SWING.bosRsi) ? "BOS" : null;
+  if (!path) return { side: null, reason: pb || bos ? `سوينغ: RSI ${r.toFixed(0)} خارج النطاق` : "سوينغ: بانتظار ارتداد EMA21 أو كسر 12 شمعة" };
+  const w = m15.slice(n - SWING.slBars + 1, n + 1);
+  const ext = long ? Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high));
+  const raw = Math.abs(price - ext) + SWING.slPadAtr * at;
+  if (raw > SWING.hardSl) return { side: null, reason: `سوينغ: الستوب ${raw.toFixed(1)} أكبر من ${SWING.hardSl}` };
+  const slDist = +Math.max(SWING.minSl, raw).toFixed(2);
+  const tpDist = +Math.min(SWING.maxTp, Math.max(SWING.minTp, slDist * SWING.rr)).toFixed(2);
   return {
-    side: trend,
+    side: t.side, slDist, half: slDist > SWING.maxSl, fresh: t.fresh, path,
     stop: long ? price - slDist : price + slDist,
     target: long ? price + tpDist : price - tpDist,
-    reason: `ترند الساعة ${long ? "صاعد" : "هابط"} + كسر هيكل 15د + ارتداد EMA21 | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)}`,
+    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? "ارتداد EMA21" : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
   };
 }
 
-/** A position is a swing when its stop sits at least SWING.posMinSl points away (turbo stops are ≤3). */
+/** Fallback only when the entry comment is unknown: swing stops sit ≥ posMinSl points away. */
 export function isSwingPos(p: { price_open: number; sl: number }, entrySlDist?: number): boolean {
   const d = entrySlDist ?? (p.sl > 0 ? Math.abs(p.price_open - p.sl) : 0);
   return d >= SWING.posMinSl;
 }
 
-/** Swing runner (user rule): at +runnerPts bank all but 0.01, secure the rest at entry, then ride to the broker TP/trail. */
-export function swingManage(p: { type: "BUY" | "SELL"; price_open: number; sl: number; volume?: number }, price: number, partialDone = false): { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL"; reason: string; lot?: number } {
-  const long = p.type === "BUY";
-  const move = long ? price - p.price_open : p.price_open - price;
-  const secured = p.sl > 0 && (long ? p.sl >= p.price_open : p.sl <= p.price_open);
-  const vol = p.volume ?? 0.01;
-  if (!partialDone && vol >= 0.02 && move >= SWING.runnerPts) return { action: "CLOSE_PARTIAL", reason: "swing_first_tp", lot: +(vol - 0.01).toFixed(2) };
-  if (!secured && (partialDone || move >= SWING.beUsdPts) && move >= 0.5) return { action: "BREAKEVEN", reason: "swing_secure" };
+export type SwingDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number; sl?: number };
+
+/**
+ * Swing runner (user spec v2): at max(6.5, 1×SL) bank half and lock the rest at entry ±0.5 (next tick);
+ * from 1.8×SL trail behind the last 3 closed 15m bars, or exit on a 15m close beyond EMA21.
+ */
+export function swingManage(
+  p: { type: "BUY" | "SELL"; price_open: number; sl: number; volume?: number },
+  price: number, partialDone = false, entrySl?: number, m15: Bar[] = [],
+): SwingDecision {
+  const long = p.type === "BUY", o = p.price_open;
+  const move = long ? price - o : o - price;
+  const R = entrySl && entrySl > 0 ? entrySl : p.sl > 0 ? Math.abs(o - p.sl) : SWING.minSl;
+  const first = Math.max(SWING.firstPts, R), vol = p.volume ?? 0.01;
+  if (!partialDone && vol >= 0.02 && move >= first) {
+    return { action: "CLOSE_PARTIAL", reason: "swing_first_tp", lot: Math.max(0.01, Math.floor((vol / 2) * 100 + 1e-6) / 100) };
+  }
+  const lock = +(long ? o + SWING.beLock : o - SWING.beLock).toFixed(2);
+  const locked = p.sl > 0 && (long ? p.sl >= lock - 1e-6 : p.sl <= lock + 1e-6);
+  if (!locked && (partialDone || move >= first)) return { action: "BREAKEVEN", reason: "swing_secure", sl: lock };
+  if (locked && move >= SWING.trailRr * R && m15.length > 25) {
+    const n = m15.length - 1, e21 = ema(m15.map((k) => k.close), 21)[n]!, last = m15[n]!;
+    if (long ? last.close < e21 : last.close > e21) return { action: "CLOSE", reason: "swing_ema21_exit" };
+    const w = m15.slice(n - SWING.trailBars + 1, n + 1);
+    const trail = +(long ? Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high))).toFixed(2);
+    const better = long ? trail > p.sl + 0.05 && trail < price : trail < p.sl - 0.05 && trail > price;
+    if (better) return { action: "BREAKEVEN", reason: "swing_trail", sl: trail };
+  }
   return { action: "hold", reason: "swing_ride" };
 }
