@@ -116,12 +116,14 @@ async function tick() {
   }
 
   // Smart cooldown (user spec): 1 min after a win (AUTO.minGapMin), 5 min after a losing bot trade.
+  let lossAt: number | undefined;
   if (lastOut && lastOut.pnl < 0) {
     // Remember when this loss was first seen (keyed by outcome count) so the 5 min run from the close, not the entry.
     const key = `loss_cool`, seen = outCount;
     const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,hits").eq("bucket", key).maybeSingle();
     let at = cool && Number(cool.hits) === seen ? Date.parse(cool.window_start) : NaN;
     if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), hits: seen }, { onConflict: "bucket" }); }
+    lossAt = at;
     if (Date.now() - at < AUTO.lossGapMin * 60_000) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد خسارة` };
   }
   const k1 = await loadGoldKlines({ interval: "1m" });
@@ -198,17 +200,18 @@ async function tick() {
     // Fast-scalp guards (user rule): buy only above VWAP / sell only below, and a side that just hit a stop is
     // locked until structure breaks its way again; a blocked or wrong-side signal flips on a fresh 5-bar break.
     const { vwapBlock, sideLocked, flipSignal } = await import("@/lib/scalp-guard");
-    if (!blocked && sig.side) blocked = vwapBlock(c1, sig.side) ?? (sideLocked(lastOut, m5rows, sig.side) ? "🔒 هالاتجاه أكل ستوب — ما منعيده لحتى يكسر الهيكل لصالحه" : null);
+    if (!blocked && sig.side) blocked = vwapBlock(c1, sig.side) ?? (sideLocked(lastOut, m5rows, sig.side, lossAt, Date.now(), c1) ? "🔒 هالاتجاه أكل ستوب — ما منعيده لحتى يكسر الهيكل لصالحه" : null);
     if (blocked) {
       const fl = flipSignal(c1);
-      if (fl && !sideLocked(lastOut, m5rows, fl.side)) { sig = { ...fl, score: 2, tag: "FLIP" }; blocked = null; }
+      if (fl && !sideLocked(lastOut, m5rows, fl.side, lossAt, Date.now(), c1)) { sig = { ...fl, score: 2, tag: "FLIP" }; blocked = null; }
     }
     // Reversal entries (aiREV) removed (user choice): they caused counter-trend trades.
     if (blocked) return { action: "wait", reason: blocked };
     // Anti-chase (user rule): only blocks truly stretched tips (ATR-aware), never normal trend momentum.
     const { chaseBlock } = await import("@/lib/mt5-manager");
     const { atr: atrFn } = await import("@/lib/trading");
-    const chase = chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0);
+    // FLIP has its own anti-chase (≤ 1.0 pt past the broken level) inside flipSignal.
+    const chase = sig.tag === "FLIP" ? null : chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0);
     if (chase) return { action: "wait", reason: chase };
     // Retest wait removed (user choice): it contradicted the ATR-aware anti-chase and choked entries.
     side = sig.side;
@@ -220,6 +223,9 @@ async function tick() {
     if (rmBlock) return { action: "wait", reason: rmBlock };
     // User SL/TP points stay maximums.
     const slPts = Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts)), tpPts = Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
+    // Dynamic lot scaling (user spec): stop 4.0–5.5 → 0.01 to keep dollar risk.
+    const { lotForSl } = await import("@/lib/session-engine");
+    lot = lotForSl(lot, slPts);
     const d = side === "long" ? 1 : -1;
     b = { stop: price - d * slPts, target: price + d * tpPts };
     smartWhy = `${sig.reason} | ستوب ${slPts} هدف ${tpPts}`; ai = { confidence: sig.tag };
