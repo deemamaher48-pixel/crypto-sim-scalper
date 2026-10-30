@@ -6,7 +6,7 @@ export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; pri
 export type MgrBar = { open: number; high: number; low: number; close: number };
 export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
 // Runner first (user rule): bank 0.01 at +2.5 pts before touching the stop; no early BE that noise can hit.
-export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 2.5, chaseAtr: 1.2, partialMinPts: 2.8, beMult: 1.2, beLock: 0.2, runnerMaxMult: 3.5 };
+export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 2.5, chaseAtr: 1.2, partialMinPts: 2.8, beMult: 1.2, beLock: 0.2, runnerMaxMult: 3.5, decaySec: 1200, decayPts: 0.8 };
 
 /** Anti-chase: block when the close is beyond min(MGR.chaseAtr × ATR10, MGR.chasePts) from EMA8. */
 export function chaseBlock(side: "long" | "short", price: number, ema8: number, atr = 0): string | null {
@@ -87,6 +87,8 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   }
   // 0.02+ lots bank the partial first; single 0.01 lots secure at 1.2×SL.
   if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry" };
+  // Time-decay (user spec): 20 min open, no partial yet, small profit ≥ +0.80 → move SL to entry.
+  if (!partialDone && !secured && ageSec >= MGR.decaySec && ageSec !== Infinity && move >= MGR.decayPts) return { action: "BREAKEVEN", reason: "time_decay" };
   return { action: "hold", reason: "ok" };
 }
 
