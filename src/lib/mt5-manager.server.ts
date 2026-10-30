@@ -1,7 +1,8 @@
-import { manageDecision, movePts, type MgrPos, type MgrDecision } from "@/lib/mt5-manager";
+import { manageDecision, movePts, type MgrPos } from "@/lib/mt5-manager";
 import { smartCut } from "@/lib/scalp-guard";
 import { loadGoldKlines } from "@/functions/gold.functions";
-import { isSwingPos, swingManage } from "@/lib/swing";
+import { swingManage, type SwingDecision } from "@/lib/swing";
+import { parsePts } from "@/lib/mt5-points";
 
 const AR: Record<string, string> = { BREAKEVEN: "🔒 تأمين الصفقة بربح +0.5", CLOSE_PARTIAL: "✂️ جني نصف الربح", CLOSE: "❌ خروج ذكي" };
 const WHY: Record<string, string> = {
@@ -16,8 +17,10 @@ const WHY: Record<string, string> = {
   trend_flipped_cut_loss: "متوسط EMA9 قطع EMA21 عكس اتجاه الصفقة — الترند انقلب فخرجنا بخسارة أصغر من الستوب",
   momentum_flip_cut: "شمعة قوية (جسم 60% أو أكتر) عكس الصفقة والمتوسطات انقلبت ضدنا — خرجنا بخسارة صغيرة بدل ما ننتظر ضرب الستوب",
   ema21_break_grace: "بأول دقيقة من الدخول أغلقت شمعة الدقيقة عكس متوسط EMA21 والصفقة بخسارة — الدخول طلع غلط فخرجنا فورًا بأقل خسارة",
-  swing_first_tp: "السوينغ وصل +5 نقاط — قفلنا جزء وحجزنا الربح، والباقي بيركب الموجة لهدف السوينغ",
-  swing_secure: "صفقة السوينغ ربحت 4 نقاط — نقلنا الستوب للدخول",
+  swing_first_tp: "السوينغ وصل ربح يساوي الستوب (6.5 نقاط عالأقل) — قفلنا نص العقود وحجزنا الكاش",
+  swing_secure: "بعد حجز النص: نقلنا ستوب الباقي لسعر الدخول +0.5 — صفر خطر",
+  swing_trail: "السوينغ وصل 1.8 ضعف الستوب — الستوب عم يلحق قاع/قمة آخر 3 شمعات 15 دقيقة",
+  swing_ema21_exit: "شمعة 15 دقيقة أغلقت عكس EMA21 — قفلنا الراكب بالربح",
   stall_exit: "السوق ركد 3 شمعات بدون حركة والصفقة قريبة من الدخول — خرجنا بدون خسارة بدل ما نعلق",
   tp_weak_take: "الصفقة قريبة من الهدف والزخم ضعف — أخذنا الربح قبل ما يتراجع السعر",
 };
@@ -39,6 +42,23 @@ async function bars() {
   const k1 = await loadGoldKlines({ interval: "1m" });
   barCache = { at: Date.now(), rows: k1.rows.slice(0, -1) };
   return barCache.rows;
+}
+
+let m15Cache: { at: number; rows: any[] } | null = null;
+async function bars15() {
+  if (m15Cache && Date.now() - m15Cache.at < 30_000) return m15Cache.rows;
+  const k = await loadGoldKlines({ interval: "15m" });
+  m15Cache = { at: Date.now(), rows: k.rows.slice(0, -1) };
+  return m15Cache.rows;
+}
+
+/** Swing entries by ticket ("auto SW" comment) with their original stop distance — turbo stops can now reach 5.5 too. */
+export async function swingTickets(db: any): Promise<Map<number, number>> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data } = await db.from("mt5_commands").select("result,comment").in("action", ["BUY", "SELL"]).like("comment", "auto SW%").eq("status", "executed").gte("created_at", since).limit(500);
+  const out = new Map<number, number>();
+  for (const r of data ?? []) { const t = Number(r.result?.ticket); if (t) out.set(t, parsePts(r.comment).sl_pts); }
+  return out;
 }
 
 // Only positions opened by the bot ("auto" entries); manual/Telegram/MT5-direct trades are never touched (user rule).
