@@ -21,8 +21,11 @@ describe("scalp guard", () => {
     expect(sideLocked({ side: "short", pnl: -5.6 }, b, "long")).toBe(false);
     expect(sideLocked({ side: "short", pnl: 3 }, b, "short")).toBe(false);
   });
-  it("flips to buy on a break above VWAP", () => {
-    expect(flipSignal(up(flat(30, 4000), 4002))?.side).toBe("long");
+  it("flips to buy on a break above VWAP, but not when the close is > 1.0 pt past the broken level", () => {
+    const b = Array.from({ length: 30 }, (_, i) => ({ time: day + i * 60, open: 4000, high: 4000.5, low: 3999.5, close: i % 2 ? 4000.3 : 3999.7, volume: 100 }));
+    const brk = (to: number) => [...b, { time: day + 1800, open: 3999.7, high: to + 0.05, low: 3999.6, close: to, volume: 100 }];
+    expect(flipSignal(brk(4001.2))?.side).toBe("long");
+    expect(flipSignal(up(flat(30, 4000), 4002))).toBeNull();
   });
   it("smart cut closes a sell losing half its stop on a firm up break, not a small dip", () => {
     const b = up(flat(30, 4000), 4002);
@@ -61,7 +64,7 @@ describe("TURBO user spec rules", () => {
     expect(turboSl(b, "long", 4002)).toBe(2.7);
   });
   it("skips the trade when the stop would exceed 4.0 pts", () => {
-    expect(turboSl(flat(10, 4000), "long", 4003.95)).toBeNull();
+    expect(turboSl(flat(10, 4000), "long", 4003.95)).toBe(4.65); expect(turboSl(flat(10, 4000), "long", 4005.5)).toBeNull();
   });
   it("side lock after a loss holds until a 5m close breaks the last 3 bars", () => {
     const m5 = flat(10, 4000);

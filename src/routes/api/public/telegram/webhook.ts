@@ -121,7 +121,18 @@ async function healthText(db: any): Promise<string> {
       ? `📏 السبريد هلق: ${p.spread.toFixed(2)} ${p.spread <= 0.4 ? '✅ طبيعي (البوت بيدخل)' : '⚠️ واسع (البوت بيستنى)'}`
       : '📏 السبريد: ما عم يوصل — لازم تحديث الإكسبيرت',
     tickLine(tk?.[0]),
+    await flexLine(typeof p.spread === 'number' ? p.spread : null),
   ].join('\n');
+}
+
+async function flexLine(spread: number | null): Promise<string> {
+  try {
+    const { loadGoldKlines } = await import('@/functions/gold.functions');
+    const { botFlexibility } = await import('@/lib/flexibility');
+    const k = await loadGoldKlines({ interval: '1m' });
+    const f = botFlexibility(k.rows.slice(0, -1) as any, spread);
+    return `\n🎛️ مرونة البوت: ${f.pct}%\n${f.lines.join('\n')}`;
+  } catch { return '🎛️ مرونة البوت: ما قدرت أقرأ الشموع'; }
 }
 
 const ACT: Record<string, string> = { queued: '🚀 بعت أمر دخول', manage: '🧭 عم يدير الصفقة المفتوحة', wait: '⏳ ناطر', idle: '😴 واقف', blocked: '🛑 ممنوع', vetoed: '🤖 الذكاء رفض الدخول' };

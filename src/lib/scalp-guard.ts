@@ -1,6 +1,6 @@
 // Pure fast-scalp guards (broker 1m bars, time in UTC seconds): session VWAP side, 5-bar micro-structure break,
 // one-stop side lock with instant flip, and smart early cut of a trade whose idea clearly broke.
-import { atr, ema } from "@/lib/trading";
+import { atr, ema, rsi } from "@/lib/trading";
 import { TURBO, turboSl } from "@/lib/session-engine";
 
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
@@ -41,21 +41,31 @@ export function microBreak(bars: Bar[], n: number = SG.breakN): Side | null {
   return null;
 }
 
-/** After a bot stop loss on a side, that side stays locked until a closed 5m bar breaks the loss zone its way
- *  (closes beyond the high/low of the previous 3 closed 5m bars). */
-export function sideLocked(last: { side: Side; pnl: number } | undefined, m5: Bar[], side: Side): boolean {
+/** After a bot stop loss on a side, that side stays locked until (whichever first):
+ *  a) a closed 5m bar breaks the loss zone its way (beyond the previous 3 closed 5m bars), or
+ *  b) 15 min passed since the loss and price is back on that side of VWAP ± 0.40 (needs m1 + times). */
+export const LOCK_TIMEOUT_MIN = 15;
+export function sideLocked(last: { side: Side; pnl: number } | undefined, m5: Bar[], side: Side, lossAtMs?: number, nowMs?: number, m1?: Bar[]): boolean {
   if (!last || last.pnl >= 0 || last.side !== side) return false;
+  if (lossAtMs != null && nowMs != null && m1?.length && nowMs - lossAtMs >= LOCK_TIMEOUT_MIN * 60_000 && !vwapBlock(m1, side)) return false;
   if (m5.length < 4) return true;
   const bar = m5.at(-1)!, prev = m5.slice(-4, -1);
   return side === "long" ? !(bar.close > Math.max(...prev.map((b) => b.high))) : !(bar.close < Math.min(...prev.map((b) => b.low)));
 }
 
-/** Flip entry: close beyond the 7-bar high/low, break bar range > 1.1 × ATR10, agreeing with VWAP; stop by TURBO rules. */
+/** Flip entry: close beyond the 7-bar high/low, break bar range > 1.1 × ATR10, agreeing with VWAP, RSI9 ≤ 68 buy / ≥ 32 sell,
+ *  and close no more than 1.0 pt past the broken level (its own anti-chase); stop by TURBO rules. */
+export const FLIP_CHASE = 1.0;
 export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: number; reason: string } | null {
   const side = microBreak(bars, SG.flipN);
   if (!side || vwapBlock(bars, side)) return null;
   const last = bars.at(-1)!, a = atr(bars, TURBO.atrP).at(-1) ?? NaN;
   if (!(Number.isFinite(a) && last.high - last.low > SG.flipAtr * a)) return null;
+  const r = rsi(bars.map((b) => b.close), TURBO.rsiP).at(-1) ?? 50;
+  if (side === "long" ? r > TURBO.flipBuyMax : r < TURBO.flipSellMin) return null;
+  const prev = bars.slice(-SG.flipN - 1, -1);
+  const level = side === "long" ? Math.max(...prev.map((b) => b.high)) : Math.min(...prev.map((b) => b.low));
+  if (Math.abs(last.close - level) > FLIP_CHASE) return null;
   const slPts = turboSl(bars, side, last.close);
   if (slPts == null) return null;
   return { side, slPts, tpPts: +(slPts * 3.5).toFixed(2), reason: side === "long" ? "🔄 كسر قمة 7 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 7 شموع تحت VWAP — قلب بيع" };
