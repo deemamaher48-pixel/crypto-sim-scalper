@@ -16,9 +16,9 @@ describe("turbo v3 rules", () => {
     expect(sideLocked({ side: "long", pnl: -5 }, m5, "long", 0, 14 * 60_000, m1)).toBe(true);
     expect(sideLocked({ side: "long", pnl: -5 }, m5, "long", 0, 15 * 60_000, m1)).toBe(false);
   });
-  it("20 min open with +0.8 pts moves SL to entry", () => {
+  it("20 min open with +0.8 pts keeps the original stop (time-decay removed)", () => {
     const p = { ticket: 1, type: "BUY" as const, volume: 0.02, price_open: 4000, sl: 3997, tp: 4010.5, profit: 1.7 };
-    expect(manageDecision(p, [], false, 1200).action).toBe("BREAKEVEN");
+    expect(manageDecision(p, [], false, 1200).action).toBe("hold");
     expect(manageDecision(p, [], false, 1100).action).toBe("hold");
   });
 });

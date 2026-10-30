@@ -214,9 +214,9 @@ async function tick() {
     if (blocked) return { action: "wait", reason: blocked };
     // Anti-chase (user rule): only blocks truly stretched tips (ATR-aware), never normal trend momentum.
     const { chaseBlock } = await import("@/lib/mt5-manager");
-    const { atr: atrFn } = await import("@/lib/trading");
+    const { atr: atrFn, adx: adxNowFn } = await import("@/lib/trading");
     // FLIP has its own anti-chase (≤ 1.0 pt past the broken level) inside flipSignal.
-    const chase = sig.tag === "FLIP" ? null : chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0);
+    const chase = sig.tag === "FLIP" ? null : chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0, adxNowFn(c1, 10).adx.at(-1) ?? NaN);
     if (chase) return { action: "wait", reason: chase };
     // Retest wait removed (user choice): it contradicted the ATR-aware anti-chase and choked entries.
     side = sig.side;
@@ -229,8 +229,9 @@ async function tick() {
     // User SL/TP points stay maximums.
     const slPts = Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts)), tpPts = Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
     // Dynamic lot scaling (user spec): stop 4.0–5.5 → 0.01 to keep dollar risk.
-    const { lotForSl } = await import("@/lib/session-engine");
+    const { lotForSl, turboSlWide } = await import("@/lib/session-engine");
     lot = lotForSl(lot, slPts);
+    if (turboSlWide(c1, side!, price)) lot = 0.01; // wide-stop fallback (behind bar [1], ≤4.5) → 0.01
     const d = side === "long" ? 1 : -1;
     b = { stop: price - d * slPts, target: price + d * tpPts };
     smartWhy = `${sig.reason} | ستوب ${slPts} هدف ${tpPts}`; ai = { confidence: sig.tag };
