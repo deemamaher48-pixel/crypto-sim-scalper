@@ -6,7 +6,7 @@ import { loadGoldKlines } from "@/functions/gold.functions";
 import { ptsTag } from "@/lib/mt5-points";
 import { circuitBreaker } from "@/lib/circuit-breaker";
 import { adaptTurbo, botBalances, outcomesFrom, type Adapt } from "@/lib/turbo-learn";
-import { isSwingPos, swingSignal } from "@/lib/swing";
+import { swingPivotOk, swingSignal, swingTimeBlock } from "@/lib/swing";
 import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
@@ -86,8 +86,11 @@ async function tick() {
     managed = await manageOpenPositions(db, positions, typeof st.payload?.balance === "number" ? st.payload.balance : undefined);
   }
   // Two slots: one swing + one turbo. SNIPER keeps the old one-position rule.
-  const swingOpen = positions.some((p) => isSwingPos(p));
-  const turboOpen = positions.some((p) => !isSwingPos(p));
+  const { swingTickets } = await import("@/lib/mt5-manager.server");
+  const swingSet = await swingTickets(db);
+  const isSw = (p: { ticket: number }) => swingSet.has(Number(p.ticket));
+  const swingOpen = positions.some((p) => isSw(p));
+  const turboOpen = positions.some((p) => !isSw(p));
   if (positions.length >= 2 || (strategy !== "TURBO_SCALP_1M" && positions.length > 0)) return { action: "manage", results: managed };
   if ((count ?? 0) >= (ctl.max_per_day ?? AUTO.maxPerDay)) return { action: "blocked", reason: "daily_limit" };
   const bal = typeof st?.payload?.balance === "number" ? st.payload.balance : undefined;
@@ -145,13 +148,15 @@ async function tick() {
     if (pivot && m5.length) bias = pivotBias(m5[m5.length - 1]!.close, pivot);
   }
   if (strategy === "TURBO_SCALP_1M" && !swingOpen && (ctl.swing_enabled ?? true) && session !== "ROLLOVER") {
-    const sw = swingSignal(m15, h1, price);
+    const tb = swingTimeBlock(now);
+    const sw = tb ? { side: null, reason: tb } as const : swingSignal(m15, h1, price);
     swingWait = sw.reason;
-    if (sw.side && bias && sw.side !== bias) swingWait = "سوينغ: البيفوت اليومي عكس الاتجاه";
+    if (sw.side && !swingPivotOk(sw.side, bias, sw.fresh, price, pivot?.P ?? null)) swingWait = "سوينغ: البيفوت اليومي عكس الاتجاه";
     else if (sw.side) {
       const r = await aiReviewTrade({ symbol: "XAUUSD", side: sw.side, price, stop: sw.stop, target: sw.target, signalReason: `SWING 15m/1H: ${sw.reason}`, bars: m15, filter: h1, frame: "15m" });
       if (r.approve) {
         side = sw.side; b = sw; ai = r; swingTag = "SW "; lot = Number(ctl.lot ?? AUTO.lot);
+        if (sw.half) lot = Math.max(0.01, Math.floor((lot / 2) * 100 + 1e-6) / 100); // stop 8.5–11 → half lot
         smartWhy = `🌊 سوينغ: ${sw.reason} | AI ${r.confidence}% — ${r.reason}`;
       } else swingWait = `سوينغ رُفض AI: ${r.reason}`;
     }
@@ -170,7 +175,7 @@ async function tick() {
     const t21 = ema(cls, 21).at(-1)!, t50 = ema(cls, 55).at(-1)!;
     const turboBias: "long" | "short" = t21 > t50 ? "long" : "short";
     // Session engine: Asia bounce / London Asia-range breakout / flexible trend pullback or micro-breakout.
-    const swingPos = positions.find((p) => isSwingPos(p));
+    const swingPos = positions.find((p) => isSw(p));
     let sig: any = engineTurbo(c1, session, turboBias, asianRange(ms(m15), now), null);
     const { m5Gate } = await import("@/lib/m5-structure");
     const { htfGate, counterTrendGuard } = await import("@/lib/htf-gate");
