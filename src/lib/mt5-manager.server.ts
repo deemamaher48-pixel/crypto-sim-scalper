@@ -1,7 +1,8 @@
-import { manageDecision, movePts, type MgrPos, type MgrDecision } from "@/lib/mt5-manager";
+import { manageDecision, movePts, type MgrPos } from "@/lib/mt5-manager";
 import { smartCut } from "@/lib/scalp-guard";
 import { loadGoldKlines } from "@/functions/gold.functions";
-import { isSwingPos, swingManage } from "@/lib/swing";
+import { swingManage, type SwingDecision } from "@/lib/swing";
+import { parsePts } from "@/lib/mt5-points";
 
 const AR: Record<string, string> = { BREAKEVEN: "🔒 تأمين الصفقة بربح +0.5", CLOSE_PARTIAL: "✂️ جني نصف الربح", CLOSE: "❌ خروج ذكي" };
 const WHY: Record<string, string> = {
@@ -16,8 +17,10 @@ const WHY: Record<string, string> = {
   trend_flipped_cut_loss: "متوسط EMA9 قطع EMA21 عكس اتجاه الصفقة — الترند انقلب فخرجنا بخسارة أصغر من الستوب",
   momentum_flip_cut: "شمعة قوية (جسم 60% أو أكتر) عكس الصفقة والمتوسطات انقلبت ضدنا — خرجنا بخسارة صغيرة بدل ما ننتظر ضرب الستوب",
   ema21_break_grace: "بأول دقيقة من الدخول أغلقت شمعة الدقيقة عكس متوسط EMA21 والصفقة بخسارة — الدخول طلع غلط فخرجنا فورًا بأقل خسارة",
-  swing_first_tp: "السوينغ وصل +5 نقاط — قفلنا جزء وحجزنا الربح، والباقي بيركب الموجة لهدف السوينغ",
-  swing_secure: "صفقة السوينغ ربحت 4 نقاط — نقلنا الستوب للدخول",
+  swing_first_tp: "السوينغ وصل ربح يساوي الستوب (6.5 نقاط عالأقل) — قفلنا نص العقود وحجزنا الكاش",
+  swing_secure: "بعد حجز النص: نقلنا ستوب الباقي لسعر الدخول +0.5 — صفر خطر",
+  swing_trail: "السوينغ وصل 1.8 ضعف الستوب — الستوب عم يلحق قاع/قمة آخر 3 شمعات 15 دقيقة",
+  swing_ema21_exit: "شمعة 15 دقيقة أغلقت عكس EMA21 — قفلنا الراكب بالربح",
   stall_exit: "السوق ركد 3 شمعات بدون حركة والصفقة قريبة من الدخول — خرجنا بدون خسارة بدل ما نعلق",
   tp_weak_take: "الصفقة قريبة من الهدف والزخم ضعف — أخذنا الربح قبل ما يتراجع السعر",
 };
@@ -41,6 +44,23 @@ async function bars() {
   return barCache.rows;
 }
 
+let m15Cache: { at: number; rows: any[] } | null = null;
+async function bars15() {
+  if (m15Cache && Date.now() - m15Cache.at < 30_000) return m15Cache.rows;
+  const k = await loadGoldKlines({ interval: "15m" });
+  m15Cache = { at: Date.now(), rows: k.rows.slice(0, -1) };
+  return m15Cache.rows;
+}
+
+/** Swing entries by ticket ("auto SW" comment) with their original stop distance — turbo stops can now reach 5.5 too. */
+export async function swingTickets(db: any): Promise<Map<number, number>> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data } = await db.from("mt5_commands").select("result,comment").in("action", ["BUY", "SELL"]).like("comment", "auto SW%").eq("status", "executed").gte("created_at", since).limit(500);
+  const out = new Map<number, number>();
+  for (const r of data ?? []) { const t = Number(r.result?.ticket); if (t) out.set(t, parsePts(r.comment).sl_pts); }
+  return out;
+}
+
 // Only positions opened by the bot ("auto" entries); manual/Telegram/MT5-direct trades are never touched (user rule).
 export async function botPositions<T extends { ticket: number }>(db: any, positions: T[]): Promise<T[]> {
   if (!positions.length) return [];
@@ -61,6 +81,7 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
   const positions = await botPositions(db, allPositions);
   if (!positions.length) return [];
   const rows = await bars();
+  const swings = await swingTickets(db);
   const out = [];
   for (const p of positions) {
     const tag = `mgr ${p.ticket}`;
@@ -73,17 +94,21 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
     const { data: entry } = await db.from("mt5_commands").select("created_at").in("action", ["BUY", "SELL"]).contains("result", { ticket: p.ticket }).order("created_at", { ascending: false }).limit(1);
     const ageSec = entry?.[0]?.created_at ? (Date.now() - Date.parse(entry[0].created_at)) / 1000 : Infinity;
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
-    const d = isSwingPos(p) ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length) as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec);
+    const sw = swings.has(Number(p.ticket));
+    const d: SwingDecision = sw
+      ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length, swings.get(Number(p.ticket)), await bars15())
+      : manageDecision(p, rows, !!partial?.length, ageSec);
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
     // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
     void smartCut;
     if (d.action === "hold") { out.push({ ticket: p.ticket, action: "hold" }); continue; }
     const { error } = await db.from("mt5_commands").insert({
-      action: d.action, symbol: "XAUUSD", ticket: p.ticket, lot: d.lot ?? p.volume, status: "pending",
+      action: d.action, symbol: "XAUUSD", ticket: p.ticket, lot: d.lot ?? p.volume, sl: d.sl ?? null, status: "pending",
       comment: `${tag} ${d.action} ${d.reason}${typeof balance === "number" ? ` bal:${balance}` : ""}`, expires_at: new Date(Date.now() + 90_000).toISOString(),
     });
     if (error) { console.error("mgr insert", error); continue; }
     out.push({ ticket: p.ticket, ...d });
+    if (d.reason === "swing_trail") continue; // trail steps are silent
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🧠 إدارة ذكية — ⏳ أُرسل الأمر، بانتظار تأكيد MT5\n${AR[d.action]}\n🎫 ${p.ticket} | ${p.type === "BUY" ? "شراء" : "بيع"} ${p.volume}\n📈 الحركة ${movePts(p).toFixed(2)} نقطة | ربح تقريبي ${p.profit}$ (الرقم النهائي بعد التأكيد)\n💡 ${WHY[d.reason] ?? d.reason}`); } catch (e) { console.error("notify", e); }
   }
   return out;

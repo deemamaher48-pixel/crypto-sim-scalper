@@ -112,27 +112,34 @@ async function healthText(db: any): Promise<string> {
   const live = age != null && age < 60 && p.connected !== false;
   const cAge = p.candles_at ? Math.round((Date.now() - Number(p.candles_at)) / 1000) : null;
   const pos = Array.isArray(p.positions) ? p.positions.length : 0;
+  const L = '━━━━━━━━━━━━━━━━━━━━';
+  const sp = typeof p.spread === 'number' ? p.spread : null;
   return [
-    live ? `📡 السيرفر والميتاتريدر: متصل ✅ (قبل ${age} ث)` : `🚨 السيرفر أو الميتاتريدر: فاصل ❌${age != null ? ` (آخر نبض قبل ${age} ث)` : ''}`,
-    cAge != null && cAge < 180 ? `🕯️ الشموع: عم توصل من إنزو ✅ (قبل ${cAge} ث)` : '⚠️ الشموع: ما عم توصل',
-    c?.emergency_stop ? '⏸️ البوت: متوقف' : `⚡ البوت: شغّال ${pos ? `— ${pos} صفقة مفتوحة` : '— ناطر فرصة دخول'}`,
+    L, '📡 رادار النظام والسيرفر', L,
+    live ? `🟢 الاتصال: الميتاتريدر والسيرفر متصلين (قبل ${age} ث)` : `🚨 الاتصال: فاصل ❌${age != null ? ` (آخر نبض قبل ${age} ث)` : ''}`,
+    cAge != null && cAge < 180 ? `🕯️ الشموع: واصلة من إنزو (قبل ${cAge} ث)` : '⚠️ الشموع: ما عم توصل',
+    c?.emergency_stop ? '⏸️ البوت: متوقف' : `⚡ البوت: شغّال ${pos ? `— ${pos} صفقة مفتوحة` : '— ناطر فرصة'}`,
     p.balance != null ? `💰 الرصيد: ${p.balance}$` : '💰 الرصيد غير متوفر',
-    typeof p.spread === 'number'
-      ? `📏 السبريد هلق: ${p.spread.toFixed(2)} ${p.spread <= 0.4 ? '✅ طبيعي (البوت بيدخل)' : '⚠️ واسع (البوت بيستنى)'}`
-      : '📏 السبريد: ما عم يوصل — لازم تحديث الإكسبيرت',
+    sp != null ? `📏 السبريد: ${sp.toFixed(2)} ${sp <= 0.4 ? '✅ طبيعي' : '⚠️ واسع (البوت بيستنى)'}` : '📏 السبريد: ما عم يوصل',
+    '', L, '🧠 شو عم يعمل البوت هلق', L,
     tickLine(tk?.[0]),
-    await flexLine(typeof p.spread === 'number' ? p.spread : null),
+    await flexLines(sp),
   ].join('\n');
 }
 
-async function flexLine(spread: number | null): Promise<string> {
+async function flexLines(spread: number | null): Promise<string> {
+  const L = '━━━━━━━━━━━━━━━━━━━━';
   try {
     const { loadGoldKlines } = await import('@/functions/gold.functions');
-    const { botFlexibility } = await import('@/lib/flexibility');
-    const k = await loadGoldKlines({ interval: '1m' });
-    const f = botFlexibility(k.rows.slice(0, -1) as any, spread);
-    return `\n🎛️ مرونة البوت: ${f.pct}%\n${f.lines.join('\n')}`;
-  } catch { return '🎛️ مرونة البوت: ما قدرت أقرأ الشموع'; }
+    const { botFlexibility, swingFlexibility } = await import('@/lib/flexibility');
+    const { dailyPivot } = await import('@/lib/session-engine');
+    const [k1, k15, kh] = await Promise.all([loadGoldKlines({ interval: '1m' }), loadGoldKlines({ interval: '15m' }), loadGoldKlines({ interval: '1h' })]);
+    const c1 = k1.rows.slice(0, -1) as any, m15 = k15.rows.slice(0, -1) as any, h1 = kh.rows.slice(0, -1) as any;
+    const price = k1.rows[k1.rows.length - 1]!.close, now = Date.now();
+    const piv = dailyPivot(kh.rows.map((k: any) => ({ ...k, time: k.time * 1000 })), now);
+    const t = botFlexibility(c1, spread), w = swingFlexibility(m15, h1, price, piv?.P ?? null, now);
+    return ['', L, `⚡ التيربو (1 دقيقة) — المرونة ${t.pct}%`, L, ...t.lines, '', L, `🌊 السوينغ (15 دقيقة) — المرونة ${w.pct}%`, L, ...w.lines].join('\n');
+  } catch { return '🎛️ المرونة: ما قدرت أقرأ الشموع'; }
 }
 
 const ACT: Record<string, string> = { queued: '🚀 بعت أمر دخول', manage: '🧭 عم يدير الصفقة المفتوحة', wait: '⏳ ناطر', idle: '😴 واقف', blocked: '🛑 ممنوع', vetoed: '🤖 الذكاء رفض الدخول' };
@@ -143,6 +150,6 @@ function tickLine(row?: { bucket: string; window_start: string }) {
     const t = JSON.parse(row.bucket.slice(5)) as { a: string; r: string; s: string };
     const ago = Math.round((Date.now() - Date.parse(row.window_start)) / 1000);
     const why = WHY[t.r] ?? t.r;
-    return `🧠 شو عم يعمل (قبل ${ago} ث): ${ACT[t.a] ?? t.a}${why ? ` — ${why}` : ''}${t.s ? `\n🌊 ${t.s}` : ''}`;
+    return `⚡ التيربو: ${ACT[t.a] ?? t.a}${why ? ` — ${why}` : ''}\n🌊 السوينغ: ${t.s ? t.s.replace(/^سوينغ:\s*/, '') : (t.a === 'queued' ? 'دخل' : 'ناطر')}\n🕐 آخر قراءة قبل ${ago} ث`;
   } catch { return '🧠 البوت: ما في قراءة لسا'; }
 }
