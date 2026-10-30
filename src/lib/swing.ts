@@ -8,7 +8,17 @@ export const SWING = {
   pullRsi: { long: [48, 66], short: [34, 52] }, bosRsi: { long: [48, 72], short: [28, 52] },
   momAdx: 25, momRsi: { long: [48, 78], short: [22, 52] }, wideAtr: 1.8, wideCap: 10, slBars: 6, slPadAtr: 0.3, minSl: 5.5, maxSl: 8.5, hardSl: 11, rr: 2.5, minTp: 12, maxTp: 28,
   pivotRoom: 6, firstPts: 6.5, beLock: 0.5, trailRr: 1.8, trailBars: 3, posMinSl: 5.5,
+  tsuAdx: 36, tsuAtr: 7.0, tsuGap: 8.0, tsuBody: 0.65, tsuWick: 0.2, tsuRsi: { long: [48, 92], short: [8, 52] }, tsuSlBars: 2, tsuMaxSl: 14,
 } as const;
+
+/** Tsunami / crash mode on 15m: ADX14 ≥ 36 and (ATR14 ≥ 7 or |EMA9−EMA21| > 8). */
+export function isSwingTsunami(m15: Bar[]): boolean {
+  const n = m15.length - 1;
+  if (n < 30) return false;
+  const c = m15.map((k) => k.close);
+  const a = adx(m15, 14).adx[n]!, at = atr(m15, 14)[n]!, gap = Math.abs(ema(c, 9)[n]! - ema(c, 21)[n]!);
+  return Number.isFinite(a) && a >= SWING.tsuAdx && (at >= SWING.tsuAtr || gap > SWING.tsuGap);
+}
 
 export type SwingSignal =
   | { side: Side; stop: number; target: number; slDist: number; half: boolean; fresh: boolean; path: "PB" | "BOS"; reason: string }
@@ -68,24 +78,32 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   const pb = touched && withDir && rng > 0 && body / rng >= SWING.body && oppWick <= SWING.wick && (long ? bar.close > eRef : bar.close < eRef);
   // Path 2: close beyond the prior 12-bar high/low, not stretched from EMA21.
   const prior = m15.slice(n - SWING.look, n);
-  const bos = (long ? bar.close > Math.max(...prior.map((k) => k.high)) : bar.close < Math.min(...prior.map((k) => k.low)))
-    && Math.abs(bar.close - e21) <= SWING.bosChaseAtr * at;
+  const broke = long ? bar.close > Math.max(...prior.map((k) => k.high)) : bar.close < Math.min(...prior.map((k) => k.low));
+  // Tsunami (crash/explosion): EMA21 distance replaced by "near EMA5 or firm body ≥ 65%".
+  const tsu = isSwingTsunami(m15);
+  const e5 = ema(c, 5)[n]!;
+  const tsuOk = tsu && withDir && rng > 0 && (Math.abs(bar.close - e5) <= SWING.pullAtr * at || body / rng >= SWING.tsuBody);
+  const bos = broke && (Math.abs(bar.close - e21) <= SWING.bosChaseAtr * at || tsuOk);
   const inRange = (z: { long: readonly number[]; short: readonly number[] }) => { const [lo, hi] = long ? z.long : z.short; return r >= lo! && r <= hi!; };
+  // Tsunami RSI 8/92 only when the opposite wick is tiny (bar closed at its extreme, no rejection).
+  const tsuRsi = tsu && oppWick <= SWING.tsuWick && inRange(SWING.tsuRsi);
   // RSI widened to 22/78 on BOS or in momentum.
-  const path = pb && inRange(mom ? SWING.momRsi : SWING.pullRsi) ? "PB" : bos && inRange(SWING.momRsi) ? "BOS" : null;
+  const path = pb && inRange(mom ? SWING.momRsi : SWING.pullRsi) ? "PB" : bos && (inRange(SWING.momRsi) || tsuRsi) ? "BOS" : null;
   if (!path) return { side: null, reason: pb || bos ? `سوينغ: RSI ${r.toFixed(0)} خارج النطاق` : "سوينغ: بانتظار ارتداد EMA21 أو كسر 12 شمعة" };
-  const w = m15.slice(n - SWING.slBars + 1, n + 1);
+  const tsuEntry = path === "BOS" && tsu;
+  const w = m15.slice(n - (tsuEntry ? SWING.tsuSlBars : SWING.slBars) + 1, n + 1);
   const ext = long ? Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high));
   const raw = Math.abs(price - ext) + SWING.slPadAtr * at;
-  // Wide stop (long crash candles): no skip — 1.8 × ATR14 capped at 10, half lot.
-  const wide = raw > SWING.hardSl;
-  const slDist = wide ? +Math.min(SWING.wideCap, Math.max(SWING.minSl, SWING.wideAtr * at)).toFixed(2) : +Math.max(SWING.minSl, raw).toFixed(2);
+  // Wide stop (long crash candles): no skip — 1.8 × ATR14 capped at 10, half lot. Tsunami: last 2 bars, ≤ 14, half lot.
+  const wide = !tsuEntry && raw > SWING.hardSl;
+  const slDist = tsuEntry ? +Math.min(SWING.tsuMaxSl, Math.max(SWING.minSl, raw)).toFixed(2)
+    : wide ? +Math.min(SWING.wideCap, Math.max(SWING.minSl, SWING.wideAtr * at)).toFixed(2) : +Math.max(SWING.minSl, raw).toFixed(2);
   const tpDist = +Math.min(SWING.maxTp, Math.max(SWING.minTp, slDist * SWING.rr)).toFixed(2);
   return {
-    side: t.side, slDist, half: wide || slDist > SWING.maxSl, fresh: t.fresh, path,
+    side: t.side, slDist, half: tsuEntry || wide || slDist > SWING.maxSl, fresh: t.fresh, path,
     stop: long ? price - slDist : price + slDist,
     target: long ? price + tpDist : price - tpDist,
-    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? (mom ? "🚀 لمس EMA9 بزخم" : "ارتداد EMA21") : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
+    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? (mom ? "🚀 لمس EMA9 بزخم" : "ارتداد EMA21") : tsuEntry ? "🌊 تسونامي كسر مستمر" : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
   };
 }
 
