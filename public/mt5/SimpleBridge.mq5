@@ -8,7 +8,7 @@ CTrade trade;
 input double MaxLot = 0.10;
 input string CandleSymbol = "XAUUSD.INZO"; // candles sent to the cloud bot
 input int    MaxPositions = 2;   // swing + turbo at the same time
-input double SwTrailStartPts = 8.0; // swing trades: trail only after +8
+input double SwTrailStartPts = 0;   // swing trail is server-driven (0 = EA swing trail off)
 input double SwTrailDistPts = 4.0;  // swing trail distance
 input double BeLockPts = 0.2;     // break-even locks this profit (price units)
 input double TrailStartPts = 3.0; // start trailing after this move
@@ -77,7 +77,7 @@ void Trail() {
       double o = PositionGetDouble(POSITION_PRICE_OPEN), px = b ? SymbolInfoDouble(sy, SYMBOL_BID) : SymbolInfoDouble(sy, SYMBOL_ASK);
       double mv = b ? px - o : o - px;
       if (StringFind(PositionGetString(POSITION_COMMENT), "auto SW") == 0) { // swing: wide trail, no TP extension
-         if (mv >= SwTrailStartPts) SafeSL(tk, b ? px - SwTrailDistPts : px + SwTrailDistPts);
+         if (SwTrailStartPts > 0 && mv >= SwTrailStartPts) SafeSL(tk, b ? px - SwTrailDistPts : px + SwTrailDistPts);
          continue;
       }
       ExtendTP(tk, sy, b, o, px, mv);
@@ -255,7 +255,7 @@ void Handle(string file) {
    if (!PositionSelectByTicket(ticket)) { Reply(id, false, ticket, 0, "position_not_found"); return; }
    if (act == "CLOSE") ok = trade.PositionClose(ticket);
    else if (act == "CLOSE_PARTIAL") ok = trade.PositionClosePartial(ticket, MathMin(lot, PositionGetDouble(POSITION_VOLUME)));
-   else if (act == "BREAKEVEN") ok = LockBE(ticket);
+   else if (act == "BREAKEVEN") ok = sl > 0 ? SafeSL(ticket, sl) : LockBE(ticket); // sl>0: server-chosen lock/trail (tighten only)
    else { Reply(id, false, ticket, 0, "bad_action"); return; }
    Reply(id, ok, ticket, trade.ResultPrice(), ok ? "" : trade.ResultRetcodeDescription());
    WriteSnapshot();
