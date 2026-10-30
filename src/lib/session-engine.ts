@@ -8,16 +8,38 @@ export type TimedBar = Bar & { time: number };
 export type Pivot = { P: number; R1: number; S1: number; R2: number; S2: number };
 
 // TURBO 1M rules (user spec): EMA8 + EMA21/55 trend (gap ≥ 0.35), RSI9, ADX10 ≥ 22 rising, ATR10 between 0.8 and 4.5,
-// SL behind the 5-bar extreme + 0.40, clamped to ≥ 2.2 and skipped above 4.0.
-export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 65], sellRsi: [35, 55], adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0 } as const;
+// SL behind the 5-bar extreme + 0.40, clamped to ≥ 2.2; 4.0–5.5 enters at half lot, above 5.5 skipped.
+export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 62], sellRsi: [38, 55], flipBuyMax: 68, flipSellMin: 32, adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, wick: 0.25, wickMinRange: 0.35, waveBars: 15, waveRange: 5.0, waveEdge: 0.2, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0, slHard: 5.5 } as const;
 
-/** Stop distance behind the last 5 closed bars' extreme + pad; null when it would exceed TURBO.slMax. */
+/** Stop distance behind the last 5 closed bars' extreme + pad; null when it would exceed TURBO.slHard. */
 export function turboSl(bars: Bar[], side: Side, entry: number): number | null {
   const w = bars.slice(-TURBO.slBars);
   if (!w.length) return null;
   const raw = side === "long" ? entry - Math.min(...w.map((k) => k.low)) + TURBO.slPad : Math.max(...w.map((k) => k.high)) - entry + TURBO.slPad;
-  if (raw > TURBO.slMax) return null;
+  if (raw > TURBO.slHard) return null;
   return +Math.max(TURBO.slMin, raw).toFixed(2);
+}
+
+/** Dynamic lot scaling: stop above 4.0 enters at 0.01 to keep dollar risk. */
+export function lotForSl(base: number, slPts: number): number {
+  return slPts > TURBO.slMax ? 0.01 : base;
+}
+
+/** Rejection wick: BUY upper wick / SELL lower wick must stay ≤ 25% of the bar (bars < 0.35 pts pass). */
+export function wickRejected(c: Bar, side: Side): boolean {
+  const size = c.high - c.low;
+  if (size < TURBO.wickMinRange) return false;
+  const w = side === "long" ? c.high - Math.max(c.open, c.close) : Math.min(c.open, c.close) - c.low;
+  return w / size > TURBO.wick;
+}
+
+/** Wave exhaustion: 15-bar range > 5 pts and price in the top (BUY) / bottom (SELL) 20% of it. */
+export function waveExhausted(bars: Bar[], side: Side, price: number): boolean {
+  const w = bars.slice(-TURBO.waveBars);
+  if (w.length < TURBO.waveBars) return false;
+  const hi = Math.max(...w.map((k) => k.high)), lo = Math.min(...w.map((k) => k.low)), rg = hi - lo;
+  if (rg <= TURBO.waveRange) return false;
+  return side === "long" ? price >= hi - TURBO.waveEdge * rg : price <= lo + TURBO.waveEdge * rg;
 }
 
 export const ENGINE = { chaseAtr: 2.8, pullAtr: 0.35, minAdx: 15, minBody: 0.5, slMin: 1.2, slMax: 3.0, slPad: 0.3, tpAsia: 1.2, tpMain: 1.8, beNy: 2.5, beMain: 2.5, asiaBoxAtr: 2, asiaEdge: 0.2 } as const;
@@ -93,13 +115,16 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
   const bear = size > 0 && c.close < c.open && c.open - c.close >= size * TURBO.body;
   const trend = Math.abs(e21 - e55) >= TURBO.minGap;
   const up = trend && e21 > e55, down = trend && e21 < e55;
-  const touchBuy = c.low <= e8 || c.low <= e21, touchSell = c.high >= e8 || c.high >= e21;
+  // Wave exhaustion: near the top/bottom of a big 15-bar wave, only an EMA21 touch counts (not EMA8).
+  const exB = waveExhausted(c1, "long", c.close), exS = waveExhausted(c1, "short", c.close);
+  const touchBuy = (!exB && c.low <= e8) || c.low <= e21, touchSell = (!exS && c.high >= e8) || c.high >= e21;
   const rsiBuy = r >= TURBO.buyRsi[0] && r <= TURBO.buyRsi[1], rsiSell = r >= TURBO.sellRsi[0] && r <= TURBO.sellRsi[1];
   const pick = (side: Side, score: 1 | 2 | 3, tag: string, why: string): EngineSignal => {
+    if (wickRejected(c, side)) return { side: null, reason: side === "long" ? "ذيل علوي طويل — رفض بيعي، ما منشتري" : "ذيل سفلي طويل — رفض شرائي، ما منبيع" };
     const slPts = turboSl(c1, side, c.close);
-    if (slPts == null) return { side: null, reason: `الستوب أبعد من ${TURBO.slMax} نقاط — تخطي` };
+    if (slPts == null) return { side: null, reason: `الستوب أبعد من ${TURBO.slHard} نقاط — تخطي` };
     const tpPts = +(slPts * 3.5).toFixed(2);
-    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}` };
+    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}${slPts > TURBO.slMax ? " | ستوب كبير → لوت 0.01" : ""}` };
   };
   if (session === "ASIA") {
     if (bias === "long" && up && touchBuy && c.close > e21 && bull && rsiBuy) return pick("long", 1, "TA", "ارتداد EMA8/21 مع الترند");
