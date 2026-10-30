@@ -103,7 +103,7 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
     side: t.side, slDist, half: tsuEntry || wide || slDist > SWING.maxSl, fresh: t.fresh, path,
     stop: long ? price - slDist : price + slDist,
     target: long ? price + tpDist : price - tpDist,
-    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? (mom ? "🚀 لمس EMA9 بزخم" : "ارتداد EMA21") : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
+    reason: `ترند الساعة ${long ? "صاعد" : "هابط"}${t.fresh ? " (انعطاف جديد)" : ""} + ${path === "PB" ? (mom ? "🚀 لمس EMA9 بزخم" : "ارتداد EMA21") : tsuEntry ? "🌊 تسونامي كسر مستمر" : "كسر هيكل 12 شمعة"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
   };
 }
 
