@@ -81,6 +81,7 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
   const positions = await botPositions(db, allPositions);
   if (!positions.length) return [];
   const rows = await bars();
+  const swings = await swingTickets(db);
   const out = [];
   for (const p of positions) {
     const tag = `mgr ${p.ticket}`;
@@ -93,17 +94,21 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
     const { data: entry } = await db.from("mt5_commands").select("created_at").in("action", ["BUY", "SELL"]).contains("result", { ticket: p.ticket }).order("created_at", { ascending: false }).limit(1);
     const ageSec = entry?.[0]?.created_at ? (Date.now() - Date.parse(entry[0].created_at)) / 1000 : Infinity;
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
-    const d = isSwingPos(p) ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length) as MgrDecision : manageDecision(p, rows, !!partial?.length, ageSec);
+    const sw = swings.has(Number(p.ticket));
+    const d: SwingDecision = sw
+      ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length, swings.get(Number(p.ticket)), await bars15())
+      : manageDecision(p, rows, !!partial?.length, ageSec);
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
     // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
     void smartCut;
     if (d.action === "hold") { out.push({ ticket: p.ticket, action: "hold" }); continue; }
     const { error } = await db.from("mt5_commands").insert({
-      action: d.action, symbol: "XAUUSD", ticket: p.ticket, lot: d.lot ?? p.volume, status: "pending",
+      action: d.action, symbol: "XAUUSD", ticket: p.ticket, lot: d.lot ?? p.volume, sl: d.sl ?? null, status: "pending",
       comment: `${tag} ${d.action} ${d.reason}${typeof balance === "number" ? ` bal:${balance}` : ""}`, expires_at: new Date(Date.now() + 90_000).toISOString(),
     });
     if (error) { console.error("mgr insert", error); continue; }
     out.push({ ticket: p.ticket, ...d });
+    if (d.reason === "swing_trail") continue; // trail steps are silent
     try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🧠 إدارة ذكية — ⏳ أُرسل الأمر، بانتظار تأكيد MT5\n${AR[d.action]}\n🎫 ${p.ticket} | ${p.type === "BUY" ? "شراء" : "بيع"} ${p.volume}\n📈 الحركة ${movePts(p).toFixed(2)} نقطة | ربح تقريبي ${p.profit}$ (الرقم النهائي بعد التأكيد)\n💡 ${WHY[d.reason] ?? d.reason}`); } catch (e) { console.error("notify", e); }
   }
   return out;
