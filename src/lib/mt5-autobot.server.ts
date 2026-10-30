@@ -226,12 +226,14 @@ async function tick() {
     const { roadmapGate } = await import("@/lib/ai-roadmap");
     const rmBlock = roadmapGate(await readRoadmap(db).catch(() => null), side!, Date.now());
     if (rmBlock) return { action: "wait", reason: rmBlock };
-    // User SL/TP points stay maximums.
-    const slPts = Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts)), tpPts = Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
-    // Dynamic lot scaling (user spec): stop 4.0–5.5 → 0.01 to keep dollar risk.
-    const { lotForSl, turboSlWide } = await import("@/lib/session-engine");
+    // User SL/TP points stay maximums — except in high-vol (wick-proof) mode, where the 4.2–7.0 stop runs at 0.01.
+    const { lotForSl, turboSlWide, isTurboHighVol } = await import("@/lib/session-engine");
+    const hv = isTurboHighVol(c1);
+    const slPts = hv ? sig.slPts : Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts));
+    const tpPts = hv ? sig.tpPts : Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
+    // Dynamic lot scaling (user spec): stop > 4.0 → 0.01 to keep dollar risk.
     lot = lotForSl(lot, slPts);
-    if (turboSlWide(c1, side!, price)) lot = 0.01; // wide-stop fallback (behind bar [1], ≤4.5) → 0.01
+    if (turboSlWide(c1, side!, price)) lot = 0.01; // wide-stop fallback or high-vol → 0.01
     const d = side === "long" ? 1 : -1;
     b = { stop: price - d * slPts, target: price + d * tpPts };
     smartWhy = `${sig.reason} | ستوب ${slPts} هدف ${tpPts}`; ai = { confidence: sig.tag };

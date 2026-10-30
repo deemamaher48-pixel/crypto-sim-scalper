@@ -9,7 +9,14 @@ export type Pivot = { P: number; R1: number; S1: number; R2: number; S2: number 
 
 // TURBO 1M rules (user spec): EMA8 + EMA21/55 trend (gap ≥ 0.35), RSI9, ADX10 ≥ 22 rising, ATR10 between 0.8 and 4.5,
 // SL behind the 5-bar extreme + 0.40, clamped to ≥ 2.2; 4.0–5.5 enters at half lot, above 5.5 skipped.
-export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 62], sellRsi: [38, 55], flipBuyMax: 68, flipSellMin: 32, adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, wick: 0.25, wickMinRange: 0.35, waveBars: 15, waveRange: 5.0, waveEdge: 0.2, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0, slHard: 5.5, strongAdx: 28, momAdx: 30, momBuyRsiMax: 80, momSellRsiMin: 20, wideSlCap: 4.5 } as const;
+export const TURBO = { fast: 8, mid: 21, slow: 55, minGap: 0.35, rsiP: 9, buyRsi: [45, 62], sellRsi: [38, 55], flipBuyMax: 68, flipSellMin: 32, adxP: 10, minAdx: 22, atrP: 10, minAtr: 0.8, maxAtr: 4.5, body: 0.55, wick: 0.25, wickMinRange: 0.35, waveBars: 15, waveRange: 5.0, waveEdge: 0.2, slBars: 5, slPad: 0.4, slMin: 2.2, slMax: 4.0, slHard: 5.5, strongAdx: 28, momAdx: 30, momBuyRsiMax: 80, momSellRsiMin: 20, wideSlCap: 4.5, hvAtr: 1.8, hvPadAtr: 0.8, hvSlMin: 4.2, hvSlMax: 7.0 } as const;
+
+/** High-volatility (wick-proof) mode: 1m ATR10 ≥ hvAtr — 3.5–5 pt wicks would hit a normal stop. */
+export function isTurboHighVol(bars: Bar[]): boolean {
+  if (bars.length <= TURBO.atrP) return false;
+  const a = atr(bars, TURBO.atrP).at(-1)!;
+  return Number.isFinite(a) && a >= TURBO.hvAtr;
+}
 
 /** Stop distance behind the last 5 closed bars' extreme + pad; null when it would exceed TURBO.slHard. */
 export function turboSlRaw(bars: Bar[], side: Side, entry: number): number | null {
@@ -19,8 +26,14 @@ export function turboSlRaw(bars: Bar[], side: Side, entry: number): number | nul
 }
 
 /** Momentum override (user rule): a 5-bar stop wider than slHard does not skip the trade — the stop goes behind
- *  the previous bar [1] only, capped at wideSlCap (entry then runs at 0.01, see turboSlWide). */
+ *  the previous bar [1] only, capped at wideSlCap (entry then runs at 0.01, see turboSlWide).
+ *  High-vol mode: pad 0.8×ATR10 behind the 5-bar extreme, clamped 4.2–7.0 (lot 0.01 via lotForSl). */
 export function turboSl(bars: Bar[], side: Side, entry: number): number | null {
+  if (isTurboHighVol(bars)) {
+    const w = bars.slice(-TURBO.slBars), pad = TURBO.hvPadAtr * atr(bars, TURBO.atrP).at(-1)!;
+    const ext = side === "long" ? entry - Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high)) - entry;
+    return +Math.min(TURBO.hvSlMax, Math.max(TURBO.hvSlMin, ext + pad)).toFixed(2);
+  }
   const raw = turboSlRaw(bars, side, entry);
   if (raw == null) return null;
   if (raw > TURBO.slHard) {
@@ -31,9 +44,9 @@ export function turboSl(bars: Bar[], side: Side, entry: number): number | null {
   return +Math.max(TURBO.slMin, raw).toFixed(2);
 }
 
-/** True when the stop came from the wide-stop fallback → lot 0.01. */
+/** True when the stop came from the wide-stop fallback or high-vol mode → lot 0.01. */
 export function turboSlWide(bars: Bar[], side: Side, entry: number): boolean {
-  return (turboSlRaw(bars, side, entry) ?? 0) > TURBO.slHard;
+  return isTurboHighVol(bars) || (turboSlRaw(bars, side, entry) ?? 0) > TURBO.slHard;
 }
 
 /** Momentum mode: 1m ADX10 ≥ momAdx (violent move / crash). */

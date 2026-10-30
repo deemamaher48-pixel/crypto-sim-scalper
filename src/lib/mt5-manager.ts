@@ -79,7 +79,8 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
   // Scalp first target: bank all but 0.01 at +2 points, then keep the secured runner.
   const firstPts = sl0 > 0 ? Math.max(MGR.partialMinPts, sl0) : Math.max(MGR.partialMinPts, MGR.runnerPts);
-  const beAt = sl0 > 0 ? MGR.beMult * sl0 : bePts;
+  // Wick-proof stop (> 4.0, high-vol mode): BE only after a full 1×SL move, so a passing wick can't hit it.
+  const beAt = sl0 > 0 ? (sl0 > 4.0 ? sl0 : MGR.beMult * sl0) : bePts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
   if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure" };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
