@@ -121,23 +121,20 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
   const bull = size > 0 && c.close > c.open && c.close - c.open >= size * TURBO.body;
   const bear = size > 0 && c.close < c.open && c.open - c.close >= size * TURBO.body;
   const trend = Math.abs(e21 - e55) >= TURBO.minGap;
-  const up = trend && e21 > e55, down = trend && e21 < e55;
+  // Trend stack (user rule): EMA8 > EMA21 > EMA55 for buys, reverse for sells (VWAP side checked by the autobot).
+  const up = trend && e8 > e21 && e21 > e55, down = trend && e8 < e21 && e21 < e55;
   // Wave exhaustion: near the top/bottom of a big 15-bar wave, only an EMA21 touch counts (not EMA8).
-  // Momentum mode (ADX ≥ 30): exhaustion filter off, EMA8 touches always count, RSI widened to 20/80.
-  const mom = momentumMode(x);
-  const exB = !mom && waveExhausted(c1, "long", c.close), exS = !mom && waveExhausted(c1, "short", c.close);
+  const exB = waveExhausted(c1, "long", c.close), exS = waveExhausted(c1, "short", c.close);
   const touchBuy = (!exB && c.low <= e8) || c.low <= e21, touchSell = (!exS && c.high >= e8) || c.high >= e21;
-  const rsiBuy = r >= TURBO.buyRsi[0] && r <= (mom ? TURBO.momBuyRsiMax : TURBO.buyRsi[1]), rsiSell = r >= (mom ? TURBO.momSellRsiMin : TURBO.sellRsi[0]) && r <= TURBO.sellRsi[1];
+  const rsiBuy = r >= TURBO.buyRsi[0] && r <= TURBO.buyRsi[1], rsiSell = r >= TURBO.sellRsi[0] && r <= TURBO.sellRsi[1];
   const pick = (side: Side, score: 1 | 2 | 3, tag: string, why: string): EngineSignal => {
     if (wickRejected(c, side)) return { side: null, reason: side === "long" ? "ذيل علوي طويل — رفض بيعي، ما منشتري" : "ذيل سفلي طويل — رفض شرائي، ما منبيع" };
     const slPts = turboSl(c1, side, c.close);
-    if (slPts == null) return { side: null, reason: `الستوب أبعد من ${TURBO.slHard} نقاط — تخطي` };
-    const tpPts = +(slPts * 3.5).toFixed(2);
-    return { side, score, slPts, tpPts, tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}${mom ? " | 🚀 وضع الانفجار" : ""}${slPts > TURBO.slMax || turboSlWide(c1, side, c.close) ? " | ستوب كبير → لوت 0.01" : ""}` };
+    if (slPts == null) return { side: null, reason: `الستوب أبعد من ${TURBO.slMax} نقاط — تخطي` };
+    return { side, score, slPts, tpPts: turboTp(slPts), tag, reason: `${why} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}` };
   };
-  // User rule: momentum (ADX ≥ min and rising) and EMA21/55 gap gate every session, Asia included.
-  // ADX ≥ 22 and rising, or already strong (≥ 28) even if it dipped slightly.
-  if (!((x >= TURBO.minAdx && x > xPrev) || x >= TURBO.strongAdx)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد أو ≥${TURBO.strongAdx}` };
+  // User rule: ADX10 ≥ 22 and rising plus EMA21/55 gap gate every session, Asia included.
+  if (!(x >= TURBO.minAdx && x > xPrev)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد` };
   if (!trend) return { side: null, reason: `EMA21/55 متلاصقين (<${TURBO.minGap}) — سوق عرضي` };
   if (session === "ASIA") {
     // Asia: only a real EMA21 pullback counts (EMA8 touches are noise in the quiet session).
