@@ -25,12 +25,6 @@ export function h1Trend(h1: Bar[]): Side | null {
   return h1TrendInfo(h1)?.side ?? null;
 }
 
-/** Daily pivot rule: trade with the pivot; against it only on a fresh turn with ≥ pivotRoom points to the pivot. */
-export function swingPivotOk(side: Side, bias: Side | null, fresh: boolean, price: number, pivotP: number | null): boolean {
-  if (!bias || side === bias) return true;
-  return fresh && pivotP != null && Math.abs(price - pivotP) >= SWING.pivotRoom;
-}
-
 /** No new swings 90 min before the 20:00 UTC rollover, on Friday after 18:00 UTC, or on the weekend. */
 export function swingTimeBlock(ms: number): string | null {
   const d = new Date(ms), day = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();

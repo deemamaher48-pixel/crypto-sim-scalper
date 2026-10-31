@@ -3,7 +3,7 @@ import { turboSl, turboTp, fridayCutoff, TURBO } from "./session-engine";
 import { chaseBlock, manageDecision } from "./mt5-manager";
 import { swingManage } from "./swing";
 
-const bar = (low: number, high: number) => ({ open: low, high, low, close: high });
+const bar = (low: number, high: number) => ({ time: 0, volume: 1, open: low, high, low, close: high });
 
 describe("clean rollback rules", () => {
   it("turbo stop: 5-bar extreme + 0.30, min 2.2, above 3.8 skipped", () => {
