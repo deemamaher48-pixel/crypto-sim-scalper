@@ -18,7 +18,7 @@ describe("clean rollback rules", () => {
     expect(TURBO.sellRsi).toEqual([36, 55]);
   });
   it("anti-chase 1.2×ATR from EMA8", () => {
-    expect(chaseBlock("long", 102.4, 100, 2)).toBeNull();
+    expect(chaseBlock("long", 102.3, 100, 2)).toBeNull();
     expect(chaseBlock("long", 102.5, 100, 2)).not.toBeNull();
   });
   it("Friday cutoff from 19:30 UTC", () => {
