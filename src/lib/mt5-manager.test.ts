@@ -9,9 +9,9 @@ describe("smart runner", () => {
     const d = manageDecision(pos(6, 3997), rising(30), false, 120);
     expect(d).toMatchObject({ action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: 0.01 });
   });
-  it("partial is never below 2.8 points even with a 2.2-pt stop", () => {
-    expect(manageDecision(pos(5.5, 3997.8), rising(30), false, 120).action).toBe("hold");
-    expect(manageDecision(pos(5.6, 3997.8), rising(30), false, 120).action).toBe("CLOSE_PARTIAL");
+  it("partial at 1:1 with a 2.2-pt stop (+2.2 pts on 0.02 = $4.4)", () => {
+    expect(manageDecision(pos(4.3, 3997.8), rising(30), false, 120).action).toBe("hold");
+    expect(manageDecision(pos(4.4, 3997.8), rising(30), false, 120).action).toBe("CLOSE_PARTIAL");
   });
   it("does not take the first target below 1:1 of the stop", () => {
     expect(manageDecision(pos(5.99, 3997), rising(30), false, 120).action).toBe("hold");
