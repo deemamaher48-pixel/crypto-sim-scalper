@@ -4,7 +4,7 @@ import { ema, rsi } from "@/lib/trading";
 // Move in points is derived from broker profit: XAUUSD 1.00 lot = $100 per point.
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
-export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
+export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number; sl?: number };
 // Runner first (user rule): bank 0.01 at +2.5 pts before touching the stop; no early BE that noise can hit.
 export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chaseAtr: 1.2, partialCapPts: 3.0, beLock: 0.3, runnerMaxMult: 2.5, decaySec: 1200, decayPts: 0.8 };
 
@@ -81,13 +81,13 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   const firstPts = sl0 > 0 ? Math.min(MGR.partialCapPts, sl0) : MGR.partialCapPts;
   const beAt = sl0 > 0 ? firstPts : bePts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
-  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure" };
+  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure", sl: +(long ? p.price_open + MGR.beLock : p.price_open - MGR.beLock).toFixed(2) };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
     const cooling = long ? r[n]! < r[n - 1]! && r[n]! < 60 : r[n]! > r[n - 1]! && r[n]! > 40;
     if (stall || flip || (cooling && against)) return { action: "CLOSE", reason: "tp_weak_take" };
   }
   // 0.02+ lots bank the partial first; single 0.01 lots secure at 1.2×SL.
-  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry" };
+  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry", sl: +(long ? p.price_open + MGR.beLock : p.price_open - MGR.beLock).toFixed(2) };
   // Time-decay removed (user choice): gold consolidates 20–30 min before bursting; the real stop stays until profit is banked.
   return { action: "hold", reason: "ok" };
 }
