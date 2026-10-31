@@ -3,7 +3,7 @@ import { adx, atr, ema, rsi } from "@/lib/trading";
 import { TURBO } from "@/lib/session-engine";
 import { sessionVwap, SG } from "@/lib/scalp-guard";
 import type { Bar } from "@/lib/scalp-guard";
-import { h1TrendInfo, SWING, swingPivotOk, swingTimeBlock } from "@/lib/swing";
+import { h1TrendInfo, SWING, swingTimeBlock } from "@/lib/swing";
 
 export type Flex = { pct: number; lines: string[] };
 
@@ -37,16 +37,13 @@ export function swingFlexibility(m15: Bar[], h1: Bar[], price: number, pivotP: n
   const cl = m15.map((k) => k.close);
   const x = adx(m15, 14).adx[n]!, r = rsi(cl, 14)[n]!, a = atr(m15, 14)[n]!;
   const long = t?.side === "long";
-  const [lo, hi] = long ? SWING.bosRsi.long : SWING.bosRsi.short;
-  const bias = pivotP == null ? null : price > pivotP ? "long" : "short";
+  const [lo, hi] = long ? SWING.rsi.long : SWING.rsi.short;
+  void pivotP; void price; void a;
   const tb = swingTimeBlock(nowMs);
   const checks: [boolean, string][] = [
-    [!!t, `🏛️ ترند الساعة: ${t ? (long ? "صاعد" : "هابط") + (t.fresh ? " (انعطاف جديد)" : "") : "ما في ترند"}`],
-    [!!t && t.gap > SWING.h1Gap, `📐 فرق EMA21/50 ساعة: ${t ? t.gap.toFixed(2) : "-"} (لازم > ${SWING.h1Gap})`],
+    [!!t, `🏛️ سعر الساعة: ${t ? (long ? "فوق EMA50" : "تحت EMA50") : "-"}`],
     [x >= SWING.minAdx, `📈 الزخم ADX: ${x.toFixed(1)} (لازم ≥ ${SWING.minAdx})`],
-    [!!t && r >= lo && r <= hi, `🎯 RSI: ${r.toFixed(0)} (${long ? "شراء" : "بيع"} ${(long ? SWING.pullRsi.long : SWING.pullRsi.short).join("–")} ارتداد / ${lo}–${hi} كسر)`],
-    [a * 0.3 + SWING.minSl <= SWING.hardSl, `⚡ ATR: ${a.toFixed(2)} (الستوب 5.5–8.5، لحد 11 بنص لوت)`],
-    [!t || swingPivotOk(t.side, bias as any, t.fresh, price, pivotP), `🧭 البيفوت: ${pivotP == null ? "-" : `${pivotP.toFixed(2)} — السعر ${price > pivotP ? "فوقه" : "تحته"}`}`],
+    [!!t && r >= lo && r <= hi, `🎯 RSI: ${r.toFixed(0)} (${long ? "شراء" : "بيع"} ${lo}–${hi})`],
     [!tb, `⏰ الوقت: ${tb ? tb.replace("سوينغ: ", "") : "مسموح"}`],
   ];
   const ok = checks.filter((k) => k[0]).length;
