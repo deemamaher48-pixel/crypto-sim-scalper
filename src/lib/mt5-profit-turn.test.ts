@@ -24,8 +24,4 @@ describe("profit turn + anti-chase", () => {
     expect(chaseBlock("long", 4011.3, 4010, 1)).not.toBeNull();
     expect(chaseBlock("short", 4008.7, 4010, 1)).not.toBeNull();
   });
-  it("anti-chase never allows more than 2.5 pts from EMA8", () => {
-    expect(chaseBlock("long", 4012.4, 4010, 3)).toBeNull();
-    expect(chaseBlock("long", 4012.6, 4010, 3)).not.toBeNull();
-  });
 });

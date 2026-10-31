@@ -4,16 +4,15 @@ import { ema, rsi } from "@/lib/trading";
 // Move in points is derived from broker profit: XAUUSD 1.00 lot = $100 per point.
 export type MgrPos = { ticket: number; type: "BUY" | "SELL"; volume: number; price_open: number; sl: number; tp: number; profit: number };
 export type MgrBar = { open: number; high: number; low: number; close: number };
-export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number };
+export type MgrDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "CLOSE"; reason: string; lot?: number; sl?: number };
 // Runner first (user rule): bank 0.01 at +2.5 pts before touching the stop; no early BE that noise can hit.
-export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chasePts: 2.5, chaseAtr: 1.2, momChaseAtr: 2.2, partialMinPts: 2.8, beMult: 1.2, beLock: 0.2, runnerMaxMult: 3.5, decaySec: 1200, decayPts: 0.8 };
+export const MGR = { bePts: 2.5, runnerPts: 2.5, graceSec: 60, stallFrac: 0.35, stallMaxPts: 0.4, partialPts: 2.5, exitMinPts: 1.5, lossCutFrac: 0.7, pointValuePerLot: 100, chaseAtr: 1.2, partialCapPts: 3.0, beLock: 0.3, runnerMaxMult: 2.5, decaySec: 1200, decayPts: 0.8 };
 
-/** Anti-chase: block when the close is beyond min(MGR.chaseAtr × ATR10, MGR.chasePts) from EMA8. */
-export function chaseBlock(side: "long" | "short", price: number, ema8: number, atr = 0, adxNow = NaN): string | null {
+/** Anti-chase (user rule): block when the close is more than 1.2 × ATR10 from EMA8. */
+export function chaseBlock(side: "long" | "short", price: number, ema8: number, atr = 0): string | null {
   const ext = side === "long" ? price - ema8 : ema8 - price;
   const a = Number.isFinite(atr) && atr > 0 ? atr : Infinity;
-  // Momentum mode (1m ADX ≥ 30): allow up to 2.2 × ATR from EMA8, no fixed points cap.
-  const limit = adxNow >= 30 ? MGR.momChaseAtr * a : Math.min(MGR.chasePts, MGR.chaseAtr * a);
+  const limit = MGR.chaseAtr * a;
   return ext > limit ? `🏔️ السعر ممتد ${ext.toFixed(2)} عن EMA8 — ننتظر يهدأ وما منلحق القمة` : null;
 }
 
@@ -63,10 +62,10 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   void slDist;
   // Smart runner (user rule): after the first 0.01 is banked and SL is at entry, the rest rides the wave;
   // the EA ratchets SL and extends TP on momentum, and we exit only when the burst is exhausted.
-  // Runner stages (user spec): partial at max(2.8, 1×SL), BE(+0.2) at 1.2×SL, exit on a close beyond EMA21 or at 3.5×SL.
+  // Runner stages (user spec): partial at min(3.0, 1×SL), BE(+0.3), exit on a close beyond EMA21 or at 2.5×SL.
   const sl0 = slDist > 0 && !secured ? slDist : 0;
   if (partialDone && secured) {
-    const origSl = Math.abs(p.tp - p.price_open) / 3.5;
+    const origSl = Math.abs(p.tp - p.price_open) / 2.5;
     if (origSl > 0 && move >= MGR.runnerMaxMult * origSl) return { action: "CLOSE", reason: "runner_target" };
     if (move >= MGR.exitMinPts && runnerExhausted(long, bars)) return { action: "CLOSE", reason: "runner_exhausted" };
     return { action: "hold", reason: "runner_ride" };
@@ -78,17 +77,17 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
   // Scalp first target: bank all but 0.01 at +2 points, then keep the secured runner.
-  const firstPts = sl0 > 0 ? Math.max(MGR.partialMinPts, sl0) : Math.max(MGR.partialMinPts, MGR.runnerPts);
-  // Wick-proof stop (> 4.0, high-vol mode): BE only after a full 1×SL move, so a passing wick can't hit it.
-  const beAt = sl0 > 0 ? (sl0 > 4.0 ? sl0 : MGR.beMult * sl0) : bePts;
+  // User spec: bank half at 1:1 SL or +3.0 pts (whichever comes first), then lock the rest at entry +0.3.
+  const firstPts = sl0 > 0 ? Math.min(MGR.partialCapPts, sl0) : MGR.partialCapPts;
+  const beAt = sl0 > 0 ? firstPts : bePts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
-  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure" };
+  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure", sl: +(long ? p.price_open + MGR.beLock : p.price_open - MGR.beLock).toFixed(2) };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
     const cooling = long ? r[n]! < r[n - 1]! && r[n]! < 60 : r[n]! > r[n - 1]! && r[n]! > 40;
     if (stall || flip || (cooling && against)) return { action: "CLOSE", reason: "tp_weak_take" };
   }
   // 0.02+ lots bank the partial first; single 0.01 lots secure at 1.2×SL.
-  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry" };
+  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry", sl: +(long ? p.price_open + MGR.beLock : p.price_open - MGR.beLock).toFixed(2) };
   // Time-decay removed (user choice): gold consolidates 20–30 min before bursting; the real stop stays until profit is banked.
   return { action: "hold", reason: "ok" };
 }

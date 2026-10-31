@@ -6,7 +6,7 @@ import { loadGoldKlines } from "@/functions/gold.functions";
 import { ptsTag } from "@/lib/mt5-points";
 import { circuitBreaker } from "@/lib/circuit-breaker";
 import { adaptTurbo, botBalances, outcomesFrom, type Adapt } from "@/lib/turbo-learn";
-import { swingPivotOk, swingSignal, swingTimeBlock } from "@/lib/swing";
+import { swingSignal, swingTimeBlock } from "@/lib/swing";
 import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
@@ -35,7 +35,7 @@ async function reportState(db: any, reason: string | null) {
 
 // Gold auto-bot for the MT5 bridge: strategy signal -> (AI veto for SNIPER) -> queue one BUY/SELL (0.01, SL+TP).
 // MT5 holds SL/TP itself; the EA allows two positions (one swing + one turbo).
-export const AUTO = { lot: 0.01, ttlSec: 30, minGapMin: 1, lossGapMin: 5, maxPerDay: 200, symbol: "XAUUSD", strategy: "TURBO_SCALP_1M" as "TURBO_SCALP_1M" | "SNIPER_1M" };
+export const AUTO = { lot: 0.01, ttlSec: 30, minGapMin: 1, lossGapMin: 10, maxPerDay: 200, symbol: "XAUUSD", strategy: "TURBO_SCALP_1M" as "TURBO_SCALP_1M" | "SNIPER_1M" };
 
 export async function mt5AutoTick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
@@ -118,16 +118,20 @@ async function tick() {
     outCount = outs.length;
   }
 
-  // Smart cooldown (user spec): 1 min after a win (AUTO.minGapMin), 5 min after a losing bot trade.
+  // Friday cutoff (user rule): no new entries on Friday from 19:30 UTC (open positions are still managed above).
+  const { fridayCutoff } = await import("@/lib/session-engine");
+  if (fridayCutoff(Date.now())) return { action: "wait", reason: "🛑 الجمعة بعد 19:30 UTC — ما في صفقات جديدة قبل العطلة", results: managed };
+  // Cooldown (user spec): 10 min after a losing bot trade, same direction only.
   let lossAt: number | undefined;
+  let coolSide: "long" | "short" | null = null;
   if (lastOut && lastOut.pnl < 0) {
-    // Remember when this loss was first seen (keyed by outcome count) so the 5 min run from the close, not the entry.
+    // Remember when this loss was first seen (keyed by outcome count) so the window runs from the close, not the entry.
     const key = `loss_cool`, seen = outCount;
     const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,hits").eq("bucket", key).maybeSingle();
     let at = cool && Number(cool.hits) === seen ? Date.parse(cool.window_start) : NaN;
     if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), hits: seen }, { onConflict: "bucket" }); }
     lossAt = at;
-    if (Date.now() - at < AUTO.lossGapMin * 60_000) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد خسارة` };
+    if (Date.now() - at < AUTO.lossGapMin * 60_000) coolSide = lastOut.side;
   }
   const k1 = await loadGoldKlines({ interval: "1m" });
   const c1 = k1.rows.slice(0, -1);
@@ -151,12 +155,11 @@ async function tick() {
     const tb = swingTimeBlock(now);
     const sw = tb ? { side: null, reason: tb } as const : swingSignal(m15, h1, price);
     swingWait = sw.reason;
-    if (sw.side && !swingPivotOk(sw.side, bias, sw.fresh, price, pivot?.P ?? null)) swingWait = "سوينغ: البيفوت اليومي عكس الاتجاه";
-    else if (sw.side) {
+    if (sw.side) {
       const r = await aiReviewTrade({ symbol: "XAUUSD", side: sw.side, price, stop: sw.stop, target: sw.target, signalReason: `SWING 15m/1H: ${sw.reason}`, bars: m15, filter: h1, frame: "15m" });
       if (r.approve) {
         side = sw.side; b = sw; ai = r; swingTag = "SW "; lot = Number(ctl.lot ?? AUTO.lot);
-        if (sw.half) lot = Math.max(0.01, Math.floor((lot / 2) * 100 + 1e-6) / 100); // stop 8.5–11 → half lot
+        if (sw.half) lot = 0.01; // swing stop > 6 → 0.01 (user spec)
         smartWhy = `🌊 سوينغ: ${sw.reason} | AI ${r.confidence}% — ${r.reason}`;
       } else swingWait = `سوينغ رُفض AI: ${r.reason}`;
     }
@@ -214,9 +217,9 @@ async function tick() {
     if (blocked) return { action: "wait", reason: blocked };
     // Anti-chase (user rule): only blocks truly stretched tips (ATR-aware), never normal trend momentum.
     const { chaseBlock } = await import("@/lib/mt5-manager");
-    const { atr: atrFn, adx: adxNowFn } = await import("@/lib/trading");
+    const { atr: atrFn } = await import("@/lib/trading");
     // FLIP has its own anti-chase (≤ 1.0 pt past the broken level) inside flipSignal.
-    const chase = sig.tag === "FLIP" ? null : chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0, adxNowFn(c1, 10).adx.at(-1) ?? NaN);
+    const chase = sig.tag === "FLIP" ? null : chaseBlock(sig.side, price, ema(cls, 8).at(-1)!, atrFn(c1, 10).at(-1) ?? 0);
     if (chase) return { action: "wait", reason: chase };
     // Retest wait removed (user choice): it contradicted the ATR-aware anti-chase and choked entries.
     side = sig.side;
@@ -226,14 +229,9 @@ async function tick() {
     const { roadmapGate } = await import("@/lib/ai-roadmap");
     const rmBlock = roadmapGate(await readRoadmap(db).catch(() => null), side!, Date.now());
     if (rmBlock) return { action: "wait", reason: rmBlock };
-    // User SL/TP points stay maximums — except in high-vol (wick-proof) mode, where the 4.2–7.0 stop runs at 0.01.
-    const { lotForSl, turboSlWide, isTurboHighVol } = await import("@/lib/session-engine");
-    const hv = isTurboHighVol(c1);
-    const slPts = hv ? sig.slPts : Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts));
-    const tpPts = hv ? sig.tpPts : Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
-    // Dynamic lot scaling (user spec): stop > 4.0 → 0.01 to keep dollar risk.
-    lot = lotForSl(lot, slPts);
-    if (turboSlWide(c1, side!, price)) lot = 0.01; // wide-stop fallback or high-vol → 0.01
+    // User SL/TP points stay maximums; turbo stop is already capped at 3.8 (wider signals are skipped). Lot = control lot.
+    const slPts = Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts));
+    const tpPts = Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
     const d = side === "long" ? 1 : -1;
     b = { stop: price - d * slPts, target: price + d * tpPts };
     smartWhy = `${sig.reason} | ستوب ${slPts} هدف ${tpPts}`; ai = { confidence: sig.tag };
@@ -258,6 +256,7 @@ async function tick() {
     ai = r;
   }
   const sig = { side };
+  if (coolSide && side === coolSide && !swingTag) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد ستوب بنفس الاتجاه` };
 
   const { data, error } = await db.from("mt5_commands").insert({
     action: sig.side === "long" ? "BUY" : "SELL", symbol: AUTO.symbol, lot,

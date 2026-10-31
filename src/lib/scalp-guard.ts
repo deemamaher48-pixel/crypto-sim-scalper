@@ -1,8 +1,7 @@
 // Pure fast-scalp guards (broker 1m bars, time in UTC seconds): session VWAP side, 5-bar micro-structure break,
 // one-stop side lock with instant flip, and smart early cut of a trade whose idea clearly broke.
 import { atr, ema, rsi } from "@/lib/trading";
-import { TURBO, turboSl, momentumMode } from "@/lib/session-engine";
-import { adx } from "@/lib/trading";
+import { TURBO, turboSl, turboTp } from "@/lib/session-engine";
 
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 export type Side = "long" | "short";
@@ -54,7 +53,7 @@ export function sideLocked(last: { side: Side; pnl: number } | undefined, m5: Ba
   return side === "long" ? !(bar.close > Math.max(...prev.map((b) => b.high))) : !(bar.close < Math.min(...prev.map((b) => b.low)));
 }
 
-/** Flip entry: close beyond the 7-bar high/low, break bar range > 1.1 × ATR10, agreeing with VWAP, RSI9 ≤ 68 buy / ≥ 32 sell,
+/** Flip entry: close beyond the 7-bar high/low, break bar range > 1.1 × ATR10, agreeing with VWAP, price beyond EMA55, RSI9 45–64 buy / 36–55 sell,
  *  and close no more than 1.0 pt past the broken level (its own anti-chase); stop by TURBO rules. */
 export const FLIP_CHASE = 1.0;
 export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: number; reason: string } | null {
@@ -62,15 +61,17 @@ export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: num
   if (!side || vwapBlock(bars, side)) return null;
   const last = bars.at(-1)!, a = atr(bars, TURBO.atrP).at(-1) ?? NaN;
   if (!(Number.isFinite(a) && last.high - last.low > SG.flipAtr * a)) return null;
-  const r = rsi(bars.map((b) => b.close), TURBO.rsiP).at(-1) ?? 50;
-  const mom = momentumMode(adx(bars, TURBO.adxP).adx.at(-1) ?? NaN);
-  if (side === "long" ? r > (mom ? TURBO.momBuyRsiMax : TURBO.flipBuyMax) : r < (mom ? TURBO.momSellRsiMin : TURBO.flipSellMin)) return null;
+  // Trend lock (user rule): FLIP buy only above EMA55 (and VWAP), sell only below — no counter-trend flips.
+  const cl = bars.map((b) => b.close), e55 = ema(cl, TURBO.slow).at(-1)!;
+  if (side === "long" ? !(last.close > e55) : !(last.close < e55)) return null;
+  const r = rsi(cl, TURBO.rsiP).at(-1) ?? 50;
+  if (side === "long" ? r < TURBO.buyRsi[0] || r > TURBO.buyRsi[1] : r < TURBO.sellRsi[0] || r > TURBO.sellRsi[1]) return null;
   const prev = bars.slice(-SG.flipN - 1, -1);
   const level = side === "long" ? Math.max(...prev.map((b) => b.high)) : Math.min(...prev.map((b) => b.low));
   if (Math.abs(last.close - level) > FLIP_CHASE) return null;
   const slPts = turboSl(bars, side, last.close);
   if (slPts == null) return null;
-  return { side, slPts, tpPts: +(slPts * 3.5).toFixed(2), reason: side === "long" ? "🔄 كسر قمة 7 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 7 شموع تحت VWAP — قلب بيع" };
+  return { side, slPts, tpPts: turboTp(slPts), reason: side === "long" ? "🔄 كسر قمة 7 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 7 شموع تحت VWAP — قلب بيع" };
 }
 
 /** Smart early cut: a losing trade whose idea broke (firm opposite bar through EMA9 and the 5-bar extreme,

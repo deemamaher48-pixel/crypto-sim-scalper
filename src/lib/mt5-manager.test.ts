@@ -9,9 +9,9 @@ describe("smart runner", () => {
     const d = manageDecision(pos(6, 3997), rising(30), false, 120);
     expect(d).toMatchObject({ action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: 0.01 });
   });
-  it("partial is never below 2.8 points even with a 2.2-pt stop", () => {
-    expect(manageDecision(pos(5.5, 3997.8), rising(30), false, 120).action).toBe("hold");
-    expect(manageDecision(pos(5.6, 3997.8), rising(30), false, 120).action).toBe("CLOSE_PARTIAL");
+  it("partial at 1:1 with a 2.2-pt stop (+2.2 pts on 0.02 = $4.4)", () => {
+    expect(manageDecision(pos(4.3, 3997.8), rising(30), false, 120).action).toBe("hold");
+    expect(manageDecision(pos(4.4, 3997.8), rising(30), false, 120).action).toBe("CLOSE_PARTIAL");
   });
   it("does not take the first target below 1:1 of the stop", () => {
     expect(manageDecision(pos(5.99, 3997), rising(30), false, 120).action).toBe("hold");
@@ -30,13 +30,13 @@ describe("smart runner", () => {
   it("leaves losing trades to the broker stop", () => {
     expect(manageDecision(pos(-6, 3997), rising(30), false, 120).action).toBe("hold");
   });
-  it("secures the runner only at 1.2× the stop (3.6 pts on a 3-pt stop) after the partial", () => {
-    expect(manageDecision(pos(3.5, 3997, 0.01), rising(30), true, 120).action).toBe("hold");
-    expect(manageDecision(pos(3.6, 3997, 0.01), rising(30), true, 120).action).toBe("BREAKEVEN");
+  it("secures the runner at entry +0.3 once the partial level (1×SL, 3 pts) is reached", () => {
+    expect(manageDecision(pos(2.9, 3997, 0.01), rising(30), true, 120).action).toBe("hold");
+    expect(manageDecision(pos(3.0, 3997, 0.01), rising(30), true, 120)).toMatchObject({ action: "BREAKEVEN", sl: 4000.3 });
   });
-  it("closes the runner at 3.5× the original stop", () => {
-    // tp 4010.5 = 3.5 × 3-pt stop → runner closes at +10.5 pts ($10.5 on 0.01)
-    expect(manageDecision({ ...pos(10.5, 4001, 0.01), tp: 4010.5 }, rising(30), true, 120).reason).toBe("runner_target");
+  it("closes the runner at 2.5× the original stop", () => {
+    // tp 4007.5 = 2.5 × 3-pt stop → runner closes at +7.5 pts
+    expect(manageDecision({ ...pos(7.5, 4001, 0.01), tp: 4007.5 }, rising(30), true, 120).reason).toBe("runner_target");
   });
   it("keeps riding while momentum holds", () => {
     expect(manageDecision(pos(8, 4001, 0.01), rising(30), true, 120)).toMatchObject({ action: "hold", reason: "runner_ride" });
