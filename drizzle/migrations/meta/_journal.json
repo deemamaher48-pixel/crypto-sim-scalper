@@ -92,6 +92,13 @@
       "when": 1792937656140,
       "tag": "0012_mt5_auto_manage_control",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793543689031,
+      "tag": "0013_mt5_symbol_toggles",
+      "breakpoints": true
     }
   ]
 }

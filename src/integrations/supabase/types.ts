@@ -160,10 +160,13 @@ export type Database = {
           allowed_symbols: string[]
           auto_manage: boolean
           emergency_stop: boolean
+          gold_enabled: boolean
           id: number
           lot: number
           max_lot: number
           max_per_day: number
+          nas_enabled: boolean
+          nas_lot: number
           sl_points: number
           strategy: string
           tp_points: number
@@ -174,10 +177,13 @@ export type Database = {
           allowed_symbols?: string[]
           auto_manage?: boolean
           emergency_stop?: boolean
+          gold_enabled?: boolean
           id?: number
           lot?: number
           max_lot?: number
           max_per_day?: number
+          nas_enabled?: boolean
+          nas_lot?: number
           sl_points?: number
           strategy?: string
           tp_points?: number
@@ -188,10 +194,13 @@ export type Database = {
           allowed_symbols?: string[]
           auto_manage?: boolean
           emergency_stop?: boolean
+          gold_enabled?: boolean
           id?: number
           lot?: number
           max_lot?: number
           max_per_day?: number
+          nas_enabled?: boolean
+          nas_lot?: number
           sl_points?: number
           strategy?: string
           tp_points?: number
