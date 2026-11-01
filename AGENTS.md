@@ -17,3 +17,4 @@
 - Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 auto-bot, manager and watchdog — paper simulation was removed (user choice) to keep the system light.
 - src/lib has its own AGENTS.md (MT5 bot rules) — read it before changing files there.
 - TURBO protective thresholds have one authoritative source in its pure manager, with SWING management kept separate — prevents session settings from silently delaying scalp protection.
+- Automatic entries use fail-closed one-minute account/candle checks before analysis and again before queuing; ticket-based broker outcomes are persisted per strategy, never inferred from account balance — prevents disconnected entries and cross-strategy cooldown contamination.

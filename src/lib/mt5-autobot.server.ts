@@ -4,12 +4,16 @@ import { asianRange, dailyPivot, engineTurbo, pivotBias, sessionAt } from "@/lib
 import { aiReviewTrade } from "@/lib/ai-analyst.server";
 import { loadGoldKlines } from "@/functions/gold.functions";
 import { ptsTag } from "@/lib/mt5-points";
-import { circuitBreaker } from "@/lib/circuit-breaker";
-import { adaptTurbo, botBalances, outcomesFrom, type Adapt } from "@/lib/turbo-learn";
+import { adaptTurbo } from "@/lib/turbo-learn";
+import { entryDataBlock, ENTRY_MAX_AGE_MS, lossCooldown } from "@/lib/mt5-entry-safety";
+import { readTicketOutcomes } from "@/lib/mt5-outcomes.server";
 import { swingSignal, swingTimeBlock } from "@/lib/swing";
 import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
+  mt5_disconnected: "🔌 اتصال MT5 مو مؤكد — ممنوع دخول جديد لحتى يرجع",
+  mt5_snapshot_stale: "⏳ بيانات الحساب ناقصة أو أقدم من دقيقة — ممنوع دخول جديد",
+  mt5_candles_stale: "⏳ شموع البروكر ناقصة أو أقدم من دقيقة — ممنوع دخول جديد",
   emergency_stop: "⛔ قاطع الطوارئ مفعّل — البوت ما رح يفتح صفقات لحتى تشغّليه",
   spread_wide: "📏 السبريد عند إينزو واسع هلق — البوت بيستنى لحتى يرجع طبيعي",
   rollover: "🌙 وقت التسوية اليومية (2-4 فجراً بالشام) — سبريد عالي، البوت بيرجع لحاله بعدها",
@@ -73,11 +77,12 @@ async function tick() {
   const { data: queued } = await db.from("mt5_commands").select("id").in("action", ["BUY", "SELL"]).in("status", ["pending", "leased"]).gt("expires_at", new Date().toISOString()).limit(1);
   if (queued?.length) return { action: "wait", reason: "entry_in_queue" };
   // Live MT5 snapshot (relay posts every ~20s): don't spam entries while a position is open.
-  const { data: st } = await (db as any).from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
-  const fresh = st?.updated_at && Date.now() - Date.parse(st.updated_at) < 120_000;
-  const liveSpread = fresh ? Number(st.payload?.spread) : NaN;
+  const { data: st, error: snapshotError } = await (db as any).from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+  const dataBlock = snapshotError ? "mt5_snapshot_stale" : entryDataBlock(st, Date.now());
+  if (dataBlock) return { action: "blocked", reason: dataBlock };
+  const liveSpread = Number(st.payload?.spread);
   if (spreadBlocked(Number.isFinite(liveSpread) ? liveSpread : null, Date.now())) return { action: "idle", reason: Number.isFinite(liveSpread) ? "spread_wide" : "rollover" };
-  const allPositions: any[] = fresh && Array.isArray(st.payload?.positions) ? st.payload.positions : [];
+  const allPositions: any[] = st.payload.positions;
   // Manual trades never occupy bot slots or get managed (user rule).
   const { botPositions, manageOpenPositions } = await import("@/lib/mt5-manager.server");
   const positions: any[] = await botPositions(db, allPositions);
@@ -94,46 +99,19 @@ async function tick() {
   if (positions.length >= 2 || (strategy !== "TURBO_SCALP_1M" && positions.length > 0)) return { action: "manage", results: managed };
   if ((count ?? 0) >= (ctl.max_per_day ?? AUTO.maxPerDay)) return { action: "blocked", reason: "daily_limit" };
   const bal = typeof st?.payload?.balance === "number" ? st.payload.balance : undefined;
-  // Daily circuit breaker: balance at each executed auto entry (bal: tag) gives each trade's real P/L.
-  let adapt: Adapt = { blockSide: null, minStrength: 0, note: "" };
-  let lastPnl: number | undefined;
-  let lastOut: { side: "long" | "short"; pnl: number } | undefined;
-  let outCount = 0;
-  if (bal !== undefined) {
-    // All executed entries today; manual/Telegram test trades are marked so learning and the breaker ignore them.
-    // Manual breaker reset (user choice): only entries after the stored reset time count.
-    const { data: rst } = await db.from("mt5_rate_limits").select("window_start").eq("bucket", "breaker_reset").maybeSingle();
-    const since = rst?.window_start && new Date(rst.window_start) > day ? new Date(rst.window_start) : day;
-    const { data: done } = await db.from("mt5_commands").select("action,comment").in("action", ["BUY", "SELL"]).eq("status", "executed").gte("created_at", since.toISOString()).order("created_at", { ascending: true });
-    const entries = (done ?? []).map((r: any) => {
-      const manual = !String(r.comment ?? "").startsWith("auto");
-      return { side: (r.action === "BUY" ? "long" : "short") as "long" | "short", bal: manual ? 0 : Number(/bal:(-?[\d.]+)/.exec(r.comment ?? "")?.[1]), manual };
-    }).filter((e: any) => e.manual || Number.isFinite(e.bal));
-    const outs = outcomesFrom(entries, bal);
-    // Loss-streak circuit breaker disabled (user choice): bot keeps trading normally.
-    void circuitBreaker; void botBalances;
-    adapt = adaptTurbo(outs);
-    lastPnl = outs.at(-1)?.pnl;
-    lastOut = outs.at(-1);
-    outCount = outs.length;
-  }
+  // Only fully closed broker tickets affect TURBO learning, structure locks and cooldown.
+  const outcomes = await readTicketOutcomes(db, st.payload, Date.now());
+  const turboOutcomes = outcomes.filter(o => o.strategy === "TURBO");
+  const todaysTurbo = turboOutcomes.filter(o => o.observedAt >= day.getTime());
+  const adapt = adaptTurbo(todaysTurbo);
+  const lastOut = turboOutcomes.at(-1);
+  const lastPnl = lastOut?.pnl;
+  const lossAt = lastOut && lastOut.pnl < 0 ? lastOut.observedAt : undefined;
 
   // Friday cutoff (user rule): no new entries on Friday from 19:30 UTC (open positions are still managed above).
   const { fridayCutoff } = await import("@/lib/session-engine");
   if (fridayCutoff(Date.now())) return { action: "wait", reason: "🛑 الجمعة بعد 19:30 UTC — ما في صفقات جديدة قبل العطلة", results: managed };
-  // Cooldown (user spec): 10 min after a losing bot trade, same direction only.
-  let lossAt: number | undefined;
-  let coolSide: "long" | "short" | null = null;
-  if (lastOut && lastOut.pnl < 0) {
-    // Remember when this loss was first seen (keyed by outcome count) so the window runs from the close, not the entry.
-    const key = `loss_cool`, seen = outCount;
-    const { data: cool } = await (db as any).from("mt5_rate_limits").select("window_start,hits").eq("bucket", key).maybeSingle();
-    let at = cool && Number(cool.hits) === seen ? Date.parse(cool.window_start) : NaN;
-    if (!Number.isFinite(at)) { at = Date.now(); await (db as any).from("mt5_rate_limits").upsert({ bucket: key, window_start: new Date(at).toISOString(), hits: seen }, { onConflict: "bucket" }); }
-    lossAt = at;
-    if (Date.now() - at < AUTO.lossGapMin * 60_000) coolSide = lastOut.side;
-  }
-  const k1 = await loadGoldKlines({ interval: "1m" });
+  const k1 = await loadGoldKlines({ interval: "1m", maxAgeMs: ENTRY_MAX_AGE_MS });
   const c1 = k1.rows.slice(0, -1);
   const price = k1.rows[k1.rows.length - 1]!.close;
   let side!: "long" | "short", b!: { stop: number; target: number }, ai!: { confidence: number | string }, smartWhy = "", lot = Number(ctl.lot ?? AUTO.lot);
@@ -144,7 +122,7 @@ async function tick() {
   const ms = (rows: { time: number }[]) => rows.map((k: any) => ({ ...k, time: k.time * 1000 }));
   let h1: any[] = [], m15: any[] = [], m5rows: any[] = [], bias: "long" | "short" | null = null, pivot: ReturnType<typeof dailyPivot> = null;
   if (strategy === "TURBO_SCALP_1M") {
-    const [k15, kh, k5] = await Promise.all([loadGoldKlines({ interval: "15m" }), loadGoldKlines({ interval: "1h" }), loadGoldKlines({ interval: "5m" })]);
+    const [k15, kh, k5] = await Promise.all([loadGoldKlines({ interval: "15m", maxAgeMs: ENTRY_MAX_AGE_MS }), loadGoldKlines({ interval: "1h", maxAgeMs: ENTRY_MAX_AGE_MS }), loadGoldKlines({ interval: "5m", maxAgeMs: ENTRY_MAX_AGE_MS })]);
     m15 = k15.rows.slice(0, -1); h1 = kh.rows.slice(0, -1);
     pivot = dailyPivot(ms(kh.rows), now);
     const m5 = k5.rows.slice(0, -1);
@@ -256,7 +234,12 @@ async function tick() {
     ai = r;
   }
   const sig = { side };
-  if (coolSide && side === coolSide && !swingTag) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق بعد ستوب بنفس الاتجاه` };
+  if (!swingTag && lossCooldown(outcomes, "TURBO", side, Date.now())) return { action: "wait", reason: `⏸️ تبريد ${AUTO.lossGapMin} دقائق للتيربو بعد خسارة مؤكدة بنفس الاتجاه`, swing: swingWait };
+
+  // AI review can take time: recheck connection/candles immediately before queuing an entry.
+  const { data: latest, error: latestError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+  const finalBlock = latestError ? "mt5_snapshot_stale" : entryDataBlock(latest, Date.now());
+  if (finalBlock) return { action: "blocked", reason: finalBlock };
 
   const { data, error } = await db.from("mt5_commands").insert({
     action: sig.side === "long" ? "BUY" : "SELL", symbol: AUTO.symbol, lot,
