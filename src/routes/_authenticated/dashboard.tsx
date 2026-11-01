@@ -46,11 +46,11 @@ function Dashboard() {
     } catch { toast.error("ما زبط التغيير"); }
   }
 
-  async function toggleSymbol(symbol: "XAUUSD" | "US100", enabled: boolean) {
+  async function toggleSymbol(symbol: "XAUUSD" | "US100" | "GER30", enabled: boolean) {
     try {
       await symFn({ data: { symbol, enabled } });
       await qc.invalidateQueries({ queryKey: ["mt5"] });
-      toast.success(`${symbol === "US100" ? "الناسداك" : "الذهب"} ${enabled ? "اشتغل" : "توقف"}`);
+      toast.success(`${symbol === "US100" ? "الناسداك" : symbol === "GER30" ? "الداكس" : "الذهب"} ${enabled ? "اشتغل" : "توقف"}`);
     } catch { toast.error("ما زبط التغيير"); }
   }
 
@@ -74,12 +74,15 @@ function Dashboard() {
       )}
 
       {data.control && (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-3">
           <SymbolCard title="🥇 الذهب XAUUSD" on={data.control.gold} spread={data.spread} extra={`لوت ${data.control.lot} · ستوب 2.2–3.8`}
-            count={data.positions.filter((p) => !p.nas).length} onToggle={() => toggleSymbol("XAUUSD", !data.control!.gold)} />
+            count={data.positions.filter((p) => !p.nas && !p.dax).length} onToggle={() => toggleSymbol("XAUUSD", !data.control!.gold)} />
           <SymbolCard title="📈 الناسداك US100" on={data.control.nasdaq} spread={data.spreadNas}
             extra={`لوت ${data.control.nasLot} · ستوب 25–45 · 12:00–20:00 UTC${data.nasCandles ? "" : " · ⚠️ ما في شموع"}`}
             count={data.positions.filter((p) => p.nas).length} onToggle={() => toggleSymbol("US100", !data.control!.nasdaq)} />
+          <SymbolCard title="🇩🇪 الداكس GER30" on={data.control.dax} spread={data.spreadDax}
+            extra={`لوت ${data.control.daxLot} · ستوب 20–38 · 06:30–14:30 UTC${data.daxCandles ? "" : " · ⚠️ ما في شموع"}`}
+            count={data.positions.filter((p) => p.dax).length} onToggle={() => toggleSymbol("GER30", !data.control!.dax)} />
         </div>
       )}
 
@@ -93,7 +96,7 @@ function Dashboard() {
           <ul className="space-y-1 text-sm">
             {data.positions.map((p) => (
               <li key={p.ticket} className="flex justify-between">
-                <span>{p.nas ? "📈" : "🥇"} {p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price}</span>
+                <span>{p.dax ? "🇩🇪" : p.nas ? "📈" : "🥇"} {p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price}</span>
                 <span className={p.profit >= 0 ? "text-primary" : "text-destructive"}>{p.profit >= 0 ? "ربح +" : "خسارة "}{p.profit.toFixed(2)}$</span>
               </li>
             ))}
@@ -106,7 +109,7 @@ function Dashboard() {
         <ul className="space-y-1 text-sm">
           {data.commands.map((c) => (
             <li key={c.id} className="flex justify-between gap-2">
-              <span>{new Date(c.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })} · {c.nas ? "📈" : "🥇"} {ACT[c.action] ?? c.action}{c.lot ? ` ${c.lot}` : ""} {c.auto ? "(بوت)" : "(يدوي)"}</span>
+              <span>{new Date(c.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })} · {c.dax ? "🇩🇪" : c.nas ? "📈" : "🥇"} {ACT[c.action] ?? c.action}{c.lot ? ` ${c.lot}` : ""} {c.auto ? "(بوت)" : "(يدوي)"}</span>
               <span className="text-muted-foreground">{STATUS[c.status] ?? c.status}</span>
             </li>
           ))}
