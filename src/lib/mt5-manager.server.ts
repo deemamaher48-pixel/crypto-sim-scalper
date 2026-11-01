@@ -3,6 +3,7 @@ import { smartCut } from "@/lib/scalp-guard";
 import { loadGoldKlines } from "@/functions/gold.functions";
 import { swingManage, type SwingDecision } from "@/lib/swing";
 import { parsePts } from "@/lib/mt5-points";
+import { getSymbolConfig, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 
 const AR: Record<string, string> = { BREAKEVEN: "🔒 تأمين الصفقة بربح +0.5", CLOSE_PARTIAL: "✂️ جني نصف الربح", CLOSE: "❌ خروج ذكي" };
 const WHY: Record<string, string> = {
@@ -35,22 +36,18 @@ const LESSON: Record<string, string> = {
 };
 const whyOf = (comment?: string) => { const r = String(comment ?? "").split(" ")[3] ?? ""; return { why: WHY[r] ?? r, lesson: LESSON[r] ?? "" }; };
 
-// Bars cached briefly so the fast tracking loop stays within the price API rate limit.
-let barCache: { at: number; rows: any[] } | null = null;
-async function bars() {
-  if (barCache && Date.now() - barCache.at < 20_000) return barCache.rows;
-  const k1 = await loadGoldKlines({ interval: "1m" });
-  barCache = { at: Date.now(), rows: k1.rows.slice(0, -1) };
-  return barCache.rows;
+// Bars cached briefly per symbol so the fast tracking loop stays light.
+const barCache = new Map<string, { at: number; rows: any[] }>();
+async function cached(symbol: BotSymbol, interval: "1m" | "15m", ttl: number) {
+  const key = `${symbol}:${interval}`, hit = barCache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.rows;
+  const k = await loadGoldKlines({ interval, symbol });
+  const rows = k.rows.slice(0, -1);
+  barCache.set(key, { at: Date.now(), rows });
+  return rows;
 }
-
-let m15Cache: { at: number; rows: any[] } | null = null;
-async function bars15() {
-  if (m15Cache && Date.now() - m15Cache.at < 30_000) return m15Cache.rows;
-  const k = await loadGoldKlines({ interval: "15m" });
-  m15Cache = { at: Date.now(), rows: k.rows.slice(0, -1) };
-  return m15Cache.rows;
-}
+const bars = (s: BotSymbol = "XAUUSD") => cached(s, "1m", 20_000);
+const bars15 = (s: BotSymbol = "XAUUSD") => cached(s, "15m", 30_000);
 
 /** Swing entries by ticket ("auto SW" comment) with their original stop distance — turbo stops can now reach 5.5 too. */
 export async function swingTickets(db: any): Promise<Map<number, number>> {
@@ -71,7 +68,7 @@ export async function botPositions<T extends { ticket: number }>(db: any, positi
 }
 
 // One managing command per ticket per 30 seconds.
-export async function manageOpenPositions(db: any, allPositions: MgrPos[], balance?: number) {
+export async function manageOpenPositions(db: any, allPositions: (MgrPos & { symbol?: string })[], balance?: number) {
   const { data: ctl, error: controlError } = await db.from("mt5_control").select("auto_manage").eq("id", 1).maybeSingle();
   if (controlError || typeof ctl?.auto_manage !== "boolean") {
     console.error("mgr control unavailable", controlError?.code ?? "missing_auto_manage");
@@ -80,10 +77,14 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
   if (ctl.auto_manage === false) return [{ action: "hold", reason: "auto_manage_off" }];
   const positions = await botPositions(db, allPositions);
   if (!positions.length) return [];
-  const rows = await bars();
   const swings = await swingTickets(db);
   const out = [];
   for (const p of positions) {
+    // Each symbol is managed with its own broker bars and point scale (user rule: full isolation).
+    const sym = symbolOf(p.symbol), cfg = getSymbolConfig(sym);
+    let rows: any[];
+    try { rows = await bars(sym); } catch (e) { console.error("mgr bars", sym, e); out.push({ ticket: p.ticket, action: "hold", reason: "no_bars" }); continue; }
+    const px = rows[rows.length - 1]?.close ?? p.price_open;
     const tag = `mgr ${p.ticket}`;
     const since = new Date(Date.now() - 30_000).toISOString();
     const [{ data: recent }, { data: partial }] = await Promise.all([
@@ -96,20 +97,22 @@ export async function manageOpenPositions(db: any, allPositions: MgrPos[], balan
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
     const sw = swings.has(Number(p.ticket));
     const d: SwingDecision = sw
-      ? swingManage(p, rows[rows.length - 1]?.close ?? p.price_open, !!partial?.length, swings.get(Number(p.ticket)), await bars15())
-      : manageDecision(p, rows, !!partial?.length, ageSec);
+      ? swingManage(p, px, !!partial?.length, swings.get(Number(p.ticket)), await bars15(sym), cfg.isNasdaq ? { firstPts: cfg.swingBeTrigger, beLock: cfg.swingBeOffset } : undefined)
+      : cfg.isNasdaq
+        ? manageDecision(p, rows, !!partial?.length, ageSec, cfg.turboBeTrigger, { move: p.type === "BUY" ? px - p.price_open : p.price_open - px, cap: cfg.turboBeTrigger, beLock: cfg.turboBeOffset, exitMin: 15 })
+        : manageDecision(p, rows, !!partial?.length, ageSec);
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
     // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
     void smartCut;
     if (d.action === "hold") { out.push({ ticket: p.ticket, action: "hold" }); continue; }
     const { error } = await db.from("mt5_commands").insert({
-      action: d.action, symbol: "XAUUSD", ticket: p.ticket, lot: d.lot ?? p.volume, sl: d.sl ?? null, status: "pending",
+      action: d.action, symbol: sym, ticket: p.ticket, lot: d.lot ?? p.volume, sl: d.sl ?? null, status: "pending",
       comment: `${tag} ${d.action} ${d.reason}${typeof balance === "number" ? ` bal:${balance}` : ""}`, expires_at: new Date(Date.now() + 90_000).toISOString(),
     });
     if (error) { console.error("mgr insert", error); continue; }
     out.push({ ticket: p.ticket, ...d });
     if (d.reason === "swing_trail") continue; // trail steps are silent
-    try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🧠 إدارة ذكية — ⏳ أُرسل الأمر، بانتظار تأكيد MT5\n${AR[d.action]}\n🎫 ${p.ticket} | ${p.type === "BUY" ? "شراء" : "بيع"} ${p.volume}\n📈 الحركة ${movePts(p).toFixed(2)} نقطة | ربح تقريبي ${p.profit}$ (الرقم النهائي بعد التأكيد)\n💡 ${WHY[d.reason] ?? d.reason}`); } catch (e) { console.error("notify", e); }
+    try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🧠 إدارة ذكية — ⏳ أُرسل الأمر، بانتظار تأكيد MT5\n${AR[d.action]}\n🎫 ${p.ticket} | ${sym === "US100" ? "ناسداك" : "ذهب"} | ${p.type === "BUY" ? "شراء" : "بيع"} ${p.volume}\n📈 الحركة ${movePts(p).toFixed(2)} نقطة | ربح تقريبي ${p.profit}$ (الرقم النهائي بعد التأكيد)\n💡 ${WHY[d.reason] ?? d.reason}`); } catch (e) { console.error("notify", e); }
   }
   return out;
 }
