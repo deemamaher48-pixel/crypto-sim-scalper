@@ -25,8 +25,6 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
-const ACT: Record<string, string> = { BUY: "شراء", SELL: "بيع", CLOSE: "إغلاق" };
-const STATUS: Record<string, string> = { executed: "تنفّذ", failed: "فشل", pending: "بالانتظار", leased: "عم يتنفذ", unknown: "بدون رد", cancelled: "ملغي" };
 const money = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)}$`);
 
 function Dashboard() {
@@ -104,17 +102,6 @@ function Dashboard() {
         )}
       </section>
 
-      <section className="rounded-lg border bg-card p-3">
-        <h2 className="mb-2 font-semibold">آخر الأوامر</h2>
-        <ul className="space-y-1 text-sm">
-          {data.commands.map((c) => (
-            <li key={c.id} className="flex justify-between gap-2">
-              <span>{new Date(c.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })} · {c.dax ? "🇩🇪" : c.nas ? "📈" : "🥇"} {ACT[c.action] ?? c.action}{c.lot ? ` ${c.lot}` : ""} {c.auto ? "(بوت)" : "(يدوي)"}</span>
-              <span className="text-muted-foreground">{STATUS[c.status] ?? c.status}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
