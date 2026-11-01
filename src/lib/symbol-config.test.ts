@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { getSymbolConfig, nasTimeBlock, symbolOf, symbolSl } from "@/lib/symbol-config";
+import { lossCooldown } from "@/lib/mt5-entry-safety";
+import { manageDecision } from "@/lib/mt5-manager";
+import { parseBrokerCandles } from "@/lib/broker-candles";
+
+const at = (h: number, m: number) => Date.UTC(2026, 10, 2, h, m);
+
+describe("multi-symbol isolation", () => {
+  it("maps broker names", () => {
+    expect(symbolOf("US100.INZO")).toBe("US100");
+    expect(symbolOf("XAUUSD.INZO")).toBe("XAUUSD");
+  });
+  it("NASDAQ trades only 12:00–20:00 UTC", () => {
+    expect(nasTimeBlock(at(11, 59))).not.toBeNull();
+    expect(nasTimeBlock(at(12, 0))).toBeNull();
+    expect(nasTimeBlock(at(20, 0))).not.toBeNull();
+  });
+  it("NASDAQ skips the first 5 minutes after 13:30 UTC", () => {
+    expect(nasTimeBlock(at(13, 32))).not.toBeNull();
+    expect(nasTimeBlock(at(13, 35))).toBeNull();
+  });
+  it("NASDAQ stop is at least 25 points and skipped above 45", () => {
+    const cfg = getSymbolConfig("US100");
+    const bars = (low: number) => Array.from({ length: 5 }, () => ({ open: 20000, high: 20005, low, close: 20000 }));
+    expect(symbolSl(bars(19995), "long", 20000, cfg)).toBe(25);
+    expect(symbolSl(bars(19950), "long", 20000, cfg)).toBeNull();
+  });
+  it("gold stop stays 2.2–3.8", () => {
+    const cfg = getSymbolConfig("XAUUSD");
+    expect(cfg.turboSlMin).toBe(2.2);
+    expect(cfg.turboSlMax).toBe(3.8);
+  });
+  it("a NASDAQ loss never cools down gold", () => {
+    const o = [{ ticket: 1, strategy: "TURBO" as const, side: "long" as const, pnl: -4, observedAt: at(14, 0), symbol: "US100" as const }];
+    expect(lossCooldown(o, "TURBO", "long", at(14, 5), "US100")).toBe(true);
+    expect(lossCooldown(o, "TURBO", "long", at(14, 5), "XAUUSD")).toBe(false);
+  });
+  it("NASDAQ 0.01 secures at +32 points with entry +4", () => {
+    const p = { ticket: 1, type: "BUY" as const, volume: 0.01, price_open: 20000, sl: 19970, tp: 20075, profit: 3 };
+    const flat = Array.from({ length: 30 }, () => ({ open: 20000, high: 20001, low: 19999, close: 20000 }));
+    expect(manageDecision(p, flat, false, 600, 32, { move: 31, cap: 32, beLock: 4, exitMin: 15 }).action).toBe("hold");
+    expect(manageDecision(p, flat, false, 600, 32, { move: 32, cap: 32, beLock: 4, exitMin: 15 })).toMatchObject({ action: "BREAKEVEN", sl: 20004 });
+  });
+  it("NASDAQ candles are read from candles.nas only", () => {
+    const rows = Array.from({ length: 25 }, (_, i) => [i, 1, 2, 0.5, 1.5, 1]);
+    const payload = { candles_at: 1000, candles: { m1: rows, nas: { m1: rows.map((r) => [r[0], 20000, 20010, 19990, 20005, 1]) } } };
+    expect(parseBrokerCandles(payload, "1m", 1000, 60_000, "US100")?.[0]?.close).toBe(20005);
+    expect(parseBrokerCandles({ candles_at: 1000, candles: { m1: rows } }, "1m", 1000, 60_000, "US100")).toBeNull();
+  });
+});
