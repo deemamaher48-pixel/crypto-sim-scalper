@@ -86,16 +86,16 @@ export type SwingDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "
  */
 export function swingManage(
   p: { type: "BUY" | "SELL"; price_open: number; sl: number; volume?: number },
-  price: number, partialDone = false, entrySl?: number, m15: Bar[] = [],
+  price: number, partialDone = false, entrySl?: number, m15: Bar[] = [], opt: { firstPts: number; beLock: number } = { firstPts: SWING.firstPts, beLock: SWING.beLock },
 ): SwingDecision {
   const long = p.type === "BUY", o = p.price_open;
   const move = long ? price - o : o - price;
   const R = entrySl && entrySl > 0 ? entrySl : p.sl > 0 ? Math.abs(o - p.sl) : SWING.minSl;
-  const first = SWING.firstPts, vol = p.volume ?? 0.01;
+  const first = opt.firstPts, vol = p.volume ?? 0.01;
   if (!partialDone && vol >= 0.02 && move >= first) {
     return { action: "CLOSE_PARTIAL", reason: "swing_first_tp", lot: Math.max(0.01, Math.floor((vol / 2) * 100 + 1e-6) / 100) };
   }
-  const lock = +(long ? o + SWING.beLock : o - SWING.beLock).toFixed(2);
+  const lock = +(long ? o + opt.beLock : o - opt.beLock).toFixed(2);
   const locked = p.sl > 0 && (long ? p.sl >= lock - 1e-6 : p.sl <= lock + 1e-6);
   if (!locked && (partialDone || move >= first)) return { action: "BREAKEVEN", reason: "swing_secure", sl: lock };
   if (locked && move >= SWING.trailRr * R && m15.length > 25) {
