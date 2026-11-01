@@ -31,9 +31,14 @@ export function movePts(p: MgrPos) {
   return p.volume > 0 ? p.profit / (p.volume * MGR.pointValuePerLot) : 0;
 }
 
-export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, ageSec = Infinity, bePts: number = MGR.bePts): MgrDecision {
+/** Per-symbol scale (NASDAQ): move from broker candles, first target/lock and min exit profit in its own points. */
+export type MgrOpts = { move?: number; cap?: number; beLock?: number; exitMin?: number };
+
+export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, ageSec = Infinity, bePts: number = MGR.bePts, o: MgrOpts = {}): MgrDecision {
   const long = p.type === "BUY";
-  const move = movePts(p);
+  const move = o.move ?? movePts(p);
+  const cap = o.cap ?? MGR.partialCapPts, beLock = o.beLock ?? MGR.beLock, exitMin = o.exitMin ?? MGR.exitMinPts;
+  if (o.cap != null) bePts = o.cap;
   // Grace protects fresh trades from noise, never delays securing scalp profits.
   if (ageSec < MGR.graceSec && move < bePts) {
     return { action: "hold", reason: "grace" };
@@ -67,27 +72,27 @@ export function manageDecision(p: MgrPos, bars: MgrBar[], partialDone: boolean, 
   if (partialDone && secured) {
     const origSl = Math.abs(p.tp - p.price_open) / 2.5;
     if (origSl > 0 && move >= MGR.runnerMaxMult * origSl) return { action: "CLOSE", reason: "runner_target" };
-    if (move >= MGR.exitMinPts && runnerExhausted(long, bars)) return { action: "CLOSE", reason: "runner_exhausted" };
+    if (move >= exitMin && runnerExhausted(long, bars)) return { action: "CLOSE", reason: "runner_exhausted" };
     return { action: "hold", reason: "runner_ride" };
   }
-  if (move >= MGR.exitMinPts && reversal) return { action: "CLOSE", reason: "reversal_lock_profit" };
+  if (move >= exitMin && reversal) return { action: "CLOSE", reason: "reversal_lock_profit" };
   // Profit lock (user rule): in good profit and a firm opposite bar breaks the previous bar's extreme and EMA9 → bank it.
-  if (move >= MGR.exitMinPts && profitTurn(long, bars)) return { action: "CLOSE", reason: "profit_turn" };
-  if (stall && move > 0.3 && move <= MGR.stallMaxPts && secured) return { action: "CLOSE", reason: "stall_exit" };
+  if (move >= exitMin && profitTurn(long, bars)) return { action: "CLOSE", reason: "profit_turn" };
+  if (o.move == null && stall && move > 0.3 && move <= MGR.stallMaxPts && secured) return { action: "CLOSE", reason: "stall_exit" };
   // Smart TP: close to target but momentum fading (stall, flip or RSI cooling) → take profit now.
   const tpDist = p.tp > 0 ? Math.abs(p.tp - p.price_open) : 0;
   // Scalp first target: bank all but 0.01 at +2 points, then keep the secured runner.
   // User spec: bank half at 1:1 SL or +3.0 pts (whichever comes first), then lock the rest at entry +0.3.
-  const firstPts = sl0 > 0 ? Math.min(MGR.partialCapPts, sl0) : MGR.partialCapPts;
+  const firstPts = sl0 > 0 ? Math.min(cap, sl0) : cap;
   const beAt = sl0 > 0 ? firstPts : bePts;
   if (!partialDone && p.volume >= 0.02 && move >= firstPts) return { action: "CLOSE_PARTIAL", reason: "runner_first_tp", lot: +(p.volume - 0.01).toFixed(2) };
-  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure", sl: +(long ? p.price_open + MGR.beLock : p.price_open - MGR.beLock).toFixed(2) };
+  if (partialDone && !secured && move >= beAt) return { action: "BREAKEVEN", reason: "runner_secure", sl: +(long ? p.price_open + beLock : p.price_open - beLock).toFixed(2) };
   if (tpDist > 0 && n >= 22 && move >= 0.6 * tpDist) {
     const cooling = long ? r[n]! < r[n - 1]! && r[n]! < 60 : r[n]! > r[n - 1]! && r[n]! > 40;
     if (stall || flip || (cooling && against)) return { action: "CLOSE", reason: "tp_weak_take" };
   }
   // 0.02+ lots bank the partial first; single 0.01 lots secure at 1.2×SL.
-  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry", sl: +(long ? p.price_open + MGR.beLock : p.price_open - MGR.beLock).toFixed(2) };
+  if (!secured && p.volume < 0.02 && move >= beAt) return { action: "BREAKEVEN", reason: "secure_entry", sl: +(long ? p.price_open + beLock : p.price_open - beLock).toFixed(2) };
   // Time-decay removed (user choice): gold consolidates 20–30 min before bursting; the real stop stays until profit is banked.
   return { action: "hold", reason: "ok" };
 }
