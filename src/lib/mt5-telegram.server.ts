@@ -30,10 +30,9 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   // Manual reset (user choice): panel counts from the stored reset time when it is today.
   const { data: rst } = await d.from("mt5_rate_limits").select("window_start").eq("bucket", "breaker_reset").maybeSingle();
   const day = rst?.window_start && new Date(rst.window_start) > day0 ? new Date(rst.window_start) : day0;
-  const [c, { data: st }, { data: cmds }, { count }, { data: first }] = await Promise.all([
+  const [c, { data: st }, { count }, { data: first }] = await Promise.all([
     control(),
     d.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
-    d.from("mt5_commands").select("action,symbol,status,lot,ticket,result,created_at").order("created_at", { ascending: false }).limit(8),
     d.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).eq("status", "executed").gte("created_at", day.toISOString()),
     d.from("mt5_commands").select("comment").like("comment", "%bal:%").gte("created_at", day.toISOString()).order("created_at", { ascending: true }).limit(1),
   ]);
@@ -41,8 +40,6 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const p = st?.payload ?? {};
   const pos: any[] = Array.isArray(p.positions) ? p.positions : [];
   const posLines = pos.slice(0, 12).map((x) => `${SYMBOL_LABELS[symbolOf(x.symbol)]} #${x.ticket}\n${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${x.volume} @ ${x.price_open}  ${Number(x.profit) >= 0 ? "+" : ""}${Number(x.profit).toFixed(2)}$`).join("\n") || "لا يوجد — بانتظار فرصة";
-  // Clean history: only executed commands, no technical errors or failed retries.
-  const lines = (cmds ?? []).map((x: any) => `${String(x.created_at).slice(11, 16)} UTC ${SYMBOL_LABELS[symbolOf(x.symbol)]} ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""} ${STATUS_AR[x.status] ?? x.status}`).join("\n") || "لا يوجد";
   const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
   const dayPl = p.balance != null && Number.isFinite(startBal) ? +(Number(p.balance) - startBal).toFixed(2) : null;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
@@ -64,7 +61,6 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     "━━━━━━━━━━━━━━",
     symbols.join("\n\n"), "━━━━━━━━━━━━━━",
     "📊 مفتوحة:", posLines,
-    "", "🧾 آخر العمليات:", lines,
     note ? `\n📝 ${note}` : "",
   ].join("\n");
   const kb: Kb = [
@@ -72,9 +68,26 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     [{ text: `🥇 شراء يدوي ${c.lot}`, callback_data: "mt5:buy" }, { text: `🥇 بيع يدوي ${c.lot}`, callback_data: "mt5:sell" }],
     [{ text: "❌ إغلاق الرموز الثلاثة", callback_data: "mt5:closeall" }, { text: "🔒 تأمين الرموز الثلاثة", callback_data: "mt5:be" }],
     [{ text: "🛡️ اللوت والمخاطر", callback_data: "mt5:risk" }, { text: "🔄 الاستراتيجية", callback_data: "mt5:strat" }],
+    [{ text: "🧾 سجل العمليات", callback_data: "mt5:history" }],
     [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⏸️ إيقاف عام", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "📡 فحص الرموز", callback_data: "mt5:health" }, { text: "🔃 تحديث", callback_data: "mt5" }],
   ];
   return { text, kb };
+}
+
+export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
+  const { data, error } = await (await db()).from("mt5_commands")
+    .select("action,symbol,status,lot,ticket,created_at")
+    .order("created_at", { ascending: false }).limit(15);
+  if (error) throw new Error("تعذّر قراءة سجل العمليات");
+  const lines = (data ?? []).map((x: any) => [
+    `${String(x.created_at).slice(0, 10)} · ${String(x.created_at).slice(11, 16)} UTC`,
+    `${SYMBOL_LABELS[symbolOf(x.symbol)]} ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""}`,
+    `${STATUS_AR[x.status] ?? x.status}${x.ticket ? ` · #${x.ticket}` : ""}`,
+  ].join("\n")).join("\n\n") || "لا توجد عمليات مسجلة";
+  return {
+    text: `🧾 سجل العمليات\n━━━━━━━━━━━━━━\nآخر 15 أمر\n\n${lines}`,
+    kb: [[{ text: "🔃 تحديث السجل", callback_data: "mt5:history" }], back],
+  };
 }
 
 export async function riskPanel(note?: string): Promise<{ text: string; kb: Kb }> {
@@ -109,6 +122,7 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
     return mt5Panel(`${SYMBOL_LABELS[change.symbol]} ${change.enabled ? "✅ تم تفعيله" : "⏸️ تم إيقاف دخوله"}`);
   }
   if (k === "risk") return riskPanel();
+  if (k === "history") return historyPanel();
   if (k && ["lot", "tp", "sl", "max"].includes(k) && v) {
     const n = Number(v);
     const ok = { lot: LOTS, tp: TPS, sl: SLS, max: [10, 50, 200] }[k as "lot"].includes(n);

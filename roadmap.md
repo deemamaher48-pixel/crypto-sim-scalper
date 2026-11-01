@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Move recent operations out of the website and Telegram main panels into dedicated records; Telegram uses read-only history/refresh/back callbacks.
 - [x] Telegram dashboard parity: three independent symbol switches, balances/equity, symbol-labelled positions/history and per-symbol diagnostics; 83 tests passed. Signed webhook callbacks updated a real Telegram message; same-state symbol actions read back correctly without trading.
 - [ ] Activate updated Telegram callbacks on the production webhook: awaits publishing. Actual Telegram user taps and broker execution of close/BE are not verified; no live trade commands were issued for testing.
 - [x] NASDAQ US100 alongside gold on the same EA: isolated settings/slots/cooldowns, 12–20 UTC hours, dashboard switches (71 tests pass).
