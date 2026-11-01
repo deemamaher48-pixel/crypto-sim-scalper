@@ -8,7 +8,7 @@ import { adaptTurbo } from "@/lib/turbo-learn";
 import { entryDataBlock, ENTRY_MAX_AGE_MS, lossCooldown } from "@/lib/mt5-entry-safety";
 import { readTicketOutcomes } from "@/lib/mt5-outcomes.server";
 import { swingSignal, swingTimeBlock } from "@/lib/swing";
-import { symbolOf } from "@/lib/symbol-config";
+import { MAX_RISK_POSITIONS, riskPositions, symbolOf } from "@/lib/symbol-config";
 import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
@@ -55,6 +55,13 @@ export async function mt5AutoTick() {
   } catch (e) {
     console.error("nasdaq tick", e);
     r.nas = { action: "error", reason: e instanceof Error ? e.message.slice(0, 120) : "nasdaq_error" };
+  }
+  try {
+    const { daxTick } = await import("@/lib/mt5-nasdaq.server");
+    r.dax = await daxTick(db);
+  } catch (e) {
+    console.error("dax tick", e);
+    r.dax = { action: "error", reason: e instanceof Error ? e.message.slice(0, 120) : "dax_error" };
   }
   await saveTick(db, r);
   return r;
@@ -111,6 +118,7 @@ async function tick() {
   const turboOpen = positions.some((p) => !isSw(p));
   if (positions.length >= 2 || (strategy !== "TURBO_SCALP_1M" && positions.length > 0)) return { action: "manage", results: managed };
   if ((count ?? 0) >= (ctl.max_per_day ?? AUTO.maxPerDay)) return { action: "blocked", reason: "daily_limit" };
+  if (riskPositions((st.payload?.positions as any[]) ?? []) >= MAX_RISK_POSITIONS) return { action: "manage", reason: "account_risk_cap", results: managed };
   const bal = typeof st?.payload?.balance === "number" ? st.payload.balance : undefined;
   // Only fully closed broker tickets affect TURBO learning, structure locks and cooldown.
   const outcomes = await readTicketOutcomes(db, st.payload, Date.now());

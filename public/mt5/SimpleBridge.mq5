@@ -1,4 +1,4 @@
-// SimpleBridge v6 (gold + NASDAQ, stable 1s timer): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v7 (gold + NASDAQ + DAX, stable 1s timer): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -10,6 +10,9 @@ input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string NasSymbol = "US100.INZO";    // NASDAQ: candles + trades on the same EA
 input double NasScale = 10.0;             // NASDAQ point scale for trail/BE distances (gold = 1)
 input double NasMaxSpreadPts = 3.0;       // NASDAQ spread limit for new entries
+input string DaxSymbol = "GER30.INZO";    // DAX: candles + trades on the same EA
+input double DaxScale = 10.0;             // DAX point scale for trail/BE distances
+input double DaxMaxSpreadPts = 4.0;       // DAX spread limit for new entries
 input int    MaxPositions = 2;   // swing + turbo at the same time
 input double SwTrailStartPts = 0;   // swing trail is server-driven (0 = EA swing trail off)
 input double SwTrailDistPts = 4.0;  // swing trail distance
@@ -29,14 +32,15 @@ void ExtInc(ulong tk) {
    int n = ArraySize(extTk); if (n > 50) { ArrayResize(extTk, 0); ArrayResize(extN, 0); n = 0; }
    ArrayResize(extTk, n + 1); ArrayResize(extN, n + 1); extTk[n] = tk; extN[n] = 1;
 }
-int emaH = INVALID_HANDLE, emaN = INVALID_HANDLE;
-double Sc(string sy) { return sy == NasSymbol ? NasScale : 1.0; }
+int emaH = INVALID_HANDLE, emaN = INVALID_HANDLE, emaD = INVALID_HANDLE;
+double Sc(string sy) { return sy == NasSymbol ? NasScale : (sy == DaxSymbol ? DaxScale : 1.0); }
 // Strong momentum with the trade: last closed M1 bar body >= 50% of range, same direction, closed beyond EMA9.
 bool StrongMomentum(string sy, bool b) {
-   bool nas = sy == NasSymbol;
+   bool nas = sy == NasSymbol, dax = sy == DaxSymbol;
+   if (dax && emaD == INVALID_HANDLE) emaD = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
    if (nas && emaN == INVALID_HANDLE) emaN = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
-   if (!nas && emaH == INVALID_HANDLE) emaH = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
-   double e[]; if (CopyBuffer(nas ? emaN : emaH, 0, 1, 1, e) < 1) return false;
+   if (!nas && !dax && emaH == INVALID_HANDLE) emaH = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
+   double e[]; if (CopyBuffer(dax ? emaD : (nas ? emaN : emaH), 0, 1, 1, e) < 1) return false;
    double o = iOpen(sy, PERIOD_M1, 1), c = iClose(sy, PERIOD_M1, 1), h = iHigh(sy, PERIOD_M1, 1), l = iLow(sy, PERIOD_M1, 1);
    double r = h - l; if (r <= 0 || MathAbs(c - o) / r < 0.5) return false;
    return b ? (c > o && c > e[0]) : (c < o && c < e[0]);
@@ -168,7 +172,9 @@ void WriteSnapshot() {
    double spr = SymbolInfoDouble(CandleSymbol, SYMBOL_ASK) - SymbolInfoDouble(CandleSymbol, SYMBOL_BID);
    SymbolSelect(NasSymbol, true);
    double sprN = SymbolInfoDouble(NasSymbol, SYMBOL_ASK) - SymbolInfoDouble(NasSymbol, SYMBOL_BID);
-   string js = "{\"connected\":true,\"spread\":" + DoubleToString(spr, 2) + (sprN > 0 ? ",\"spread_nas\":" + DoubleToString(sprN, 2) : "") + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+   SymbolSelect(DaxSymbol, true);
+   double sprD = SymbolInfoDouble(DaxSymbol, SYMBOL_ASK) - SymbolInfoDouble(DaxSymbol, SYMBOL_BID);
+   string js = "{\"connected\":true,\"spread\":" + DoubleToString(spr, 2) + (sprN > 0 ? ",\"spread_nas\":" + DoubleToString(sprN, 2) : "") + (sprD > 0 ? ",\"spread_dax\":" + DoubleToString(sprD, 2) : "") + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
                ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
                ",\"free_margin\":" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) +
                ",\"positions\":[" + pos + "],\"deals\":[" + DealsJson() + "]}";
@@ -191,12 +197,14 @@ string RatesJson(string sy, ENUM_TIMEFRAMES tf, int n, long off) {
 }
 void WriteCandles() {
    long off = (long)(TimeTradeServer() - TimeGMT()); off = (long)MathRound(off / 1800.0) * 1800; // broker server tz -> UTC
-   string g = CandleSymbol, q = NasSymbol;
-   SymbolSelect(q, true);
+   string g = CandleSymbol, q = NasSymbol, x = DaxSymbol;
+   SymbolSelect(q, true); SymbolSelect(x, true);
+   string dax = "{\"m1\":[" + RatesJson(x, PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(x, PERIOD_M5, 300, off) +
+               "],\"m15\":[" + RatesJson(x, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(x, PERIOD_H1, 300, off) + "]}";
    string nas = "{\"m1\":[" + RatesJson(q, PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(q, PERIOD_M5, 300, off) +
                "],\"m15\":[" + RatesJson(q, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(q, PERIOD_H1, 300, off) + "]}";
    string js = "{\"m1\":[" + RatesJson(g, PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(g, PERIOD_M5, 300, off) +
-               "],\"m15\":[" + RatesJson(g, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"nas\":" + nas + "}";
+               "],\"m15\":[" + RatesJson(g, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"nas\":" + nas + ",\"dax\":" + dax + "}";
    int h = FileOpen("candles.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
    FileWriteString(h, js); FileClose(h);
@@ -222,7 +230,7 @@ void Handle(string file) {
    string cmt = Get(keys, vals, "comment");
 
    if (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) { Reply(id, false, 0, 0, "not_demo"); return; }
-   if (sym != CandleSymbol && sym != NasSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
+   if (sym != CandleSymbol && sym != NasSymbol && sym != DaxSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    bool ok = false;
@@ -232,7 +240,7 @@ void Handle(string file) {
       if (CountOn(sym) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
-      if (spr > (sym == NasSymbol ? NasMaxSpreadPts : MaxSpreadPts)) { Reply(id, false, 0, 0, "spread_wide"); return; }
+      if (spr > (sym == NasSymbol ? NasMaxSpreadPts : (sym == DaxSymbol ? DaxMaxSpreadPts : MaxSpreadPts))) { Reply(id, false, 0, 0, "spread_wide"); return; }
       double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);
       if (tpPts > 0) tp = NormalizeDouble(buy ? px + tpPts : px - tpPts, dg);

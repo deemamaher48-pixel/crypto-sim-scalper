@@ -1,0 +1,2 @@
+ALTER TABLE public.mt5_control ADD COLUMN IF NOT EXISTS dax_enabled boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS dax_lot numeric NOT NULL DEFAULT 0.01;
+ALTER TABLE public.mt5_control DROP CONSTRAINT IF EXISTS mt5_control_allowed_symbols_check;

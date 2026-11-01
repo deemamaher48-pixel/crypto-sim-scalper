@@ -159,6 +159,8 @@ export type Database = {
         Row: {
           allowed_symbols: string[]
           auto_manage: boolean
+          dax_enabled: boolean
+          dax_lot: number
           emergency_stop: boolean
           gold_enabled: boolean
           id: number
@@ -176,6 +178,8 @@ export type Database = {
         Insert: {
           allowed_symbols?: string[]
           auto_manage?: boolean
+          dax_enabled?: boolean
+          dax_lot?: number
           emergency_stop?: boolean
           gold_enabled?: boolean
           id?: number
@@ -193,6 +197,8 @@ export type Database = {
         Update: {
           allowed_symbols?: string[]
           auto_manage?: boolean
+          dax_enabled?: boolean
+          dax_lot?: number
           emergency_stop?: boolean
           gold_enabled?: boolean
           id?: number
