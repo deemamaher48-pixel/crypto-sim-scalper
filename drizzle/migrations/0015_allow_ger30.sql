@@ -1,0 +1,1 @@
+UPDATE public.mt5_control SET allowed_symbols = array_append(allowed_symbols, 'GER30') WHERE id = 1 AND NOT ('GER30' = ANY(allowed_symbols));
