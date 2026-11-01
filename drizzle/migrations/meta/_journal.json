@@ -99,6 +99,13 @@
       "when": 1793543689031,
       "tag": "0013_mt5_symbol_toggles",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1793571139047,
+      "tag": "0014_add_dax_control",
+      "breakpoints": true
     }
   ]
 }
