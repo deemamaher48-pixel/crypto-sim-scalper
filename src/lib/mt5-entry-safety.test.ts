@@ -61,8 +61,8 @@ describe("ticket strategy isolation", () => {
     } };
     const payload = { balance: 5000, positions: [{ ticket: 30 }], deals: [{ ticket: 10, profit: -5.14 }, { ticket: 20, profit: 8.93 }, { ticket: 30, profit: 3 }, { ticket: 99, profit: -100 }] };
     expect(await readTicketOutcomes(db, payload, now)).toEqual([
-      { ticket: 10, strategy: "TURBO", side: "long", pnl: -5.14, observedAt: now },
-      { ticket: 20, strategy: "SWING", side: "short", pnl: 8.93, observedAt: now },
+      { ticket: 10, strategy: "TURBO", side: "long", pnl: -5.14, observedAt: now, symbol: "XAUUSD" },
+      { ticket: 20, strategy: "SWING", side: "short", pnl: 8.93, observedAt: now, symbol: "XAUUSD" },
     ]);
     const replay = await readTicketOutcomes(db, { ...payload, balance: 1 }, now + 60_000);
     expect(saved).toHaveLength(2);

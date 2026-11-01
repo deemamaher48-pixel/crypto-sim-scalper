@@ -8,6 +8,7 @@ import { adaptTurbo } from "@/lib/turbo-learn";
 import { entryDataBlock, ENTRY_MAX_AGE_MS, lossCooldown } from "@/lib/mt5-entry-safety";
 import { readTicketOutcomes } from "@/lib/mt5-outcomes.server";
 import { swingSignal, swingTimeBlock } from "@/lib/swing";
+import { symbolOf } from "@/lib/symbol-config";
 import { NEWS, newsPhase, scheduledPhase } from "@/lib/news-window";
 
 const BLOCK_AR: Record<string, string> = {
@@ -18,6 +19,7 @@ const BLOCK_AR: Record<string, string> = {
   spread_wide: "📏 السبريد عند إينزو واسع هلق — البوت بيستنى لحتى يرجع طبيعي",
   rollover: "🌙 وقت التسوية اليومية (2-4 فجراً بالشام) — سبريد عالي، البوت بيرجع لحاله بعدها",
   weekend: "😴 السوق مسكّر عطلة الأسبوع — البوت نايم وبيرجع لحاله ليل الأحد",
+  gold_off: "🥇 تداول الذهب موقّف من اللوحة",
   daily_limit: "📊 وصلنا الحد اليومي لعدد الصفقات",
   loss_streak_3: "🛡️ 3 خسائر حقيقية ورا بعض — صمام الأمان وقّف الدخول لحماية الحساب",
   daily_loss_limit: "🛡️ وصلت خسارة اليوم 20$ — توقف لحماية الحساب لبكرا",
@@ -46,6 +48,14 @@ export async function mt5AutoTick() {
   const r: any = await tick();
   if (r && (r.action === "idle" || r.action === "blocked")) await reportState(db, r.reason);
   else await reportState(db, null);
+  // NASDAQ runs isolated after gold; its failure never stops gold and is always reported.
+  try {
+    const { nasdaqTick } = await import("@/lib/mt5-nasdaq.server");
+    r.nas = await nasdaqTick(db);
+  } catch (e) {
+    console.error("nasdaq tick", e);
+    r.nas = { action: "error", reason: e instanceof Error ? e.message.slice(0, 120) : "nasdaq_error" };
+  }
   await saveTick(db, r);
   return r;
 }
@@ -53,7 +63,7 @@ export async function mt5AutoTick() {
 /** Last tick action + reason, shown by the Telegram server-check button. Stored as one "tick:<json>" row. */
 async function saveTick(db: any, r: any) {
   try {
-    const txt = JSON.stringify({ a: String(r?.action ?? ""), r: typeof r?.reason === "string" ? r.reason.slice(0, 180) : "" , s: typeof r?.swing === "string" ? r.swing.slice(0, 120) : "" });
+    const txt = JSON.stringify({ a: String(r?.action ?? ""), r: typeof r?.reason === "string" ? r.reason.slice(0, 180) : "" , s: typeof r?.swing === "string" ? r.swing.slice(0, 120) : "", n: typeof r?.nas?.reason === "string" ? `${r.nas.action}: ${r.nas.reason}`.slice(0, 140) : String(r?.nas?.action ?? "") });
     await db.from("mt5_rate_limits").delete().like("bucket", "tick:%");
     await db.from("mt5_rate_limits").insert({ bucket: `tick:${txt}`, hits: 0, window_start: new Date().toISOString() });
   } catch (e) { console.error("saveTick", e); }
@@ -61,7 +71,7 @@ async function saveTick(db: any, r: any) {
 
 async function tick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
-  const { data: ctl } = await (db as any).from("mt5_control").select("emergency_stop,strategy,lot,tp_points,sl_points,max_per_day").eq("id", 1).maybeSingle();
+  const { data: ctl } = await (db as any).from("mt5_control").select("emergency_stop,strategy,lot,tp_points,sl_points,max_per_day,gold_enabled,nas_enabled,nas_lot").eq("id", 1).maybeSingle();
   if (!ctl || ctl.emergency_stop) return { action: "idle", reason: "emergency_stop" };
   const strategy = (ctl as { strategy?: string }).strategy ?? AUTO.strategy;
   if (inWeekendClose(Date.now())) return { action: "idle", reason: "weekend" };
@@ -69,12 +79,12 @@ async function tick() {
   const since = new Date(Date.now() - AUTO.minGapMin * 60_000).toISOString();
   const day = new Date(); day.setUTCHours(0, 0, 0, 0);
   const [{ data: recent }, { count }] = await Promise.all([
-    db.from("mt5_commands").select("id").in("action", ["BUY", "SELL"]).like("comment", "auto%").neq("status", "cancelled").gte("created_at", since).limit(1),
-    db.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).like("comment", "auto%").gte("created_at", day.toISOString()),
+    db.from("mt5_commands").select("id").in("action", ["BUY", "SELL"]).eq("symbol", "XAUUSD").like("comment", "auto%").neq("status", "cancelled").gte("created_at", since).limit(1),
+    db.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).eq("symbol", "XAUUSD").like("comment", "auto%").gte("created_at", day.toISOString()),
   ]);
   if (recent?.length) return { action: "wait", reason: "recent_entry" };
   // Never stack entries: wait while any entry (auto or manual) is still queued and unexpired.
-  const { data: queued } = await db.from("mt5_commands").select("id").in("action", ["BUY", "SELL"]).in("status", ["pending", "leased"]).gt("expires_at", new Date().toISOString()).limit(1);
+  const { data: queued } = await db.from("mt5_commands").select("id").in("action", ["BUY", "SELL"]).eq("symbol", "XAUUSD").in("status", ["pending", "leased"]).gt("expires_at", new Date().toISOString()).limit(1);
   if (queued?.length) return { action: "wait", reason: "entry_in_queue" };
   // Live MT5 snapshot (relay posts every ~20s): don't spam entries while a position is open.
   const { data: st, error: snapshotError } = await (db as any).from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
@@ -85,11 +95,14 @@ async function tick() {
   const allPositions: any[] = st.payload.positions;
   // Manual trades never occupy bot slots or get managed (user rule).
   const { botPositions, manageOpenPositions } = await import("@/lib/mt5-manager.server");
-  const positions: any[] = await botPositions(db, allPositions);
+  const allBot: any[] = await botPositions(db, allPositions);
   let managed: unknown = undefined;
-  if (positions.length > 0) {
-    managed = await manageOpenPositions(db, positions, typeof st.payload?.balance === "number" ? st.payload.balance : undefined);
+  if (allBot.length > 0) {
+    managed = await manageOpenPositions(db, allBot, typeof st.payload?.balance === "number" ? st.payload.balance : undefined);
   }
+  if ((ctl as { gold_enabled?: boolean }).gold_enabled === false) return { action: "idle", reason: "gold_off", results: managed };
+  // Gold slots only: NASDAQ positions never block gold entries (user rule: full isolation).
+  const positions = allBot.filter((p) => symbolOf(p.symbol) === "XAUUSD");
   // Two slots: one swing + one turbo. SNIPER keeps the old one-position rule.
   const { swingTickets } = await import("@/lib/mt5-manager.server");
   const swingSet = await swingTickets(db);
@@ -101,7 +114,8 @@ async function tick() {
   const bal = typeof st?.payload?.balance === "number" ? st.payload.balance : undefined;
   // Only fully closed broker tickets affect TURBO learning, structure locks and cooldown.
   const outcomes = await readTicketOutcomes(db, st.payload, Date.now());
-  const turboOutcomes = outcomes.filter(o => o.strategy === "TURBO");
+  const goldOutcomes = outcomes.filter(o => (o.symbol ?? "XAUUSD") === "XAUUSD");
+  const turboOutcomes = goldOutcomes.filter(o => o.strategy === "TURBO");
   const todaysTurbo = turboOutcomes.filter(o => o.observedAt >= day.getTime());
   const adapt = adaptTurbo(todaysTurbo);
   const lastOut = turboOutcomes.at(-1);

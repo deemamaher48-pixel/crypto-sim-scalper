@@ -3,7 +3,7 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Power } from "lucide-react";
-import { getMt5Overview, setEmergencyStop } from "@/functions/mt5-admin.functions";
+import { getMt5Overview, setEmergencyStop, setSymbolEnabled } from "@/functions/mt5-admin.functions";
 import BrokerChart from "@/components/BrokerChart";
 import { Button } from "@/components/ui/button";
 
@@ -13,10 +13,10 @@ const overview = (fn: () => ReturnType<typeof getMt5Overview>) =>
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "لوحة الذهب MT5 — سكالبر" },
-      { name: "description", content: "متابعة حساب MT5 للذهب: الرصيد، الصفقات المفتوحة، وحالة البوت." },
-      { property: "og:title", content: "لوحة الذهب MT5 — سكالبر" },
-      { property: "og:description", content: "متابعة حساب MT5 للذهب مباشرة." },
+      { title: "لوحة الذهب والناسداك MT5 — سكالبر" },
+      { name: "description", content: "متابعة حساب MT5 للذهب والناسداك: الرصيد، الصفقات المفتوحة، وتشغيل كل رمز لحاله." },
+      { property: "og:title", content: "لوحة الذهب والناسداك MT5 — سكالبر" },
+      { property: "og:description", content: "متابعة الذهب والناسداك على MT5 مباشرة." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -32,6 +32,7 @@ const money = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)}$`);
 function Dashboard() {
   const fetchFn = useServerFn(getMt5Overview);
   const stopFn = useServerFn(setEmergencyStop);
+  const symFn = useServerFn(setSymbolEnabled);
   const qc = useQueryClient();
   const { data } = useSuspenseQuery(overview(fetchFn));
   const floating = data.positions.reduce((a, p) => a + p.profit, 0);
@@ -42,6 +43,14 @@ function Dashboard() {
       await stopFn({ data: { stop: !data.control.stop } });
       await qc.invalidateQueries({ queryKey: ["mt5"] });
       toast.success(data.control.stop ? "البوت رجع يشتغل" : "تم إيقاف البوت");
+    } catch { toast.error("ما زبط التغيير"); }
+  }
+
+  async function toggleSymbol(symbol: "XAUUSD" | "US100", enabled: boolean) {
+    try {
+      await symFn({ data: { symbol, enabled } });
+      await qc.invalidateQueries({ queryKey: ["mt5"] });
+      toast.success(`${symbol === "US100" ? "الناسداك" : "الذهب"} ${enabled ? "اشتغل" : "توقف"}`);
     } catch { toast.error("ما زبط التغيير"); }
   }
 
@@ -64,6 +73,16 @@ function Dashboard() {
         </div>
       )}
 
+      {data.control && (
+        <div className="grid gap-3 md:grid-cols-2">
+          <SymbolCard title="🥇 الذهب XAUUSD" on={data.control.gold} spread={data.spread} extra={`لوت ${data.control.lot} · ستوب 2.2–3.8`}
+            count={data.positions.filter((p) => !p.nas).length} onToggle={() => toggleSymbol("XAUUSD", !data.control!.gold)} />
+          <SymbolCard title="📈 الناسداك US100" on={data.control.nasdaq} spread={data.spreadNas}
+            extra={`لوت ${data.control.nasLot} · ستوب 25–45 · 12:00–20:00 UTC${data.nasCandles ? "" : " · ⚠️ ما في شموع"}`}
+            count={data.positions.filter((p) => p.nas).length} onToggle={() => toggleSymbol("US100", !data.control!.nasdaq)} />
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-lg border">
         <BrokerChart />
       </div>
@@ -74,7 +93,7 @@ function Dashboard() {
           <ul className="space-y-1 text-sm">
             {data.positions.map((p) => (
               <li key={p.ticket} className="flex justify-between">
-                <span>{p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price}</span>
+                <span>{p.nas ? "📈" : "🥇"} {p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price}</span>
                 <span className={p.profit >= 0 ? "text-primary" : "text-destructive"}>{p.profit >= 0 ? "ربح +" : "خسارة "}{p.profit.toFixed(2)}$</span>
               </li>
             ))}
@@ -87,7 +106,7 @@ function Dashboard() {
         <ul className="space-y-1 text-sm">
           {data.commands.map((c) => (
             <li key={c.id} className="flex justify-between gap-2">
-              <span>{new Date(c.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })} · {ACT[c.action] ?? c.action}{c.lot ? ` ${c.lot}` : ""} {c.auto ? "(بوت)" : "(يدوي)"}</span>
+              <span>{new Date(c.at).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })} · {c.nas ? "📈" : "🥇"} {ACT[c.action] ?? c.action}{c.lot ? ` ${c.lot}` : ""} {c.auto ? "(بوت)" : "(يدوي)"}</span>
               <span className="text-muted-foreground">{STATUS[c.status] ?? c.status}</span>
             </li>
           ))}
@@ -102,6 +121,20 @@ function Card({ label, value, tone }: { label: string; value: string; tone?: "up
     <div className="rounded-lg border bg-card p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`text-lg font-bold ${tone === "up" ? "text-primary" : tone === "down" ? "text-destructive" : ""}`}>{value}</div>
+    </div>
+  );
+}
+
+function SymbolCard({ title, on, spread, extra, count, onToggle }: { title: string; on: boolean; spread: number | null; extra: string; count: number; onToggle: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 text-sm">
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold">{title}</div>
+        <div className="text-xs text-muted-foreground">سبريد {spread == null ? "—" : spread.toFixed(2)} · مفتوح {count} · {extra}</div>
+      </div>
+      <Button size="sm" variant={on ? "destructive" : "default"} onClick={onToggle}>
+        <Power className="h-4 w-4" /> {on ? "إيقاف" : "تشغيل"}
+      </Button>
     </div>
   );
 }

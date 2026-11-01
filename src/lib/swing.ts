@@ -34,7 +34,11 @@ export function swingTimeBlock(ms: number): string | null {
   return null;
 }
 
-export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
+/** Per-symbol stop limits (NASDAQ uses its own points; gold keeps the SWING defaults). */
+export type SwingLimits = { minSl: number; maxSl: number; slPad: number; halfAbove: number };
+const GOLD_LIM: SwingLimits = { minSl: SWING.minSl, maxSl: SWING.maxSl, slPad: SWING.slPad, halfAbove: SWING.halfAbove };
+
+export function swingSignal(m15: Bar[], h1: Bar[], price: number, lim: SwingLimits = GOLD_LIM): SwingSignal {
   const t = h1TrendInfo(h1);
   if (!t) return { side: null, reason: "سوينغ: لا ترند واضح على الساعة" };
   const n = m15.length - 1;
@@ -56,12 +60,12 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   if (!path) return { side: null, reason: "سوينغ: بانتظار ارتداد EMA21 أو كسر 10 شموع" };
   const w = m15.slice(n - SWING.slBars + 1, n + 1);
   const ext = long ? Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high));
-  const raw = Math.abs(price - ext) + SWING.slPad;
-  if (raw > SWING.maxSl) return { side: null, reason: `سوينغ: الستوب ${raw.toFixed(2)} أكبر من ${SWING.maxSl} — تخطي` };
-  const slDist = +Math.max(SWING.minSl, raw).toFixed(2);
+  const raw = Math.abs(price - ext) + lim.slPad;
+  if (raw > lim.maxSl) return { side: null, reason: `سوينغ: الستوب ${raw.toFixed(2)} أكبر من ${lim.maxSl} — تخطي` };
+  const slDist = +Math.max(lim.minSl, raw).toFixed(2);
   const tpDist = +(slDist * SWING.rr).toFixed(2);
   return {
-    side: t.side, slDist, half: slDist > SWING.halfAbove, fresh: false, path,
+    side: t.side, slDist, half: slDist > lim.halfAbove, fresh: false, path,
     stop: long ? price - slDist : price + slDist,
     target: long ? price + tpDist : price - tpDist,
     reason: `سعر الساعة ${long ? "فوق" : "تحت"} EMA50 + ${path === "PB" ? "ارتداد EMA21" : "كسر 10 شموع"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
@@ -82,16 +86,16 @@ export type SwingDecision = { action: "hold" | "BREAKEVEN" | "CLOSE_PARTIAL" | "
  */
 export function swingManage(
   p: { type: "BUY" | "SELL"; price_open: number; sl: number; volume?: number },
-  price: number, partialDone = false, entrySl?: number, m15: Bar[] = [],
+  price: number, partialDone = false, entrySl?: number, m15: Bar[] = [], opt: { firstPts: number; beLock: number } = { firstPts: SWING.firstPts, beLock: SWING.beLock },
 ): SwingDecision {
   const long = p.type === "BUY", o = p.price_open;
   const move = long ? price - o : o - price;
   const R = entrySl && entrySl > 0 ? entrySl : p.sl > 0 ? Math.abs(o - p.sl) : SWING.minSl;
-  const first = SWING.firstPts, vol = p.volume ?? 0.01;
+  const first = opt.firstPts, vol = p.volume ?? 0.01;
   if (!partialDone && vol >= 0.02 && move >= first) {
     return { action: "CLOSE_PARTIAL", reason: "swing_first_tp", lot: Math.max(0.01, Math.floor((vol / 2) * 100 + 1e-6) / 100) };
   }
-  const lock = +(long ? o + SWING.beLock : o - SWING.beLock).toFixed(2);
+  const lock = +(long ? o + opt.beLock : o - opt.beLock).toFixed(2);
   const locked = p.sl > 0 && (long ? p.sl >= lock - 1e-6 : p.sl <= lock + 1e-6);
   if (!locked && (partialDone || move >= first)) return { action: "BREAKEVEN", reason: "swing_secure", sl: lock };
   if (locked && move >= SWING.trailRr * R && m15.length > 25) {

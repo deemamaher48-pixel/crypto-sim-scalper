@@ -15,7 +15,8 @@ for _d in ("logs", "state"): (HOME / _d).mkdir(parents=True, exist_ok=True)
 DONE = HOME / "state" / "simple_done.json"
 PENDING_RESULTS = HOME / "state" / "simple_results.json"
 DRY = "--dry-run" in sys.argv
-SYMBOLS = {"XAUUSD": "XAUUSD.INZO", "GOLD": "XAUUSD.INZO", "XAUUSD.INZO": "XAUUSD.INZO"}
+SYMBOLS = {"XAUUSD": "XAUUSD.INZO", "GOLD": "XAUUSD.INZO", "XAUUSD.INZO": "XAUUSD.INZO",
+           "US100": "US100.INZO", "NAS100": "US100.INZO", "US100.INZO": "US100.INZO"}
 ACTIONS = {"BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
