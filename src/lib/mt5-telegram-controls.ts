@@ -12,5 +12,5 @@ export function parseSymbolSwitch(action: string): { symbol: BotSymbol; enabled:
 }
 
 export function symbolEnabled(c: Record<string, unknown>, symbol: BotSymbol): boolean {
-  return symbol === "XAUUSD" ? c.gold_enabled !== false : c[SYMBOL_COLUMNS[symbol]] === true;
+  return symbol === "XAUUSD" ? c['gold_enabled'] !== false : c[SYMBOL_COLUMNS[symbol]] === true;
 }

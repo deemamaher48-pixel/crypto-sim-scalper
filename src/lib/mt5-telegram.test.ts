@@ -9,7 +9,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from(
     insert(value: any) { state.commands.push(...(Array.isArray(value) ? value : [value])); return q; },
     async single() { if (patch && !state.fail) Object.assign(state.control, patch); return { data: state.control, error: state.fail ? { message: "write failed" } : null }; },
     async maybeSingle() { return { data: table === "mt5_status" ? { payload: { positions: [], balance: 500 }, updated_at: new Date().toISOString() } : null }; },
-    then(resolve: (value: unknown) => unknown) { return Promise.resolve({ data: [], count: 0, error: state.fail ? { message: "write failed" } : null }).then(resolve); },
+    then(resolve: (value: unknown) => unknown) { if (patch && !state.fail) Object.assign(state.control, patch); return Promise.resolve({ data: [], count: 0, error: state.fail ? { message: "write failed" } : null }).then(resolve); },
   }; return q;
 } } }));
 import { mt5Action } from "@/lib/mt5-telegram.server";
