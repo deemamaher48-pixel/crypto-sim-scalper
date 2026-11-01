@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Telegram dashboard parity: three independent symbol switches, balances/equity, symbol-labelled positions/history and per-symbol server/candle diagnostics; test callbacks and verify the live panel.
 - [x] NASDAQ US100 alongside gold on the same EA: isolated settings/slots/cooldowns, 12–20 UTC hours, dashboard switches (71 tests pass).
 - [ ] Verify NASDAQ live: needs the new EA + relay installed on the VPS and the market open.
 - [x] Stage 1: block new entries on disconnected/missing/over-one-minute account or candle data; isolate ticket-based TURBO outcomes from SWING/manual trades and test recovery (63 tests pass).
