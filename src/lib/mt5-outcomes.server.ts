@@ -15,9 +15,14 @@ export async function readTicketOutcomes(db: any, payload: unknown, now: number)
     entries.push(...(data ?? []));
     if ((data ?? []).length < 500) break;
   }
-  const { data: stored, error } = await db.from("mt5_rate_limits").select("bucket,window_start").like("bucket", "outcome:%");
-  if (error) throw error;
-  const known = new Map<string, string>((stored ?? []).map((r: any) => [String(r.bucket), String(r.window_start)]));
+  const known = new Map<string, string>();
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await db.from("mt5_rate_limits").select("bucket,window_start").like("bucket", "outcome:%")
+      .order("bucket", { ascending: true }).range(offset, offset + 499);
+    if (error) throw error;
+    for (const row of data ?? []) known.set(String(row.bucket), String(row.window_start));
+    if ((data ?? []).length < 500) break;
+  }
   for (const deal of deals) {
     const ticket = Number(deal?.ticket), pnl = Number(deal?.profit);
     if (!(ticket > 0) || !Number.isFinite(pnl) || open.has(ticket)) continue;
@@ -34,7 +39,7 @@ export async function readTicketOutcomes(db: any, payload: unknown, now: number)
     if (saveError) throw saveError;
     known.set(bucket, at);
   }
-  return [...known].flatMap(([bucket, at]) => {
+  return [...known].flatMap<TicketOutcome>(([bucket, at]) => {
     const [, tk, strategy, side, profit] = bucket.split(":");
     const ticket = Number(tk), pnl = Number(profit), observedAt = Date.parse(at);
     if (!(ticket > 0) || !Number.isFinite(pnl) || !Number.isFinite(observedAt) ||
