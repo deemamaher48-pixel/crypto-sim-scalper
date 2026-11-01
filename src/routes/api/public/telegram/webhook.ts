@@ -1,5 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { createHash, timingSafeEqual } from 'crypto';
+import { TELEGRAM_SYMBOLS, SYMBOL_LABELS, symbolEnabled } from '@/lib/mt5-telegram-controls';
+import { getSymbolConfig, symbolTurbo, nasTimeBlock, daxTimeBlock } from '@/lib/symbol-config';
+import { parseBrokerCandles } from '@/lib/broker-candles';
+import { swingSignal } from '@/lib/swing';
 
 function eq(a: string, b: string) { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); }
 
@@ -94,7 +98,7 @@ async function handle(u: any) {
   await T.tg('answerCallbackQuery', { callback_query_id: cb.id });
   const d: string = cb?.data ?? 'mt5';
   let view;
-  try { view = d.startsWith('mt5:') ? await M.mt5Action(d.slice(4)) : await M.mt5Panel(); }
+   try { view = d === 'mt5:health' ? { text: await healthText(db), kb: [[{ text: '🔃 تحديث الفحص', callback_data: 'mt5:health' }, { text: '🔙 اللوحة', callback_data: 'mt5' }]] } : d.startsWith('mt5:') ? await M.mt5Action(d.slice(4)) : await M.mt5Panel(); }
   catch (e) { view = await M.mt5Panel(`⚠️ صار خطأ: ${(e as Error).message}`); }
   return show(view);
 }
@@ -104,7 +108,7 @@ const CHECK_BTN = '📡 فحص النظام والسيرفر';
 async function healthText(db: any): Promise<string> {
   const [{ data: st }, { data: c }, { data: tk }] = await Promise.all([
     db.from('mt5_status').select('updated_at,payload').eq('id', 1).maybeSingle(),
-    db.from('mt5_control').select('emergency_stop').eq('id', 1).maybeSingle(),
+     db.from('mt5_control').select('emergency_stop,gold_enabled,nas_enabled,dax_enabled').eq('id', 1).maybeSingle(),
     (db as any).from('mt5_rate_limits').select('bucket,window_start').like('bucket', 'tick:%').limit(1),
   ]);
   const p = (st?.payload ?? {}) as any;
@@ -120,7 +124,15 @@ async function healthText(db: any): Promise<string> {
     cAge != null && cAge < 180 ? `🕯️ الشموع: واصلة من إنزو (قبل ${cAge} ث)` : '⚠️ الشموع: ما عم توصل',
     c?.emergency_stop ? '⏸️ البوت: متوقف' : `⚡ البوت: شغّال ${pos ? `— ${pos} صفقة مفتوحة` : '— ناطر فرصة'}`,
     p.balance != null ? `💰 الرصيد: ${p.balance}$` : '💰 الرصيد غير متوفر',
-    sp != null ? `📏 السبريد: ${sp.toFixed(2)} ${sp <= 0.4 ? '✅ طبيعي' : '⚠️ واسع (البوت بيستنى)'}` : '📏 السبريد: ما عم يوصل',
+     ...TELEGRAM_SYMBOLS.map((s) => {
+       const cfg = getSymbolConfig(s), spread = p[s === 'US100' ? 'spread_nas' : s === 'GER30' ? 'spread_dax' : 'spread'];
+       const bars = parseBrokerCandles(p, '1m', Date.now(), 60_000, s);
+       const time = s === 'US100' ? nasTimeBlock(Date.now()) : s === 'GER30' ? daxTimeBlock(Date.now()) : null;
+       const m15 = parseBrokerCandles(p, '15m', Date.now(), 60_000, s), h1 = parseBrokerCandles(p, '1h', Date.now(), 60_000, s);
+       const last = bars?.at(-1);
+       const sw = m15 && h1 && last ? swingSignal(m15.slice(0, -1), h1.slice(0, -1), last.close, { minSl: cfg.swingSlMin, maxSl: cfg.swingSlMax, slPad: cfg.swingSlBuffer, halfAbove: Infinity }) : null;
+       return `\n${SYMBOL_LABELS[s]} ${symbolEnabled(c ?? {}, s) ? c?.emergency_stop ? '🛑 إيقاف عام' : '✅ مفعّل' : '⏸️ متوقف'}\n📏 سبريد ${typeof spread === 'number' ? `${spread.toFixed(2)} ${spread <= cfg.maxSpread ? '✅' : '⚠️ واسع'}` : 'غير متوفر'}\n🕯️ ${bars ? `${bars.length} شمعة M1 · آخر شمعة ${new Date((last?.time ?? 0) * 1000).toISOString().slice(0, 16)} UTC` : 'ناقصة أو قديمة'}${time ? `\n🕐 ${time}` : ''}${s !== 'XAUUSD' ? `\n⚡ تحليل التيربو: ${bars ? symbolTurbo(bars.slice(0, -1), cfg).reason : 'لا بيانات'}\n🌊 تحليل السوينغ: ${sw?.reason ?? 'لا بيانات'}` : ''}`;
+     }),
     '', L, '🧠 شو عم يعمل البوت هلق', L,
     tickLine(tk?.[0]),
     await flexLines(sp),
@@ -135,7 +147,9 @@ async function flexLines(spread: number | null): Promise<string> {
     const { dailyPivot } = await import('@/lib/session-engine');
     const [k1, k15, kh] = await Promise.all([loadGoldKlines({ interval: '1m' }), loadGoldKlines({ interval: '15m' }), loadGoldKlines({ interval: '1h' })]);
     const c1 = k1.rows.slice(0, -1) as any, m15 = k15.rows.slice(0, -1) as any, h1 = kh.rows.slice(0, -1) as any;
-    const price = k1.rows[k1.rows.length - 1]!.close, now = Date.now();
+     const last = k1.rows.at(-1);
+     if (!last) return 'لا يوجد سعر';
+     const price = last.close, now = Date.now();
     const piv = dailyPivot(kh.rows.map((k: any) => ({ ...k, time: k.time * 1000 })), now);
     const t = botFlexibility(c1, spread), w = swingFlexibility(m15, h1, price, piv?.P ?? null, now);
     return ['', L, `⚡ التيربو (1 دقيقة) — المرونة ${t.pct}%`, L, ...t.lines, '', L, `🌊 السوينغ (15 دقيقة) — المرونة ${w.pct}%`, L, ...w.lines].join('\n');
@@ -147,9 +161,9 @@ const WHY: Record<string, string> = { recent_entry: 'فتح صفقة من شوي
 function tickLine(row?: { bucket: string; window_start: string }) {
   if (!row) return '🧠 البوت: ما في قراءة لسا';
   try {
-    const t = JSON.parse(row.bucket.slice(5)) as { a: string; r: string; s: string };
+     const t = JSON.parse(row.bucket.slice(5)) as { a: string; r: string; s: string; n?: string; d?: string };
     const ago = Math.round((Date.now() - Date.parse(row.window_start)) / 1000);
     const why = WHY[t.r] ?? t.r;
-    return `⚡ التيربو: ${ACT[t.a] ?? t.a}${why ? ` — ${why}` : ''}\n🌊 السوينغ: ${t.s ? t.s.replace(/^سوينغ:\s*/, '') : (t.a === 'queued' ? 'دخل' : 'ناطر')}\n🕐 آخر قراءة قبل ${ago} ث`;
+     return `🥇 التيربو: ${ACT[t.a] ?? t.a}${why ? ` — ${why}` : ''}\n🌊 السوينغ: ${t.s ? t.s.replace(/^سوينغ:\s*/, '') : 'لا سبب محفوظ'}\n📈 الناسداك: ${t.n ?? 'لا قراءة محفوظة'}\n🇩🇪 الداكس: ${t.d ?? 'بانتظار أول قراءة بعد التحديث'}\n🕐 آخر قراءة قبل ${ago} ث`;
   } catch { return '🧠 البوت: ما في قراءة لسا'; }
 }

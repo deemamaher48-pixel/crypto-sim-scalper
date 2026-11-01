@@ -10,6 +10,7 @@
 <!-- LOVABLE:END -->
 
 # Agent rules
+- Telegram symbol controls use explicit desired states in the same mt5_control fields as the website, with read-back verification; operational requests remain broker-confirmed, never reported as executed on queue insertion.
 - Trade history is never truncated on insert; account reads paginate until exhausted, and src/lib/trade-history.ts shares outcome presentation.
 - Pure trading logic (indicators, signals, risk) lives in src/lib/trading.ts with tests; server code imports it.
 - Bot execution runs in authenticated server functions (src/functions/bot.functions.ts) — workers are stateless, no in-memory bot state.
