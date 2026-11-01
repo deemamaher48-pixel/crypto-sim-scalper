@@ -16,7 +16,7 @@ async function readPayload() {
   return cache;
 }
 
-export async function loadGoldKlines(data: { interval: string; maxAgeMs?: number; symbol?: "XAUUSD" | "US100" }): Promise<{ rows: Kline[]; source: "broker" }> {
+export async function loadGoldKlines(data: { interval: string; maxAgeMs?: number; symbol?: "XAUUSD" | "US100" | "GER30" }): Promise<{ rows: Kline[]; source: "broker" }> {
   const { payload } = await readPayload();
   const rows = parseBrokerCandles(payload, data.interval, Date.now(), data.maxAgeMs ?? CANDLE_MAX_AGE_MS, data.symbol ?? "XAUUSD");
   if (!rows) throw new Error(`شموع البروكر ${data.symbol ?? ""} (${data.interval}) غير متوفرة أو قديمة — البوت ما بيدخل`);
@@ -26,7 +26,7 @@ export async function loadGoldKlines(data: { interval: string; maxAgeMs?: number
 /** Dashboard chart: broker candles only (signed-in users). */
 export const getBrokerCandles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ interval: z.enum(["1m", "5m", "15m", "1h"]), symbol: z.enum(["XAUUSD", "US100"]).optional() }).parse(d))
+  .inputValidator((d) => z.object({ interval: z.enum(["1m", "5m", "15m", "1h"]), symbol: z.enum(["XAUUSD", "US100", "GER30"]).optional() }).parse(d))
   .handler(async ({ data }) => {
     const { payload } = await readPayload();
     const rows = parseBrokerCandles(payload, data.interval, Date.now(), Infinity, data.symbol ?? "XAUUSD") ?? [];

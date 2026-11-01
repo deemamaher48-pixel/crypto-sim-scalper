@@ -8,34 +8,43 @@ import { ptsTag } from "@/lib/mt5-points";
 import { fridayCutoff } from "@/lib/session-engine";
 import { inWeekendClose } from "@/lib/smart-scalp";
 import { swingSignal } from "@/lib/swing";
-import { getSymbolConfig, nasTimeBlock, symbolOf, symbolTurbo } from "@/lib/symbol-config";
+import { daxTimeBlock, getSymbolConfig, MAX_RISK_POSITIONS, nasTimeBlock, riskPositions, symbolOf, symbolTurbo } from "@/lib/symbol-config";
 import { scheduledPhase } from "@/lib/news-window";
 
-const SYM = "US100" as const;
+type IndexSym = "US100" | "GER30";
+const META = {
+  US100: { name: "الناسداك", broker: "US100.INZO", on: "nas_enabled", lot: "nas_lot", spread: "spread_nas", bucket: "nasblock:", time: nasTimeBlock },
+  GER30: { name: "الداكس", broker: "GER30.INZO", on: "dax_enabled", lot: "dax_lot", spread: "spread_dax", bucket: "daxblock:", time: daxTimeBlock },
+} as const;
 type R = { action: string; reason?: string; [k: string]: unknown };
 
 /** Telegram once per changed NASDAQ stop reason (data/connection problems only — never spam waits). */
-async function alertOnce(db: any, reason: string | null) {
+async function alertOnce(db: any, SYM: IndexSym, reason: string | null) {
+  const M = META[SYM];
   try {
-    const { data } = await db.from("mt5_rate_limits").select("bucket").like("bucket", "nasblock:%").limit(1);
-    const last = data?.[0] ? String(data[0].bucket).slice(9) || null : null;
+    const { data } = await db.from("mt5_rate_limits").select("bucket").like("bucket", `${M.bucket}%`).limit(1);
+    const last = data?.[0] ? String(data[0].bucket).slice(M.bucket.length) || null : null;
     if (last === reason) return;
-    await db.from("mt5_rate_limits").delete().like("bucket", "nasblock:%");
-    const { error } = await db.from("mt5_rate_limits").insert({ bucket: `nasblock:${reason ?? ""}`, hits: 0, window_start: new Date().toISOString() });
+    await db.from("mt5_rate_limits").delete().like("bucket", `${M.bucket}%`);
+    const { error } = await db.from("mt5_rate_limits").insert({ bucket: `${M.bucket}${reason ?? ""}`, hits: 0, window_start: new Date().toISOString() });
     if (error) return;
     const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-    await notifyOwners(reason ? `⏸️ الناسداك وقّف الدخول\n${reason}` : "▶️ الناسداك رجع يدوّر على صفقات");
+    await notifyOwners(reason ? `⏸️ ${M.name} وقّف الدخول\n${reason}` : `▶️ ${M.name} رجع يدوّر على صفقات`);
   } catch (e) { console.error("nas alert", e); }
 }
 
-export async function nasdaqTick(db: any): Promise<R> {
-  const { data: ctl } = await db.from("mt5_control").select("emergency_stop,nas_enabled,nas_lot,max_per_day").eq("id", 1).maybeSingle();
+export const nasdaqTick = (db: any) => indexTick(db, "US100");
+export const daxTick = (db: any) => indexTick(db, "GER30");
+
+async function indexTick(db: any, SYM: IndexSym): Promise<R> {
+  const M = META[SYM];
+  const { data: ctl } = await db.from("mt5_control").select(`emergency_stop,max_per_day,${M.on},${M.lot}`).eq("id", 1).maybeSingle();
   if (!ctl || ctl.emergency_stop) return { action: "idle", reason: "emergency_stop" };
-  if (ctl.nas_enabled !== true) return { action: "idle", reason: "nas_off" };
+  if (ctl[M.on] !== true) return { action: "idle", reason: `${SYM}_off` };
   const now = Date.now();
   if (inWeekendClose(now)) return { action: "idle", reason: "weekend" };
   if (fridayCutoff(now)) return { action: "wait", reason: "🛑 الجمعة بعد 19:30 UTC — ما في صفقات جديدة" };
-  const tb = nasTimeBlock(now);
+  const tb = M.time(now);
   if (tb) return { action: "wait", reason: tb };
   const cfg = getSymbolConfig(SYM);
 
@@ -50,9 +59,9 @@ export async function nasdaqTick(db: any): Promise<R> {
   const { data: st, error: stErr } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   const dataBlock = stErr ? "mt5_snapshot_stale" : entryDataBlock(st, now);
   if (dataBlock) return { action: "blocked", reason: dataBlock };
-  const spread = Number(st.payload?.spread_nas);
-  if (!Number.isFinite(spread)) { await alertOnce(db, "📏 سبريد الناسداك مو واصل من MT5 — حدّثي الإكسبيرت"); return { action: "blocked", reason: "nas_spread_unknown" }; }
-  if (spread > cfg.maxSpread) return { action: "wait", reason: `📏 سبريد الناسداك ${spread.toFixed(2)} > ${cfg.maxSpread}` };
+  const spread = Number(st.payload?.[M.spread]);
+  if (!Number.isFinite(spread)) { await alertOnce(db, SYM, `📏 سبريد ${M.name} مو واصل من MT5 — حدّثي الإكسبيرت`); return { action: "blocked", reason: `${SYM}_spread_unknown` }; }
+  if (spread > cfg.maxSpread) return { action: "wait", reason: `📏 سبريد ${M.name} ${spread.toFixed(2)} > ${cfg.maxSpread}` };
   const shock = scheduledPhase(now);
   if (shock?.phase === "shock") return { action: "wait", reason: `📰 صدمة الخبر — ${shock.why}` };
 
@@ -61,12 +70,13 @@ export async function nasdaqTick(db: any): Promise<R> {
     const [k1, k15, kh] = await Promise.all(["1m", "15m", "1h"].map((interval) => loadGoldKlines({ interval, maxAgeMs: ENTRY_MAX_AGE_MS, symbol: SYM })));
     c1 = k1!.rows.slice(0, -1); m15 = k15!.rows.slice(0, -1); h1 = kh!.rows.slice(0, -1); price = k1!.rows.at(-1)!.close;
   } catch {
-    await alertOnce(db, "⏳ شموع الناسداك (US100.INZO) ناقصة أو قديمة — تأكدي إن الرمز مفتوح والإكسبيرت محدّث");
-    return { action: "blocked", reason: "nas_candles_stale" };
+    await alertOnce(db, SYM, `⏳ شموع ${M.name} (${M.broker}) ناقصة أو قديمة — تأكدي إن الرمز مفتوح والإكسبيرت محدّث`);
+    return { action: "blocked", reason: `${SYM}_candles_stale` };
   }
-  await alertOnce(db, null);
+  await alertOnce(db, SYM, null);
 
   const { botPositions, swingTickets } = await import("@/lib/mt5-manager.server");
+  if (riskPositions((st.payload.positions as any[]) ?? []) >= MAX_RISK_POSITIONS) return { action: "wait", reason: `🛡️ صمام الحساب: ${MAX_RISK_POSITIONS} صفقات مفتوحة بمخاطرة` };
   const mine = (await botPositions(db, st.payload.positions as any[])).filter((p: any) => symbolOf(p.symbol) === SYM);
   const swings = await swingTickets(db);
   const swingOpen = mine.some((p: any) => swings.has(Number(p.ticket)));
@@ -75,7 +85,7 @@ export async function nasdaqTick(db: any): Promise<R> {
   const { count } = await db.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).eq("symbol", SYM).like("comment", "auto%").gte("created_at", day.toISOString());
   if ((count ?? 0) >= (ctl.max_per_day ?? 200)) return { action: "blocked", reason: "daily_limit" };
   const outcomes = (await readTicketOutcomes(db, st.payload, now)).filter((o) => o.symbol === SYM);
-  const lot = Math.min(0.01, Number(ctl.nas_lot ?? cfg.turboLot)) || 0.01;
+  const lot = Math.min(0.01, Number(ctl[M.lot] ?? cfg.turboLot)) || 0.01;
 
   let side: "long" | "short" | null = null, slPts = 0, tpPts = 0, tag = "", why = "";
   let swingWait = "";
@@ -83,7 +93,7 @@ export async function nasdaqTick(db: any): Promise<R> {
     const sw = swingSignal(m15, h1, price, { minSl: cfg.swingSlMin, maxSl: cfg.swingSlMax, slPad: cfg.swingSlBuffer, halfAbove: Infinity });
     swingWait = sw.reason;
     if (sw.side && !lossCooldown(outcomes, "SWING", sw.side, now, SYM)) {
-      const r = await aiReviewTrade({ symbol: SYM, side: sw.side, price, stop: sw.stop, target: sw.target, signalReason: `NASDAQ SWING 15m/1H: ${sw.reason}`, bars: m15, filter: h1, frame: "15m" });
+      const r = await aiReviewTrade({ symbol: SYM, side: sw.side, price, stop: sw.stop, target: sw.target, signalReason: `${SYM} SWING 15m/1H: ${sw.reason}`, bars: m15, filter: h1, frame: "15m" });
       if (r.approve) { side = sw.side; slPts = sw.slDist; tpPts = +(sw.slDist * 2.5).toFixed(2); tag = `SW ai${r.confidence}`; why = sw.reason; }
       else swingWait = `سوينغ رُفض AI: ${r.reason}`;
     }
@@ -92,7 +102,7 @@ export async function nasdaqTick(db: any): Promise<R> {
     if (turboOpen) return { action: "manage", reason: "turbo_open", swing: swingWait };
     const sig = symbolTurbo(c1, cfg);
     if (!sig.side) return { action: "wait", reason: sig.reason, swing: swingWait };
-    if (lossCooldown(outcomes, "TURBO", sig.side, now, SYM)) return { action: "wait", reason: "⏸️ تبريد 10 دقائق للناسداك بعد خسارة بنفس الاتجاه" };
+    if (lossCooldown(outcomes, "TURBO", sig.side, now, SYM)) return { action: "wait", reason: `⏸️ تبريد 10 دقائق لـ${M.name} بعد خسارة بنفس الاتجاه` };
     side = sig.side; slPts = sig.slPts; tpPts = sig.tpPts; tag = `ai${sig.tag}`; why = sig.reason;
   }
 

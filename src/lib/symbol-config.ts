@@ -2,10 +2,12 @@
 // settings, slots, cooldowns or stops. Pure functions only — server feeds broker bars.
 import { adx, atr, ema, rsi, type Side } from "@/lib/trading";
 
-export type BotSymbol = "XAUUSD" | "US100";
+export type BotSymbol = "XAUUSD" | "US100" | "GER30";
 
 export interface SymbolConfig {
   isNasdaq: boolean;
+  /** Index (NASDAQ or DAX): uses index-scale manager settings. */
+  isIndex: boolean;
   turboLot: number;
   swingLot: number;
   minAdx: number;
@@ -29,20 +31,29 @@ export interface SymbolConfig {
 /** Commands store the plain symbol; the EA/relay map it to the broker name (US100.INZO / XAUUSD.INZO). */
 export function symbolOf(s: string | null | undefined): BotSymbol {
   const u = String(s ?? "").toUpperCase();
+  if (u.includes("GER") || u.includes("DE40") || u.includes("DAX")) return "GER30";
   return u.includes("100") || u.includes("NAS") || u.includes("USTEC") ? "US100" : "XAUUSD";
 }
 
 export function getSymbolConfig(symbol: string): SymbolConfig {
+  if (symbolOf(symbol) === "GER30") {
+    return {
+      isNasdaq: false, isIndex: true, turboLot: 0.01, swingLot: 0.01, minAdx: 22, emaSpreadMin: 3.8, antiChaseAtrMult: 1.25,
+      turboSlBuffer: 3.0, turboSlMin: 20.0, turboSlMax: 38.0, turboBeTrigger: 28.0, turboBeOffset: 3.0,
+      turboTpMin: 50.0, turboTpMax: 95.0, swingSlMin: 40.0, swingSlMax: 75.0, swingSlBuffer: 3.0,
+      swingBeTrigger: 45.0, swingBeOffset: 3.0, maxSpread: 4.0,
+    };
+  }
   if (symbolOf(symbol) === "US100") {
     return {
-      isNasdaq: true, turboLot: 0.01, swingLot: 0.01, minAdx: 22, emaSpreadMin: 4.5, antiChaseAtrMult: 1.3,
+      isNasdaq: true, isIndex: true, turboLot: 0.01, swingLot: 0.01, minAdx: 22, emaSpreadMin: 4.5, antiChaseAtrMult: 1.3,
       turboSlBuffer: 4.0, turboSlMin: 25.0, turboSlMax: 45.0, turboBeTrigger: 32.0, turboBeOffset: 4.0,
       turboTpMin: 60.0, turboTpMax: 115.0, swingSlMin: 50.0, swingSlMax: 90.0, swingSlBuffer: 4.0,
       swingBeTrigger: 55.0, swingBeOffset: 4.0, maxSpread: 3.0,
     };
   }
   return {
-    isNasdaq: false, turboLot: 0.02, swingLot: 0.02, minAdx: 22, emaSpreadMin: 0.35, antiChaseAtrMult: 1.2,
+    isNasdaq: false, isIndex: false, turboLot: 0.02, swingLot: 0.02, minAdx: 22, emaSpreadMin: 0.35, antiChaseAtrMult: 1.2,
     turboSlBuffer: 0.3, turboSlMin: 2.2, turboSlMax: 3.8, turboBeTrigger: 3.0, turboBeOffset: 0.3,
     turboTpMin: 6.0, turboTpMax: 11.0, swingSlMin: 4.5, swingSlMax: 7.5, swingSlBuffer: 0.3,
     swingBeTrigger: 5.5, swingBeOffset: 0.5, maxSpread: 0.4,
@@ -55,6 +66,24 @@ export function nasTimeBlock(ms: number): string | null {
   if (m < 12 * 60 || m >= 20 * 60) return "الناسداك: خارج أوقات السيولة الأمريكية";
   if (m >= 13 * 60 + 30 && m < 13 * 60 + 35) return "الناسداك: أول 5 دقائق من افتتاح وول ستريت — ممنوع دخول";
   return null;
+}
+
+/** DAX hours (user rule): new entries only 06:30–14:30 UTC, never 07:00–07:05 UTC (Frankfurt opening). */
+export function daxTimeBlock(ms: number): string | null {
+  const d = new Date(ms), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  if (m < 6 * 60 + 30 || m >= 14 * 60 + 30) return "الداكس: خارج أوقات السيولة الأوروبية";
+  if (m >= 7 * 60 && m < 7 * 60 + 5) return "الداكس: أول 5 دقائق من افتتاح فرانكفورت — ممنوع دخول";
+  return null;
+}
+
+/** Account guard (user rule): at most 3 open positions still at risk across all symbols; stops moved to entry or better don't count. */
+export const MAX_RISK_POSITIONS = 3;
+export function riskPositions(positions: { type?: string; price_open?: number; sl?: number }[]): number {
+  return positions.filter((p) => {
+    const sl = Number(p.sl ?? 0), o = Number(p.price_open ?? 0);
+    if (!(sl > 0)) return true;
+    return p.type === "BUY" ? sl < o : sl > o;
+  }).length;
 }
 
 type Bar = { open: number; high: number; low: number; close: number; volume?: number };

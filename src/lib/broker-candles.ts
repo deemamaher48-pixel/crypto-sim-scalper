@@ -4,10 +4,11 @@ export type Kline = { time: number; open: number; high: number; low: number; clo
 const KEY: Record<string, string> = { "1m": "m1", "5m": "m5", "15m": "m15", "1h": "h1" };
 
 // NASDAQ bars ride in the same file under candles.nas = { m1|m5|m15|h1 } (one EA, one relay).
-export function parseBrokerCandles(payload: unknown, interval: string, nowMs: number, maxAgeMs: number, symbol: "XAUUSD" | "US100" = "XAUUSD"): Kline[] | null {
+export function parseBrokerCandles(payload: unknown, interval: string, nowMs: number, maxAgeMs: number, symbol: "XAUUSD" | "US100" | "GER30" = "XAUUSD"): Kline[] | null {
   const p0 = payload as { candles?: Record<string, unknown>; candles_at?: number } | null;
-  const nas = symbol === "US100" ? (p0?.candles?.["nas"] as Record<string, unknown> | undefined) : undefined;
-  const p = symbol === "US100" ? (nas && p0 ? { candles: nas, candles_at: p0.candles_at } : null) : p0;
+  const subKey = symbol === "US100" ? "nas" : symbol === "GER30" ? "dax" : null;
+  const sub = subKey ? (p0?.candles?.[subKey] as Record<string, unknown> | undefined) : undefined;
+  const p = subKey ? (sub && p0 ? { candles: sub, candles_at: p0.candles_at } : null) : p0;
   const key = KEY[interval];
   if (!p || !key || !p.candles) return null;
   if (!p.candles_at || nowMs - p.candles_at > maxAgeMs) return null;

@@ -56,6 +56,13 @@ export async function mt5AutoTick() {
     console.error("nasdaq tick", e);
     r.nas = { action: "error", reason: e instanceof Error ? e.message.slice(0, 120) : "nasdaq_error" };
   }
+  try {
+    const { daxTick } = await import("@/lib/mt5-nasdaq.server");
+    r.dax = await daxTick(db);
+  } catch (e) {
+    console.error("dax tick", e);
+    r.dax = { action: "error", reason: e instanceof Error ? e.message.slice(0, 120) : "dax_error" };
+  }
   await saveTick(db, r);
   return r;
 }

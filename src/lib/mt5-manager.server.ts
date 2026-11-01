@@ -97,8 +97,8 @@ export async function manageOpenPositions(db: any, allPositions: (MgrPos & { sym
     // Swing trades get their own slow management (break-even at +4); turbo rules would cut them early.
     const sw = swings.has(Number(p.ticket));
     const d: SwingDecision = sw
-      ? swingManage(p, px, !!partial?.length, swings.get(Number(p.ticket)), await bars15(sym), cfg.isNasdaq ? { firstPts: cfg.swingBeTrigger, beLock: cfg.swingBeOffset } : undefined)
-      : cfg.isNasdaq
+      ? swingManage(p, px, !!partial?.length, swings.get(Number(p.ticket)), await bars15(sym), cfg.isIndex ? { firstPts: cfg.swingBeTrigger, beLock: cfg.swingBeOffset } : undefined)
+      : cfg.isIndex
         ? manageDecision(p, rows, !!partial?.length, ageSec, cfg.turboBeTrigger, { move: p.type === "BUY" ? px - p.price_open : p.price_open - px, cap: cfg.turboBeTrigger, beLock: cfg.turboBeOffset, exitMin: 15 })
         : manageDecision(p, rows, !!partial?.length, ageSec);
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
