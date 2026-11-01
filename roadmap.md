@@ -1,4 +1,6 @@
 # Roadmap
+- [x] NASDAQ US100 alongside gold on the same EA: isolated settings/slots/cooldowns, 12–20 UTC hours, dashboard switches (71 tests pass).
+- [ ] Verify NASDAQ live: needs the new EA + relay installed on the VPS and the market open.
 - [x] Stage 1: block new entries on disconnected/missing/over-one-minute account or candle data; isolate ticket-based TURBO outcomes from SWING/manual trades and test recovery (63 tests pass).
 - [ ] Verify Stage 1 against a new demo broker fill after deployment and market reopening; blocked by stale VPS snapshot and closed weekend market.
 - [x] Apply and test earlier TURBO protection, partial profit and unchanged SWING management.
