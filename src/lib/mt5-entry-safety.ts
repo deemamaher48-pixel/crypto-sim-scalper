@@ -2,7 +2,7 @@ export const ENTRY_MAX_AGE_MS = 60_000;
 export const LOSS_COOLDOWN_MS = 10 * 60_000;
 export type BotStrategy = "TURBO" | "SWING";
 export type TradeSide = "long" | "short";
-export type TicketOutcome = { ticket: number; strategy: BotStrategy; side: TradeSide; pnl: number; observedAt: number };
+export type TicketOutcome = { ticket: number; strategy: BotStrategy; side: TradeSide; pnl: number; observedAt: number; symbol?: "XAUUSD" | "US100" };
 
 /** Fail closed: a heartbeat alone never proves that account positions or candles are usable. */
 export function entryDataBlock(snapshot: { updated_at?: string; payload?: unknown } | null, now: number): string | null {
@@ -21,6 +21,6 @@ export function strategyOf(comment: string): BotStrategy | null {
 }
 
 /** Every recent losing ticket retains its own window; another strategy or a later win cannot erase it. */
-export function lossCooldown(outcomes: TicketOutcome[], strategy: BotStrategy, side: TradeSide, now: number): boolean {
-  return outcomes.some(o => o.strategy === strategy && o.side === side && o.pnl < 0 && now >= o.observedAt && now - o.observedAt < LOSS_COOLDOWN_MS);
+export function lossCooldown(outcomes: TicketOutcome[], strategy: BotStrategy, side: TradeSide, now: number, symbol: "XAUUSD" | "US100" = "XAUUSD"): boolean {
+  return outcomes.some(o => (o.symbol ?? "XAUUSD") === symbol && o.strategy === strategy && o.side === side && o.pnl < 0 && now >= o.observedAt && now - o.observedAt < LOSS_COOLDOWN_MS);
 }

@@ -1,3 +1,4 @@
+import { symbolOf } from "@/lib/symbol-config";
 import { strategyOf, type TicketOutcome } from "@/lib/mt5-entry-safety";
 
 /** Broker profits only. Persist first observation once per position; never use balance changes as a closure. */
@@ -8,7 +9,7 @@ export async function readTicketOutcomes(db: any, payload: unknown, now: number)
   const entries: any[] = [];
   const since = new Date(now - 7 * 86_400_000).toISOString();
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await db.from("mt5_commands").select("id,action,comment,result,created_at")
+    const { data, error } = await db.from("mt5_commands").select("id,action,symbol,comment,result,created_at")
       .in("action", ["BUY", "SELL"]).eq("status", "executed").like("comment", "auto%")
       .gte("created_at", since).order("created_at", { ascending: true }).order("id", { ascending: true }).range(offset, offset + 499);
     if (error) throw error;
@@ -39,11 +40,12 @@ export async function readTicketOutcomes(db: any, payload: unknown, now: number)
     if (saveError) throw saveError;
     known.set(bucket, at);
   }
+  const symOf = new Map(entries.map(e => [Number(e.result?.ticket), symbolOf(e.symbol)] as const));
   return [...known].flatMap<TicketOutcome>(([bucket, at]) => {
     const [, tk, strategy, side, profit] = bucket.split(":");
     const ticket = Number(tk), pnl = Number(profit), observedAt = Date.parse(at);
     if (!(ticket > 0) || !Number.isFinite(pnl) || !Number.isFinite(observedAt) ||
       (strategy !== "TURBO" && strategy !== "SWING") || (side !== "long" && side !== "short")) return [];
-    return [{ ticket, strategy, side, pnl, observedAt }];
+    return [{ ticket, strategy, side, pnl, observedAt, symbol: symOf.get(ticket) ?? "XAUUSD" }];
   }).sort((a, b) => a.observedAt - b.observedAt || a.ticket - b.ticket);
 }
