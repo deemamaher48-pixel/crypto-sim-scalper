@@ -4,7 +4,7 @@ import { getSymbolConfig, symbolOf } from "@/lib/symbol-config";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { TELEGRAM_SYMBOLS, SYMBOL_LABELS, SYMBOL_COLUMNS, parseSymbolSwitch, symbolEnabled } from "@/lib/mt5-telegram-controls";
 
-type Kb = { text: string; callback_data: string }[][];
+type Kb = { text: string; callback_data: string; style?: "success" | "danger" | "primary" }[][];
 async function db() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as unknown as { from: (t: string) => any };
@@ -64,8 +64,8 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     note ? `\n📝 ${note}` : "",
   ].join("\n");
   const kb: Kb = [
-    TELEGRAM_SYMBOLS.map((s) => ({ text: `${symbolEnabled(c, s) ? "⏸️" : "▶️"} ${SYMBOL_LABELS[s]}`, callback_data: `mt5:symbol:${s}:${symbolEnabled(c, s) ? "0" : "1"}` })),
-    [{ text: `🥇 شراء يدوي ${c.lot}`, callback_data: "mt5:buy" }, { text: `🥇 بيع يدوي ${c.lot}`, callback_data: "mt5:sell" }],
+    TELEGRAM_SYMBOLS.map((s) => ({ text: `${symbolEnabled(c, s) && !c.emergency_stop ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}`, style: symbolEnabled(c, s) && !c.emergency_stop ? "success" : "danger", callback_data: `mt5:symbol:${s}:${symbolEnabled(c, s) ? "0" : "1"}` })),
+    [{ text: `🟢 شراء يدوي ${c.lot}`, style: "success", callback_data: "mt5:buy" }, { text: `🔴 بيع يدوي ${c.lot}`, style: "danger", callback_data: "mt5:sell" }],
     [{ text: "❌ إغلاق الرموز الثلاثة", callback_data: "mt5:closeall" }, { text: "🔒 تأمين الرموز الثلاثة", callback_data: "mt5:be" }],
     [{ text: "🛡️ اللوت والمخاطر", callback_data: "mt5:risk" }, { text: "🔄 الاستراتيجية", callback_data: "mt5:strat" }],
     [{ text: "🧾 سجل العمليات", callback_data: "mt5:history" }],
