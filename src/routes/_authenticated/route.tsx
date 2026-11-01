@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { LayoutDashboard, LogOut } from "lucide-react";
+import { History, LayoutDashboard, LogOut } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -15,6 +15,7 @@ export const Route = createFileRoute("/_authenticated")({
 
 const nav = [
   { to: "/dashboard", label: "لوحة الذهب", icon: LayoutDashboard },
+  { to: "/operations", label: "سجل العمليات", icon: History },
 ] as const;
 
 function Shell() {
@@ -38,6 +39,8 @@ function Shell() {
               <Link
                 key={n.to}
                 to={n.to}
+                aria-label={n.label}
+                title={n.label}
                 className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
                 activeProps={{ className: "bg-accent text-foreground" }}
               >
