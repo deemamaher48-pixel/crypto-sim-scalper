@@ -37,7 +37,7 @@ describe("multi-symbol isolation", () => {
     expect(lossCooldown(o, "TURBO", "long", at(14, 5), "XAUUSD")).toBe(false);
   });
   it("NASDAQ 0.01 secures at +32 points with entry +4", () => {
-    const p = { ticket: 1, type: "BUY" as const, volume: 0.01, price_open: 20000, sl: 19970, tp: 20075, profit: 3 };
+    const p = { ticket: 1, type: "BUY" as const, volume: 0.01, price_open: 20000, sl: 19960, tp: 20100, profit: 3 };
     const flat = Array.from({ length: 30 }, () => ({ open: 20000, high: 20001, low: 19999, close: 20000 }));
     expect(manageDecision(p, flat, false, 600, 32, { move: 31, cap: 32, beLock: 4, exitMin: 15 }).action).toBe("hold");
     expect(manageDecision(p, flat, false, 600, 32, { move: 32, cap: 32, beLock: 4, exitMin: 15 })).toMatchObject({ action: "BREAKEVEN", sl: 20004 });
