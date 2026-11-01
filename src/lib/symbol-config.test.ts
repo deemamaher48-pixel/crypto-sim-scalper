@@ -49,3 +49,27 @@ describe("multi-symbol isolation", () => {
     expect(parseBrokerCandles({ candles_at: 1000, candles: { m1: rows } }, "1m", 1000, 60_000, "US100")).toBeNull();
   });
 });
+
+import { daxTimeBlock, riskPositions } from "@/lib/symbol-config";
+describe("DAX GER30", () => {
+  const t = (h: number, m: number) => Date.UTC(2026, 10, 2, h, m);
+  it("maps GER30 names and uses DAX stops", () => {
+    expect(symbolOf("GER30.INZO")).toBe("GER30");
+    const c = getSymbolConfig("GER30");
+    expect([c.turboSlMin, c.turboSlMax, c.turboBeTrigger, c.turboTpMin, c.turboTpMax]).toEqual([20, 38, 28, 50, 95]);
+  });
+  it("trades 06:30–14:30 UTC except 07:00–07:05", () => {
+    expect(daxTimeBlock(t(6, 29))).not.toBeNull();
+    expect(daxTimeBlock(t(6, 30))).toBeNull();
+    expect(daxTimeBlock(t(7, 2))).not.toBeNull();
+    expect(daxTimeBlock(t(7, 5))).toBeNull();
+    expect(daxTimeBlock(t(14, 30))).not.toBeNull();
+  });
+  it("account guard ignores break-even positions", () => {
+    expect(riskPositions([{ type: "BUY", price_open: 100, sl: 98 }, { type: "SELL", price_open: 100, sl: 100 }, { type: "BUY", price_open: 100, sl: 101 }])).toBe(1);
+  });
+  it("reads DAX candles from candles.dax", () => {
+    const rows = Array.from({ length: 25 }, (_, i) => [i, 19000, 19010, 18990, 19005, 1]);
+    expect(parseBrokerCandles({ candles_at: 1000, candles: { m1: [], dax: { m1: rows } } }, "1m", 1000, 60_000, "GER30")?.[0]?.close).toBe(19005);
+  });
+});
