@@ -1,5 +1,8 @@
 // Telegram owner panel for the MT5 bridge: queues commands into mt5_commands (same path as the auto-bot).
 // Risk settings (lot, TP/SL points, daily cap) live in mt5_control and are shared with the auto-bot.
+import { getSymbolConfig, symbolOf } from "@/lib/symbol-config";
+import { parseBrokerCandles } from "@/lib/broker-candles";
+import { TELEGRAM_SYMBOLS, SYMBOL_LABELS, SYMBOL_COLUMNS, parseSymbolSwitch, symbolEnabled } from "@/lib/mt5-telegram-controls";
 
 type Kb = { text: string; callback_data: string }[][];
 async function db() {
@@ -16,8 +19,9 @@ const back = [{ text: "🔙 رجوع للوحة", callback_data: "mt5" }];
 const mark = (on: boolean, t: string) => `${on ? "✅ " : ""}${t}`;
 
 async function control() {
-  const { data } = await (await db()).from("mt5_control").select("*").eq("id", 1).single();
-  return data as { emergency_stop: boolean; strategy: string; lot: number; tp_points: number; sl_points: number; max_per_day: number; max_lot: number };
+  const { data, error } = await (await db()).from("mt5_control").select("*").eq("id", 1).single();
+  if (error || !data) throw new Error("تعذّر قراءة إعدادات الحساب");
+  return data as { emergency_stop: boolean; strategy: string; lot: number; tp_points: number; sl_points: number; max_per_day: number; max_lot: number; gold_enabled: boolean; nas_enabled: boolean; dax_enabled: boolean; nas_lot: number; dax_lot: number };
 }
 
 export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }> {
@@ -29,35 +33,46 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const [c, { data: st }, { data: cmds }, { count }, { data: first }] = await Promise.all([
     control(),
     d.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
-    d.from("mt5_commands").select("action,status,lot,ticket,result,created_at").eq("status", "executed").order("created_at", { ascending: false }).limit(4),
+    d.from("mt5_commands").select("action,symbol,status,lot,ticket,result,created_at").order("created_at", { ascending: false }).limit(8),
     d.from("mt5_commands").select("id", { count: "exact", head: true }).in("action", ["BUY", "SELL"]).eq("status", "executed").gte("created_at", day.toISOString()),
     d.from("mt5_commands").select("comment").like("comment", "%bal:%").gte("created_at", day.toISOString()).order("created_at", { ascending: true }).limit(1),
   ]);
   const startFromReset = day > day0;
   const p = st?.payload ?? {};
   const pos: any[] = Array.isArray(p.positions) ? p.positions : [];
-  const posLines = pos.map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${x.volume} @ ${x.price_open}  ${Number(x.profit) >= 0 ? "🟢 +" : "🔴 "}${x.profit}$`).join("\n") || "لا يوجد — بانتظار فرصة";
+  const posLines = pos.slice(0, 12).map((x) => `${SYMBOL_LABELS[symbolOf(x.symbol)]} #${x.ticket}\n${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${x.volume} @ ${x.price_open}  ${Number(x.profit) >= 0 ? "+" : ""}${Number(x.profit).toFixed(2)}$`).join("\n") || "لا يوجد — بانتظار فرصة";
   // Clean history: only executed commands, no technical errors or failed retries.
-  const lines = (cmds ?? []).map((x: any) => `${String(x.created_at).slice(11, 16)}  ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""}`).join("\n") || "لا يوجد";
+  const lines = (cmds ?? []).map((x: any) => `${String(x.created_at).slice(11, 16)} UTC ${SYMBOL_LABELS[symbolOf(x.symbol)]} ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""} ${STATUS_AR[x.status] ?? x.status}`).join("\n") || "لا يوجد";
   const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
   const dayPl = p.balance != null && Number.isFinite(startBal) ? +(Number(p.balance) - startBal).toFixed(2) : null;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
+  const symbols = TELEGRAM_SYMBOLS.map((s) => {
+    const cfg = getSymbolConfig(s), sp = p[s === "US100" ? "spread_nas" : s === "GER30" ? "spread_dax" : "spread"];
+    const lot = s === "US100" ? c.nas_lot : s === "GER30" ? c.dax_lot : c.lot;
+    const bars = parseBrokerCandles(p, "1m", Date.now(), 60_000, s);
+    const status = !symbolEnabled(c, s) ? "⏸️ متوقف" : c.emergency_stop ? "🛑 إيقاف عام" : "✅ مفعّل";
+    return `${SYMBOL_LABELS[s]} ${status}\nلوت ${lot} · سبريد ${typeof sp === "number" ? sp.toFixed(2) : "—"} · مفتوح ${pos.filter((x) => symbolOf(x.symbol) === s).length}\nستوب ${cfg.turboSlMin}–${cfg.turboSlMax} · هدف ${cfg.turboTpMin}–${cfg.turboTpMax} · ${bars ? "🕯️ واصلة" : "⚠️ شموع قديمة/ناقصة"}${s === "US100" ? "\n12:00–20:00 UTC" : s === "GER30" ? "\n06:30–14:30 UTC" : ""}`;
+  });
+  const floating = pos.reduce((sum, x) => sum + Number(x.profit ?? 0), 0);
   const text = [
-    `🥇 ذهب MT5  ${c.emergency_stop ? "⏸️ متوقف" : "🟢 شغّال"}  ${age != null && age < 120 ? "📡 متصل" : "🟠 غير متصل"}`,
+    `📊 لوحة MT5  ${c.emergency_stop ? "⏸️ إيقاف عام" : "🟢 شغّال"}  ${age != null && age < 60 && p.connected !== false ? "📡 متصل" : "🟠 غير متصل"}`,
     "━━━━━━━━━━━━━━",
     p.balance != null ? `💰 ${p.balance}$${dayPl != null ? `   اليوم: ${dayPl >= 0 ? "🟢 +" : "🔴 "}${dayPl}$` : ""}` : "💰 الرصيد غير متوفر",
-    `${c.strategy === "TURBO_SCALP_1M" ? "⚡ تيربو ذكي" : "🎯 قناص + AI"}  |  لوت ${c.lot}  |  🎯${c.tp_points} 🛑${c.sl_points}`,
+    `الإيكويتي: ${p.equity ?? "—"}$ · العائم: ${floating.toFixed(2)}$`,
+    `${c.strategy === "TURBO_SCALP_1M" ? "⚡ تيربو ذكي" : "🎯 قناص + AI"} · 🌊 سوينغ`,
     `📅 صفقات اليوم: ${count ?? 0}`,
     "━━━━━━━━━━━━━━",
+    symbols.join("\n\n"), "━━━━━━━━━━━━━━",
     "📊 مفتوحة:", posLines,
     "", "🧾 آخر العمليات:", lines,
     note ? `\n📝 ${note}` : "",
   ].join("\n");
   const kb: Kb = [
-    [{ text: `🟢 شراء ${c.lot}`, callback_data: "mt5:buy" }, { text: `🔴 بيع ${c.lot}`, callback_data: "mt5:sell" }],
-    [{ text: "❌ إغلاق الكل", callback_data: "mt5:closeall" }, { text: "🔒 تأمين على الدخول", callback_data: "mt5:be" }],
+    TELEGRAM_SYMBOLS.map((s) => ({ text: `${symbolEnabled(c, s) ? "⏸️" : "▶️"} ${SYMBOL_LABELS[s]}`, callback_data: `mt5:symbol:${s}:${symbolEnabled(c, s) ? "0" : "1"}` })),
+    [{ text: `🥇 شراء يدوي ${c.lot}`, callback_data: "mt5:buy" }, { text: `🥇 بيع يدوي ${c.lot}`, callback_data: "mt5:sell" }],
+    [{ text: "❌ إغلاق الرموز الثلاثة", callback_data: "mt5:closeall" }, { text: "🔒 تأمين الرموز الثلاثة", callback_data: "mt5:be" }],
     [{ text: "🛡️ اللوت والمخاطر", callback_data: "mt5:risk" }, { text: "🔄 الاستراتيجية", callback_data: "mt5:strat" }],
-    [{ text: c.emergency_stop ? "▶️ تشغيل البوت" : "⏸️ إيقاف البوت", callback_data: "mt5:stop" }, { text: "🔃 تحديث", callback_data: "mt5" }],
+    [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⏸️ إيقاف عام", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "📡 فحص الرموز", callback_data: "mt5:health" }, { text: "🔃 تحديث", callback_data: "mt5" }],
   ];
   return { text, kb };
 }
@@ -85,24 +100,37 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
   const d = await db();
   const now = new Date().toISOString();
   const [k, v] = a.split(":");
+  if (k === "symbol") {
+    const change = parseSymbolSwitch(a);
+    if (!change) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");
+    const col = SYMBOL_COLUMNS[change.symbol];
+    const { data, error } = await d.from("mt5_control").update({ [col]: change.enabled, updated_at: now }).eq("id", 1).select(col).single();
+    if (error || data?.[col] !== change.enabled) throw new Error("ما انحفظ تغيير الرمز");
+    return mt5Panel(`${SYMBOL_LABELS[change.symbol]} ${change.enabled ? "✅ تم تفعيله" : "⏸️ تم إيقاف دخوله"}`);
+  }
   if (k === "risk") return riskPanel();
-  if (["lot", "tp", "sl", "max"].includes(k!) && v) {
+  if (k && ["lot", "tp", "sl", "max"].includes(k) && v) {
     const n = Number(v);
     const ok = { lot: LOTS, tp: TPS, sl: SLS, max: [10, 50, 200] }[k as "lot"].includes(n);
     if (!ok) return riskPanel("⚠️ قيمة غير مسموحة");
     const col = { lot: "lot", tp: "tp_points", sl: "sl_points", max: "max_per_day" }[k as "lot"];
-    await d.from("mt5_control").update({ [col]: n, updated_at: now }).eq("id", 1);
+    const { error } = await d.from("mt5_control").update({ [col]: n, updated_at: now }).eq("id", 1);
+    if (error) throw new Error("ما انحفظت الإعدادات");
     return riskPanel("✅ تم الحفظ");
   }
   if (k === "stop") {
     const c = await control();
-    await d.from("mt5_control").update({ emergency_stop: !c.emergency_stop, updated_at: now }).eq("id", 1);
-    return mt5Panel(!c.emergency_stop ? "⏸️ تم إيقاف البوت التلقائي (الإغلاق ما زال متاح)" : "▶️ البوت رجع يشتغل ويفحص السوق كل دقيقة");
+    if (v && v !== "0" && v !== "1") return mt5Panel("⚠️ زر غير صالح");
+    const stop = v ? v === "1" : !c.emergency_stop;
+    const { error } = await d.from("mt5_control").update({ emergency_stop: stop, updated_at: now }).eq("id", 1);
+    if (error) throw new Error("ما انحفظ الإيقاف العام");
+    return mt5Panel(stop ? "⏸️ تم إيقاف الدخول التلقائي للرموز الثلاثة (الإغلاق ما زال متاح)" : "▶️ رجع التشغيل حسب مفاتيح الرموز وأوقاتها");
   }
   if (k === "strat") {
     const c = await control();
     const next = c.strategy === "TURBO_SCALP_1M" ? "SNIPER_1M" : "TURBO_SCALP_1M";
-    await d.from("mt5_control").update({ strategy: next, updated_at: now }).eq("id", 1);
+    const { error } = await d.from("mt5_control").update({ strategy: next, updated_at: now }).eq("id", 1);
+    if (error) throw new Error("ما انحفظت الاستراتيجية");
     return mt5Panel(next === "TURBO_SCALP_1M" ? "⚡ صارت الاستراتيجية: تيربو سريع" : "🎯 صارت الاستراتيجية: قناص + ذكاء اصطناعي");
   }
   if (k === "buy" || k === "sell") {
@@ -114,7 +142,9 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
     const { loadGoldKlines } = await import("@/functions/gold.functions");
     const kl = await loadGoldKlines({ interval: "1m" }).catch(() => null);
     if (!kl) return mt5Panel("⚠️ شموع إنزو ما عم توصل هلق — الأمر ما انبعت. تأكدي إن SimpleBridge الجديد شغال.");
-    const price = kl.rows[kl.rows.length - 1]!.close;
+    const last = kl.rows.at(-1);
+    if (!last) return mt5Panel("⚠️ لا يوجد سعر — الأمر ما انبعت");
+    const price = last.close;
     const dir = k === "buy" ? 1 : -1;
     const sl = +(price - dir * c.sl_points).toFixed(2), tp = +(price + dir * c.tp_points).toFixed(2);
     const { data, error } = await d.from("mt5_commands").insert({
@@ -127,9 +157,9 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
   if (k === "closeall" || k === "be") {
     // ticket 0 = every XAUUSD position inside MT5 (EA loops them), so it works even without known tickets.
     const exp = new Date(Date.now() + 60_000).toISOString();
-    const { error } = await d.from("mt5_commands").insert({ action: k === "be" ? "BREAKEVEN" : "CLOSE", symbol: "XAUUSD", ticket: 0, status: "pending", comment: `telegram ${k}`, expires_at: exp });
+    const { error } = await d.from("mt5_commands").insert(TELEGRAM_SYMBOLS.map((symbol) => ({ action: k === "be" ? "BREAKEVEN" : "CLOSE", symbol, ticket: 0, status: "pending", comment: `telegram ${k}`, expires_at: exp })));
     if (error) return mt5Panel(`⚠️ ما انبعت الأمر: ${error.message}`);
-    return mt5Panel(k === "be" ? "🔒 انبعت تأمين على الدخول لكل صفقات الذهب" : "❌ انبعت إغلاق لكل صفقات الذهب — اضغطي 🔃 تحديث بعد ثواني");
+    return mt5Panel(k === "be" ? "🔒 انبعت طلب تأمين للرموز الثلاثة — التنفيذ بانتظار رد MT5" : "❌ انبعت طلب إغلاق للرموز الثلاثة — اضغطي 🔃 تحديث لتشوفي التنفيذ");
   }
   return mt5Panel();
 }
