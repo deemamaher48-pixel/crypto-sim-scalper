@@ -34,7 +34,11 @@ export function swingTimeBlock(ms: number): string | null {
   return null;
 }
 
-export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
+/** Per-symbol stop limits (NASDAQ uses its own points; gold keeps the SWING defaults). */
+export type SwingLimits = { minSl: number; maxSl: number; slPad: number; halfAbove: number };
+const GOLD_LIM: SwingLimits = { minSl: SWING.minSl, maxSl: SWING.maxSl, slPad: SWING.slPad, halfAbove: SWING.halfAbove };
+
+export function swingSignal(m15: Bar[], h1: Bar[], price: number, lim: SwingLimits = GOLD_LIM): SwingSignal {
   const t = h1TrendInfo(h1);
   if (!t) return { side: null, reason: "سوينغ: لا ترند واضح على الساعة" };
   const n = m15.length - 1;
@@ -56,12 +60,12 @@ export function swingSignal(m15: Bar[], h1: Bar[], price: number): SwingSignal {
   if (!path) return { side: null, reason: "سوينغ: بانتظار ارتداد EMA21 أو كسر 10 شموع" };
   const w = m15.slice(n - SWING.slBars + 1, n + 1);
   const ext = long ? Math.min(...w.map((k) => k.low)) : Math.max(...w.map((k) => k.high));
-  const raw = Math.abs(price - ext) + SWING.slPad;
-  if (raw > SWING.maxSl) return { side: null, reason: `سوينغ: الستوب ${raw.toFixed(2)} أكبر من ${SWING.maxSl} — تخطي` };
-  const slDist = +Math.max(SWING.minSl, raw).toFixed(2);
+  const raw = Math.abs(price - ext) + lim.slPad;
+  if (raw > lim.maxSl) return { side: null, reason: `سوينغ: الستوب ${raw.toFixed(2)} أكبر من ${lim.maxSl} — تخطي` };
+  const slDist = +Math.max(lim.minSl, raw).toFixed(2);
   const tpDist = +(slDist * SWING.rr).toFixed(2);
   return {
-    side: t.side, slDist, half: slDist > SWING.halfAbove, fresh: false, path,
+    side: t.side, slDist, half: slDist > lim.halfAbove, fresh: false, path,
     stop: long ? price - slDist : price + slDist,
     target: long ? price + tpDist : price - tpDist,
     reason: `سعر الساعة ${long ? "فوق" : "تحت"} EMA50 + ${path === "PB" ? "ارتداد EMA21" : "كسر 10 شموع"} | RSI ${r.toFixed(0)} ADX ${a.toFixed(0)} | ستوب ${slDist} هدف ${tpDist}`,
