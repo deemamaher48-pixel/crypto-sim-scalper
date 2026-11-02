@@ -15,7 +15,8 @@ const ACT_AR: Record<string, string> = { BUY: "🟢 شراء", SELL: "🔴 بي�
 export const LOTS = [0.01, 0.02, 0.05, 0.1];
 export const TPS = [1.5, 2.5, 4, 6];
 export const SLS = [2, 2.75, 4, 6];
-const back = [{ text: "🔙 رجوع للوحة", callback_data: "mt5" }];
+const back = [{ text: "🏠 رجوع للوحة", callback_data: "mt5" }];
+const LINE = "━━━━━━━━━━━━━━";
 const mark = (on: boolean, t: string) => `${on ? "✅ " : ""}${t}`;
 
 async function control() {
@@ -39,7 +40,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const startFromReset = day > day0;
   const p = st?.payload ?? {};
   const pos: any[] = Array.isArray(p.positions) ? p.positions : [];
-  const posLines = pos.slice(0, 12).map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${SYMBOL_LABELS[symbolOf(x.symbol)]} ${x.volume}  ·  ${Number(x.profit) >= 0 ? "✅ +" : "🔻 "}${Number(x.profit).toFixed(2)}$\n   دخول ${x.price_open}${Number(x.sl) > 0 ? `  ·  ستوب ${x.sl}` : ""}  ·  #${x.ticket}`).join("\n") || "   لا يوجد — بانتظار فرصة 🎯";
+  const posLines = pos.slice(0, 12).map((x) => `${SYMBOL_LABELS[symbolOf(x.symbol)]} ${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ┃ 📦 ${x.volume}\n   ${Number(x.profit) >= 0 ? "💚 +" : "🔻 "}${Number(x.profit).toFixed(2)}$ ┃ 🎯 ${x.price_open}${Number(x.sl) > 0 ? ` ┃ 🛑 ${x.sl}` : ""}\n   🎫 ${x.ticket}`).join("\n\n") || "   ولا صفقة — ناطر فرصة 🎯";
   const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
   // Real profit only (user rule): sum of today's closed broker deals from the EA; no balance-diff guesses.
   const deals: any[] = Array.isArray(p.deals) ? p.deals : [];
@@ -55,37 +56,38 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     const mp = marketPhase(s as any, nowSec);
     const n = pos.filter((x) => symbolOf(x.symbol) === s).length;
     return [
-      `${on ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}${n ? `  ·  📂 ${n} مفتوحة` : ""}`,
+      `${on ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}${n ? ` ┃ 📂 ${n} مفتوحة` : ""}`,
       `   🕒 ${mp.label}`,
-      `   📦 ${s === "XAUUSD" ? "لوت حسب مخاطرة 1%" : "لوت 1 ثابت"}  ·  سبريد ${typeof sp === "number" ? sp.toFixed(2) : "—"}${bars ? "" : "  ·  ⚠️ شموع ناقصة"}`,
+      `   📦 ${s === "XAUUSD" ? "مخاطرة 1%" : "لوت 1 ثابت"} ┃ 📏 ${typeof sp === "number" ? sp.toFixed(2) : "—"}${bars ? "" : " ┃ ⚠️ شموع ناقصة"}`,
     ].join("\n");
   });
   const floating = pos.reduce((sum, x) => sum + Number(x.profit ?? 0), 0);
   const online = age != null && age < 60 && p.connected !== false;
   const bm = (c as any).brain_mode;
   const sign = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}$`;
-  const line = "┄┄┄┄┄┄┄┄┄┄┄┄┄┄";
+  const line = LINE;
   const text = [
-    "🧠 MT5 X DIAB",
-    `${c.emergency_stop ? "⏸️ متوقف" : bm === "live" ? "🟢 تداول حي" : bm === "off" ? "⏸️ متوقف" : "👁️ مراقبة بس"}  ·  ${online ? "📡 متصل" : "🟠 غير متصل"}`,
+    "👑 MT5 X DIAB ┃ لوحة التحكم",
+    `${c.emergency_stop ? "⏸️ متوقف" : bm === "live" ? "🟢 تداول حي" : bm === "off" ? "⏸️ متوقف" : "👁️ مراقبة بس"} ┃ ${online ? "📡 متصل" : "🟠 غير متصل"}`,
     line,
-    p.balance != null ? `💰 الرصيد      ${Number(p.balance).toFixed(2)}$` : "💰 الرصيد      —",
-    `📈 الإيكويتي   ${p.equity != null ? Number(p.equity).toFixed(2) + "$" : "—"}`,
-    `🌊 العائم        ${sign(floating)}`,
-    `📅 ربح اليوم    ${dayPl > 0 ? "🟢" : dayPl < 0 ? "🔴" : "⚪"} ${sign(dayPl)}  ·  ${deals.length} مسكّرة`,
+    p.balance != null ? `🏦 الرصيد: ${Number(p.balance).toFixed(2)}$` : "🏦 الرصيد: —",
+    `📈 الإيكويتي: ${p.equity != null ? Number(p.equity).toFixed(2) + "$" : "—"}`,
+    `🌊 العائم: ${sign(floating)}`,
+    `📅 اليوم: ${dayPl > 0 ? "🟢" : dayPl < 0 ? "🔴" : "⚪"} ${sign(dayPl)} ┃ ${deals.length} مسكّرة`,
     line,
     symbols.join("\n\n"),
     line,
     "📂 الصفقات المفتوحة",
+    "",
     posLines,
-    note ? `${line}\n📝 ${note}` : "",
+    note ? `${line}\n💬 ${note}` : "",
   ].filter(Boolean).join("\n");
   const kb: Kb = [
     TELEGRAM_SYMBOLS.map((s) => ({ text: `${symbolEnabled(c, s) && !c.emergency_stop ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}`, style: symbolEnabled(c, s) && !c.emergency_stop ? "success" : "danger", callback_data: `mt5:symbol:${s}:${symbolEnabled(c, s) ? "0" : "1"}` })),
-    [{ text: bm === "live" ? "👁️ حوّل لمراقبة" : "🟢 شغّل التداول الحي", style: bm === "live" ? "primary" : "success", callback_data: `mt5:brain:${bm === "live" ? "shadow" : "live"}` }],
+    [{ text: bm === "live" ? "👁️ تحويل لمراقبة" : "🚀 تشغيل التداول الحي", style: bm === "live" ? "primary" : "success", callback_data: `mt5:brain:${bm === "live" ? "shadow" : "live"}` }],
     [{ text: `🟢 شراء يدوي ${c.lot}`, style: "success", callback_data: "mt5:buy" }, { text: `🔴 بيع يدوي ${c.lot}`, style: "danger", callback_data: "mt5:sell" }],
     [{ text: "❌ سكّر الكل", style: "danger", callback_data: "mt5:closeall" }, { text: "🔒 أمّن الكل", callback_data: "mt5:be" }],
-    [{ text: "🧾 السجل", callback_data: "mt5:history" }, { text: "📡 الفحص", callback_data: "mt5:health" }, { text: "🛡️ اليدوي", callback_data: "mt5:risk" }],
+    [{ text: "🧾 السجل", callback_data: "mt5:history" }, { text: "📡 الفحص", callback_data: "mt5:health" }, { text: "⚙️ اليدوي", callback_data: "mt5:risk" }],
     [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⛔ إيقاف طوارئ", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "🔃 تحديث", callback_data: "mt5" }],
   ];
   return { text, kb };
@@ -97,20 +99,20 @@ export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
     .order("created_at", { ascending: false }).limit(15);
   if (error) throw new Error("تعذّر قراءة سجل العمليات");
   const lines = (data ?? []).map((x: any) => [
-    `${String(x.created_at).slice(0, 10)} · ${String(x.created_at).slice(11, 16)} UTC`,
-    `${SYMBOL_LABELS[symbolOf(x.symbol)]} ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ${x.lot}` : ""}`,
-    `${STATUS_AR[x.status] ?? x.status}${x.ticket ? ` · #${x.ticket}` : ""}`,
-  ].join("\n")).join("\n\n") || "لا توجد عمليات مسجلة";
+    `${SYMBOL_LABELS[symbolOf(x.symbol)]} ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ┃ 📦 ${x.lot}` : ""}`,
+    `   ${STATUS_AR[x.status] ?? x.status}${x.ticket ? ` ┃ 🎫 ${x.ticket}` : ""}`,
+    `   🕒 ${new Date(x.created_at).toLocaleString("en-GB", { timeZone: "Asia/Damascus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`,
+  ].join("\n")).join("\n\n") || "ما في عمليات لسا";
   return {
-    text: `🧾 سجل العمليات\n━━━━━━━━━━━━━━\nآخر 15 أمر\n\n${lines}`,
-    kb: [[{ text: "🔃 تحديث السجل", callback_data: "mt5:history" }], back],
+    text: `🧾 MT5 X DIAB ┃ سجل العمليات\n${LINE}\nآخر 15 أمر (بتوقيت دمشق)\n\n${lines}`,
+    kb: [[{ text: "🔃 تحديث", callback_data: "mt5:history" }, ...back]],
   };
 }
 
 export async function riskPanel(note?: string): Promise<{ text: string; kb: Kb }> {
   const c = await control();
   return {
-    text: `🛡️ إعدادات الصفقات اليدوية\n(العقل بيحسب لوته وستوبه لحاله)\n━━━━━━━━━━━━━━\n📦 اللوت الحالي: ${c.lot}\n🎯 الهدف: ${c.tp_points} نقطة (≈ ${(c.tp_points * c.lot * 100).toFixed(2)}$)\n🛑 الوقف: ${c.sl_points} نقطة (≈ ${(c.sl_points * c.lot * 100).toFixed(2)}$)\n📅 حد الصفقات اليومي: ${c.max_per_day}\n\nاختاري القيم من الأزرار 👇${note ? `\n\n📝 ${note}` : ""}`,
+    text: `⚙️ MT5 X DIAB ┃ الصفقات اليدوية\n${LINE}\n🧠 العقل بيحسب لوته وستوبه لحاله\n\n📦 اللوت: ${c.lot}\n🏁 الهدف: ${c.tp_points} نقطة ┃ ≈ ${(c.tp_points * c.lot * 100).toFixed(2)}$\n🛑 الستوب: ${c.sl_points} نقطة ┃ ≈ ${(c.sl_points * c.lot * 100).toFixed(2)}$\n📅 الحد اليومي: ${c.max_per_day} صفقة\n${LINE}\nاختاري من الأزرار 👇${note ? `\n\n💬 ${note}` : ""}`,
     kb: [
       LOTS.map((v) => ({ text: mark(+c.lot === v, `لوت ${v}`), callback_data: `mt5:lot:${v}` })),
       TPS.map((v) => ({ text: mark(+c.tp_points === v, `🎯 ${v}`), callback_data: `mt5:tp:${v}` })),
@@ -198,7 +200,7 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
 export async function notifyOwners(text: string) {
   const { data } = await (await db()).from("telegram_admins").select("chat_id");
   const { tg } = await import("@/lib/telegram.server");
-  for (const r of data ?? []) await tg("sendMessage", { chat_id: Number(r.chat_id), text, reply_markup: { inline_keyboard: [[{ text: "❌ إغلاق الكل", callback_data: "mt5:closeall" }, { text: "🥇 اللوحة", callback_data: "mt5" }]] } });
+  for (const r of data ?? []) await tg("sendMessage", { chat_id: Number(r.chat_id), text, reply_markup: { inline_keyboard: [[{ text: "🏠 اللوحة", callback_data: "mt5" }, { text: "❌ سكّر الكل", callback_data: "mt5:closeall" }]] } });
 }
 
 /** Followers are disabled (user rule): messages go to the bot owner only. Kept as a no-op so callers stay simple. */

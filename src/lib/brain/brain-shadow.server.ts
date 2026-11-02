@@ -63,7 +63,7 @@ export async function brainShadowTick(db: any) {
           const first = !(Number(pos.sl) > 0 && (Number(pos.sl) - entry) * (sig.side === "long" ? 1 : -1) >= 0); // SL was still behind entry
           const { error: mErr } = await db.from("mt5_commands").insert({ action: "BREAKEVEN", symbol: sym, ticket: pos.ticket, sl: nsl, status: "pending", comment: `brain runner ${pos.ticket}`, expires_at: new Date(Date.now() + 30_000).toISOString() });
           if (mErr) throw mErr;
-          if (first) await notifyOwners(`🏄 MT5 X DIAB — ركوب الموجة\n${AR[sym]} #${pos.ticket}\n📈 الستوب صار يلحق السعر: ${nsl} (ربح محجوز)\nالستوب بيلحق السعر والهدف بيتمدد إذا الزخم قوي`).catch(() => {});
+          if (first) await notifyOwners(`🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n🔐 الستوب الجديد: ${nsl}\n💚 ربح محجوز والستوب عم يلحق السعر`).catch(() => {});
         }
       }
       const { data: still } = await db.from("brain_signals").select("id").eq("symbol", sym).is("outcome", null).limit(1);
@@ -91,7 +91,7 @@ export async function brainShadowTick(db: any) {
       if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
     } catch (e) {
       console.error("brain", sym, e);
-      if (live) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 العقل الجديد: خطأ بـ ${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
+      if (live) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
     }
   }
 }
