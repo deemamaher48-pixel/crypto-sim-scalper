@@ -85,7 +85,7 @@ export async function brainShadowTick(db: any) {
         });
         if (error) throw error;
       }
-      await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.regime, entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: s.score, lot, why: s.why.join(" | ") });
+      await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.regime, entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: s.score, lot, why: [...s.why, ...(s.confirm ? [`🔎 تأكيد ${s.confirm.level} ${s.confirm.count}/3`] : [])].join(" | ") });
       const usd = Math.round(s.slPts * lot * (sym === "XAUUSD" ? 100 : 1) * 100) / 100;
       await notifyOwners(`${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n📊 السوق: ${REG_AR[s.regime] ?? s.regime}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target}\n📦 لوت ${lot} ┃ مخاطرة ≈ ${usd}$\n\n⭐ التقييم ${"★".repeat(s.score)}${"☆".repeat(Math.max(0, 5 - s.score))} (${s.score}/5)\n${s.why.join("\n")}${s.confirm ? `\n\n🔎 تأكيد القوة: ${s.confirm.level} (${s.confirm.count}/3)\n${s.confirm.notes.join("\n")}` : ""}${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`);
       if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
