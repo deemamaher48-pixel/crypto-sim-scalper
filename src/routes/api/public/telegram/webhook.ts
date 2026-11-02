@@ -49,7 +49,6 @@ async function handle(u: any) {
 
   const raw: string = (msg?.text ?? '').trim().replace(/[٠-٩]/g, (c: string) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
   // Accept "/follow@bot 123", "follow 123" etc.
-  const text = raw.replace(/^\/?(\w+)(@\w+)?/, (_m, c) => `/${String(c).toLowerCase()}`);
   if (msg) {
     // Persistent bottom button: one tap = quick system health check.
     const kbd = { keyboard: [[{ text: CHECK_BTN }]], resize_keyboard: true, is_persistent: true };
