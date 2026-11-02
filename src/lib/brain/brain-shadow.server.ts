@@ -18,11 +18,17 @@ export async function brainShadowTick(db: any) {
       const [m1, m5, m15, h1] = await Promise.all([L("1m"), L("5m"), L("15m"), L("1h")]);
       if (m1.length < 40) continue;
       // Resolve open shadow signals for this symbol.
-      const { data: open } = await db.from("brain_signals").select("id,side,stop,target,created_at").eq("symbol", sym).is("outcome", null);
+      const { data: open } = await db.from("brain_signals").select("id,side,type,entry,stop,target,sl_pts,lot,created_at").eq("symbol", sym).is("outcome", null);
       for (const s of open ?? []) {
         const after = m1.filter((b) => b.time * 1000 > new Date(s.created_at).getTime());
         const o = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
-        if (o) await db.from("brain_signals").update({ outcome: o, resolved_at: new Date().toISOString() }).eq("id", s.id);
+        if (!o) continue;
+        const { data: upd } = await db.from("brain_signals").update({ outcome: o, resolved_at: new Date().toISOString() }).eq("id", s.id).is("outcome", null).select("id");
+        if (!upd?.length) continue; // already reported
+        const mins = Math.round((Date.now() - new Date(s.created_at).getTime()) / 60000);
+        const exit = o === "win" ? s.target : s.stop;
+        const pts = Math.abs(Number(exit) - Number(s.entry)).toFixed(2);
+        await notifyOwners(`🧠 نتيجة إشارة العقل الجديد (افتراضية)\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${s.type}\n${o === "win" ? `✅ ضربت الهدف +${pts} نقطة` : `❌ ضربت الستوب -${pts} نقطة`}\nدخول ${s.entry} ← خروج ${exit} | لوت ${s.lot}\nالمدة ${mins} دقيقة`);
       }
       if (open?.length) continue; // one virtual position per symbol
       const spreadRaw = sym === "XAUUSD" ? p.spread : sym === "US100" ? p.spread_nas : p.spread_dax;
