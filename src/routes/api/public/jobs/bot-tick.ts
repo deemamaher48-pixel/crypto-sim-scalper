@@ -33,7 +33,7 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_down");
             await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:mt5_down", hits: down ? 1 : 0, window_start: new Date().toISOString() });
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-            await notifyOwners(down ? "🚨 تنبيه: السيرفر (VPS) أو الميتاتريدر فاصل! البوت ما رح يقدر ينفذ صفقات لحتى يرجع." : "✅ رجع الاتصال مع الميتاتريدر، البوت شغال طبيعي.");
+            await notifyOwners(down ? "🚨 MT5 X DIAB ┃ انقطاع\n━━━━━━━━━━━━━━\nالسيرفر أو الميتاتريدر فاصل.\n⏸️ ما في صفقات لحتى يرجع الاتصال." : "✅ MT5 X DIAB ┃ رجع الاتصال\n━━━━━━━━━━━━━━\nالميتاتريدر متصل والعقل شغّال طبيعي.");
           }
         } catch (e) { console.error("mt5 watchdog", e); }
         // Broker candles watchdog: MT5 connected but Inzo candles stale => bot can't analyse; alert once + on recovery.
@@ -47,7 +47,7 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:candles");
             await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:candles", hits: stale ? 1 : 0, window_start: new Date().toISOString() });
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-            await notifyOwners(stale ? "⚠️ شموع إنزو ما عم توصل من الإكسبيرت — البوت واقف عن الدخول لحتى ترجع. تأكدي إن SimpleBridge الجديد شغال." : "✅ رجعت شموع إنزو توصل، البوت عم يحلل طبيعي.");
+            await notifyOwners(stale ? "⚠️ MT5 X DIAB ┃ الشموع واقفة\n━━━━━━━━━━━━━━\nشموع إنزو ما عم توصل.\n⏸️ الدخول موقّف لحتى ترجع — تأكدي إن SimpleBridge شغّال." : "✅ MT5 X DIAB ┃ الشموع رجعت\n━━━━━━━━━━━━━━\nالعقل رجع يحلل طبيعي.");
           }
         } catch (e) { console.error("candles watchdog", e); }
         const failed = results.filter((r) => r.status === "rejected").length;

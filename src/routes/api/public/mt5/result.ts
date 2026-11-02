@@ -43,7 +43,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
           if (!r.success) {
             const name: Record<string, string> = { BUY: "فتح شراء", SELL: "فتح بيع", CLOSE: "الإغلاق", CLOSE_PARTIAL: "الإغلاق الجزئي", BREAKEVEN: "التأمين" };
             const why = r.error === "ea_not_running" ? "الميتاتريدر فاصل أو الإكسبيرت واقف على الـ VPS — لازم إعادة تشغيل" : (r.error ?? "غير معروف");
-            const msg = `⚠️ تنبيه: ${name[c.action] ?? c.action} ما تنفذ على MT5!\n${c.lot ? `📦 اللوت: ${c.lot}\n` : ""}🎫 ${c.ticket || "-"}\nالسبب: ${why}`;
+            const msg = `🚨 MT5 X DIAB ┃ أمر ما تنفّذ\n━━━━━━━━━━━━━━\n⚠️ ${name[c.action] ?? c.action}${c.lot ? ` ┃ 📦 ${c.lot}` : ""}\n🎫 ${c.ticket || "-"}\n💬 السبب: ${why}`;
             try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(msg); } catch (e) { console.error("notify", e); }
           }
           return Response.json({ ok: true });
