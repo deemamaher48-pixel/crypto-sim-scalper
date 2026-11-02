@@ -41,7 +41,10 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const pos: any[] = Array.isArray(p.positions) ? p.positions : [];
   const posLines = pos.slice(0, 12).map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${SYMBOL_LABELS[symbolOf(x.symbol)]} ${x.volume}  ·  ${Number(x.profit) >= 0 ? "✅ +" : "🔻 "}${Number(x.profit).toFixed(2)}$\n   دخول ${x.price_open}${Number(x.sl) > 0 ? `  ·  ستوب ${x.sl}` : ""}  ·  #${x.ticket}`).join("\n") || "   لا يوجد — بانتظار فرصة 🎯";
   const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
-  const dayPl = p.balance != null && Number.isFinite(startBal) ? +(Number(p.balance) - startBal).toFixed(2) : null;
+  // Real profit only (user rule): sum of today's closed broker deals from the EA; no balance-diff guesses.
+  const deals: any[] = Array.isArray(p.deals) ? p.deals : [];
+  const dayPl = +deals.reduce((a, x) => a + (Number(x.profit) || 0), 0).toFixed(2);
+  void startBal;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
   const { marketPhase } = await import("@/lib/brain/market-clock");
   const nowSec = Math.floor(Date.now() / 1000);
@@ -69,7 +72,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     p.balance != null ? `💰 الرصيد      ${Number(p.balance).toFixed(2)}$` : "💰 الرصيد      —",
     `📈 الإيكويتي   ${p.equity != null ? Number(p.equity).toFixed(2) + "$" : "—"}`,
     `🌊 العائم        ${sign(floating)}`,
-    dayPl != null ? `📅 اليوم          ${dayPl >= 0 ? "🟢" : "🔴"} ${sign(dayPl)}  ·  ${count ?? 0} صفقة` : `📅 صفقات اليوم  ${count ?? 0}`,
+    `📅 ربح اليوم    ${dayPl > 0 ? "🟢" : dayPl < 0 ? "🔴" : "⚪"} ${sign(dayPl)}  ·  ${deals.length} مسكّرة`,
     line,
     symbols.join("\n\n"),
     line,
