@@ -72,7 +72,7 @@ async function healthText(db: any): Promise<string> {
   const [{ data: st }, { data: c }, { data: sig }] = await Promise.all([
     db.from('mt5_status').select('updated_at,payload').eq('id', 1).maybeSingle(),
     db.from('mt5_control').select('emergency_stop,gold_enabled,nas_enabled,dax_enabled,brain_mode').eq('id', 1).maybeSingle(),
-    db.from('brain_signals').select('symbol,side,score,outcome,created_at').order('created_at', { ascending: false }).limit(1),
+    db.from('brain_signals').select('symbol,side,score,outcome,created_at,why').order('created_at', { ascending: false }).limit(1),
   ]);
   const p = (st?.payload ?? {}) as any;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
@@ -80,17 +80,22 @@ async function healthText(db: any): Promise<string> {
   const cAge = p.candles_at ? Math.round((Date.now() - Number(p.candles_at)) / 1000) : null;
   const pos = Array.isArray(p.positions) ? p.positions.length : 0;
   const { marketPhase } = await import('@/lib/brain/market-clock');
+  const { sessionScenario } = await import('@/lib/brain/brain');
+  const SC: Record<string, string> = { sweep: '🪤 كسر كاذب', trend: '📐 ارتداد ترند', breakout: '🚀 كسر', range: '↔️ ارتداد نطاق', opening: '🔔 كسر الافتتاح' };
   const nowSec = Math.floor(Date.now() / 1000);
   const mode = c?.emergency_stop ? '⏸️ متوقف (طوارئ)' : c?.brain_mode === 'live' ? '🟢 تداول حي' : c?.brain_mode === 'off' ? '⏸️ مطفي' : '👁️ مراقبة بس';
   const last = sig?.[0];
-  const lastLine = last ? `${SYMBOL_LABELS[last.symbol as 'XAUUSD'] ?? last.symbol} ${last.side === 'long' ? '🟢 شراء' : '🔴 بيع'} ┃ ⭐ ${last.score}/5 ┃ قبل ${Math.round((Date.now() - Date.parse(last.created_at)) / 60000)} د` : 'لسا ما في إشارات';
+  const lastLine = last ? `${SYMBOL_LABELS[last.symbol as 'XAUUSD'] ?? last.symbol} ${last.side === 'long' ? '🟢 شراء' : '🔴 بيع'} ┃ ⭐ ${last.score}/5${(String(last.why ?? '').match(/🔎 تأكيد (\S+ \d\/3)/)?.[1] ? ` ┃ 🔎 ${String(last.why).match(/🔎 تأكيد (\S+ \d\/3)/)![1]}` : '')} ┃ قبل ${Math.round((Date.now() - Date.parse(last.created_at)) / 60000)} د` : 'لسا ما في إشارات';
   const syms = TELEGRAM_SYMBOLS.map((s) => {
     const cfg = getSymbolConfig(s), spread = p[s === 'US100' ? 'spread_nas' : s === 'GER30' ? 'spread_dax' : 'spread'];
     const bars = parseBrokerCandles(p, '1m', Date.now(), 60_000, s);
     const on = symbolEnabled(c ?? {}, s) && !c?.emergency_stop;
+    const mp = marketPhase(s as any, nowSec);
+    const scen = mp.phase === 'closed' ? '😴 السوق مسكّر' : sessionScenario(s as any, mp.phase, mp.label).slice(0, 2).map((x) => SC[x] ?? x).join(' • ');
     return [
       `${on ? '🟢' : '🔴'} ${SYMBOL_LABELS[s]}`,
-      `   🕒 ${marketPhase(s as any, nowSec).label}`,
+      `   🕒 ${mp.label}`,
+      `   🎬 سيناريو الجلسة: ${scen}`,
       `   📏 سبريد ${typeof spread === 'number' ? `${spread.toFixed(2)} ${spread <= cfg.maxSpread ? '✅' : '⚠️'}` : '—'} ┃ 🕯️ ${bars ? `${bars.length} شمعة ✅` : 'ناقصة ⚠️'}`,
     ].join('\n');
   });
@@ -102,6 +107,7 @@ async function healthText(db: any): Promise<string> {
     `📂 مفتوح: ${pos ? `${pos} صفقة` : 'ولا صفقة — ناطر فرصة 🎯'}`,
     `💰 الرصيد: ${p.balance != null ? Number(p.balance).toFixed(2) + '$' : '—'}`,
     L, syms.join('\n\n'), L,
+    '🔎 تأكيد القوة بالخلفية: VWAP • سيناريو الجلسة • الزخم (للمعلومة بس، ما بيمنع دخول)',
     `⚡ آخر إشارة: ${lastLine}`,
   ].join('\n');
 }

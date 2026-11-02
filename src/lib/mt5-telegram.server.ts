@@ -48,6 +48,8 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   void startBal;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
   const { marketPhase } = await import("@/lib/brain/market-clock");
+  const { sessionScenario } = await import("@/lib/brain/brain");
+  const SCEN: Record<string, string> = { sweep: "🪤 كسر كاذب", trend: "📐 ارتداد ترند", breakout: "🚀 كسر", range: "↔️ ارتداد نطاق", opening: "🔔 كسر الافتتاح" };
   const nowSec = Math.floor(Date.now() / 1000);
   const symbols = TELEGRAM_SYMBOLS.map((s) => {
     const sp = p[s === "US100" ? "spread_nas" : s === "GER30" ? "spread_dax" : "spread"];
@@ -58,6 +60,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     return [
       `${on ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}${n ? ` ┃ 📂 ${n} مفتوحة` : ""}`,
       `   🕒 ${mp.label}`,
+      `   🎬 ${mp.phase === "closed" ? "😴 ناطر الافتتاح" : sessionScenario(s as any, mp.phase, mp.label).slice(0, 2).map((x) => SCEN[x] ?? x).join(" • ")}`,
       `   📦 ${s === "XAUUSD" ? "مخاطرة 1%" : "لوت 1 ثابت"} ┃ 📏 ${typeof sp === "number" ? sp.toFixed(2) : "—"}${bars ? "" : " ┃ ⚠️ شموع ناقصة"}`,
     ].join("\n");
   });
