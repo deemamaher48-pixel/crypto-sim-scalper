@@ -101,6 +101,60 @@ export type Database = {
         }
         Relationships: []
       }
+      brain_signals: {
+        Row: {
+          created_at: string
+          entry: number
+          id: string
+          lot: number
+          outcome: string | null
+          regime: string
+          resolved_at: string | null
+          score: number
+          side: string
+          sl_pts: number
+          stop: number
+          symbol: string
+          target: number
+          type: string
+          why: string
+        }
+        Insert: {
+          created_at?: string
+          entry: number
+          id?: string
+          lot: number
+          outcome?: string | null
+          regime: string
+          resolved_at?: string | null
+          score: number
+          side: string
+          sl_pts: number
+          stop: number
+          symbol: string
+          target: number
+          type: string
+          why?: string
+        }
+        Update: {
+          created_at?: string
+          entry?: number
+          id?: string
+          lot?: number
+          outcome?: string | null
+          regime?: string
+          resolved_at?: string | null
+          score?: number
+          side?: string
+          sl_pts?: number
+          stop?: number
+          symbol?: string
+          target?: number
+          type?: string
+          why?: string
+        }
+        Relationships: []
+      }
       mt5_commands: {
         Row: {
           action: string
@@ -159,6 +213,7 @@ export type Database = {
         Row: {
           allowed_symbols: string[]
           auto_manage: boolean
+          brain_mode: string
           dax_enabled: boolean
           dax_lot: number
           emergency_stop: boolean
@@ -178,6 +233,7 @@ export type Database = {
         Insert: {
           allowed_symbols?: string[]
           auto_manage?: boolean
+          brain_mode?: string
           dax_enabled?: boolean
           dax_lot?: number
           emergency_stop?: boolean
@@ -197,6 +253,7 @@ export type Database = {
         Update: {
           allowed_symbols?: string[]
           auto_manage?: boolean
+          brain_mode?: string
           dax_enabled?: boolean
           dax_lot?: number
           emergency_stop?: boolean
