@@ -136,6 +136,11 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
   // User rule: ADX10 ≥ 22 and rising plus EMA21/55 gap gate every session, Asia included.
   if (!(x >= TURBO.minAdx && x > xPrev)) return { side: null, reason: `ADX ${Number.isFinite(x) ? x.toFixed(0) : "-"} — لازم ≥${TURBO.minAdx} وصاعد` };
   if (!trend) return { side: null, reason: `EMA21/55 متلاصقين (<${TURBO.minGap}) — سوق عرضي` };
+  // FLIP lives inside the engine (no back door): it only fires after the ADX/gap wall and with the EMA8/21/55 stack.
+  const fl = flipSignal(c1);
+  if (fl && (fl.side === "long" ? up : down) && fl.side === bias) {
+    return { side: fl.side, score: 2, slPts: fl.slPts, tpPts: fl.tpPts, tag: "FLIP", reason: `${fl.reason} | ${SESSION_AR[session]} | RSI ${r.toFixed(0)} ADX ${x.toFixed(0)}` };
+  }
   if (session === "ASIA") {
     // Asia: only a real EMA21 pullback counts (EMA8 touches are noise in the quiet session).
     if (bias === "long" && up && c.low <= e21 && c.close > e21 && bull && rsiBuy) return pick("long", 1, "TA", "ارتداد EMA21 مع الترند المؤكد بالزخم");
