@@ -48,7 +48,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     const lot = s === "US100" ? c.nas_lot : s === "GER30" ? c.dax_lot : c.lot;
     const bars = parseBrokerCandles(p, "1m", Date.now(), 60_000, s);
     const status = !symbolEnabled(c, s) ? "⏸️ متوقف" : c.emergency_stop ? "🛑 إيقاف عام" : "✅ مفعّل";
-    return `${SYMBOL_LABELS[s]} ${status}\nلوت ${lot} · سبريد ${typeof sp === "number" ? sp.toFixed(2) : "—"} · مفتوح ${pos.filter((x) => symbolOf(x.symbol) === s).length}\nستوب ${cfg.turboSlMin}–${cfg.turboSlMax} · هدف ${cfg.turboTpMin}–${cfg.turboTpMax} · ${bars ? "🕯️ واصلة" : "⚠️ شموع قديمة/ناقصة"}${s === "US100" ? "\n12:00–20:00 UTC" : s === "GER30" ? "\n06:30–14:30 UTC" : ""}`;
+    return `${SYMBOL_LABELS[s]} ${status}\nلوت ${lot} · سبريد ${typeof sp === "number" ? sp.toFixed(2) : "—"} · مفتوح ${pos.filter((x) => symbolOf(x.symbol) === s).length}\nستوب ذكي خلف السيولة · مخاطرة 1% · ${bars ? "🕯️ واصلة" : "⚠️ شموع قديمة/ناقصة"}${s === "US100" ? "\n12:00–20:00 UTC" : s === "GER30" ? "\n06:30–14:30 UTC" : ""}`;
   });
   const floating = pos.reduce((sum, x) => sum + Number(x.profit ?? 0), 0);
   const text = [
@@ -56,7 +56,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     "━━━━━━━━━━━━━━",
     p.balance != null ? `💰 ${p.balance}$${dayPl != null ? `   اليوم: ${dayPl >= 0 ? "🟢 +" : "🔴 "}${dayPl}$` : ""}` : "💰 الرصيد غير متوفر",
     `الإيكويتي: ${p.equity ?? "—"}$ · العائم: ${floating.toFixed(2)}$`,
-    `${c.strategy === "TURBO_SCALP_1M" ? "⚡ تيربو ذكي" : "🎯 قناص + AI"} · 🌊 سوينغ`,
+    `🧠 MT5 X DIAB · ${(c as any).brain_mode === "live" ? "🟢 تداول حي" : (c as any).brain_mode === "off" ? "⏸️ متوقف" : "👁️ مراقبة بس"}`,
     `📅 صفقات اليوم: ${count ?? 0}`,
     "━━━━━━━━━━━━━━",
     symbols.join("\n\n"), "━━━━━━━━━━━━━━",
@@ -67,7 +67,7 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
     TELEGRAM_SYMBOLS.map((s) => ({ text: `${symbolEnabled(c, s) && !c.emergency_stop ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}`, style: symbolEnabled(c, s) && !c.emergency_stop ? "success" : "danger", callback_data: `mt5:symbol:${s}:${symbolEnabled(c, s) ? "0" : "1"}` })),
     [{ text: `🟢 شراء يدوي ${c.lot}`, style: "success", callback_data: "mt5:buy" }, { text: `🔴 بيع يدوي ${c.lot}`, style: "danger", callback_data: "mt5:sell" }],
     [{ text: "❌ إغلاق الرموز الثلاثة", callback_data: "mt5:closeall" }, { text: "🔒 تأمين الرموز الثلاثة", callback_data: "mt5:be" }],
-    [{ text: "🛡️ اللوت والمخاطر", callback_data: "mt5:risk" }, { text: "🔄 الاستراتيجية", callback_data: "mt5:strat" }],
+    [{ text: "🛡️ إعدادات اليدوي", callback_data: "mt5:risk" }, { text: (c as any).brain_mode === "live" ? "👁️ حوّل لمراقبة" : "🟢 تداول حي", callback_data: `mt5:brain:${(c as any).brain_mode === "live" ? "shadow" : "live"}` }],
     [{ text: "🧾 سجل العمليات", callback_data: "mt5:history" }],
     [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⏸️ إيقاف عام", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "📡 فحص الرموز", callback_data: "mt5:health" }, { text: "🔃 تحديث", callback_data: "mt5" }],
   ];
@@ -93,7 +93,7 @@ export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
 export async function riskPanel(note?: string): Promise<{ text: string; kb: Kb }> {
   const c = await control();
   return {
-    text: `🛡️ اللوت والمخاطر\n━━━━━━━━━━━━━━\n📦 اللوت الحالي: ${c.lot}\n🎯 الهدف: ${c.tp_points} نقطة (≈ ${(c.tp_points * c.lot * 100).toFixed(2)}$)\n🛑 الوقف: ${c.sl_points} نقطة (≈ ${(c.sl_points * c.lot * 100).toFixed(2)}$)\n📅 حد الصفقات اليومي: ${c.max_per_day}\n\nاختاري القيم من الأزرار 👇${note ? `\n\n📝 ${note}` : ""}`,
+    text: `🛡️ إعدادات الصفقات اليدوية\n(العقل بيحسب لوته وستوبه لحاله)\n━━━━━━━━━━━━━━\n📦 اللوت الحالي: ${c.lot}\n🎯 الهدف: ${c.tp_points} نقطة (≈ ${(c.tp_points * c.lot * 100).toFixed(2)}$)\n🛑 الوقف: ${c.sl_points} نقطة (≈ ${(c.sl_points * c.lot * 100).toFixed(2)}$)\n📅 حد الصفقات اليومي: ${c.max_per_day}\n\nاختاري القيم من الأزرار 👇${note ? `\n\n📝 ${note}` : ""}`,
     kb: [
       LOTS.map((v) => ({ text: mark(+c.lot === v, `لوت ${v}`), callback_data: `mt5:lot:${v}` })),
       TPS.map((v) => ({ text: mark(+c.tp_points === v, `🎯 ${v}`), callback_data: `mt5:tp:${v}` })),
@@ -140,12 +140,11 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
     if (error) throw new Error("ما انحفظ الإيقاف العام");
     return mt5Panel(stop ? "⏸️ تم إيقاف الدخول التلقائي للرموز الثلاثة (الإغلاق ما زال متاح)" : "▶️ رجع التشغيل حسب مفاتيح الرموز وأوقاتها");
   }
-  if (k === "strat") {
-    const c = await control();
-    const next = c.strategy === "TURBO_SCALP_1M" ? "SNIPER_1M" : "TURBO_SCALP_1M";
-    const { error } = await d.from("mt5_control").update({ strategy: next, updated_at: now }).eq("id", 1);
-    if (error) throw new Error("ما انحفظت الاستراتيجية");
-    return mt5Panel(next === "TURBO_SCALP_1M" ? "⚡ صارت الاستراتيجية: تيربو سريع" : "🎯 صارت الاستراتيجية: قناص + ذكاء اصطناعي");
+  if (k === "brain") {
+    if (v !== "live" && v !== "shadow") return mt5Panel("⚠️ زر غير صالح");
+    const { data, error } = await d.from("mt5_control").update({ brain_mode: v, updated_at: now }).eq("id", 1).select("brain_mode").single();
+    if (error || data?.brain_mode !== v) throw new Error("ما انحفظ وضع العقل");
+    return mt5Panel(v === "live" ? "🟢 MT5 X DIAB صار يتداول حي" : "👁️ MT5 X DIAB رجع مراقبة بس، بلا صفقات");
   }
   if (k === "buy" || k === "sell") {
     const c = await control();

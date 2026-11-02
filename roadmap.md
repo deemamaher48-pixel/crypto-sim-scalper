@@ -29,3 +29,6 @@
 - [x] رسالة تيليجرام تشرح سبب توقف البوت (مرة عند كل تغيّر)
 - [x] إلغاء الفصل الكاذب (90ث بالريلاي، 3د للإنذار) وإزالة فلتر Pullback لعودة الدخول
 - [x] Telegram server check shows what the bot is doing now (last tick action/reason)
+- [x] Replace old TURBO/SWING with MT5 X DIAB live trading; Telegram panel shows brain mode with live/shadow toggle; strategy button removed.
+- [ ] Delete old engine files from the code: pending, kept for now because the website dashboard still reads parts of them.
+- [ ] Verify first live MT5 X DIAB fill on the broker: waits for a signal and published webhook.

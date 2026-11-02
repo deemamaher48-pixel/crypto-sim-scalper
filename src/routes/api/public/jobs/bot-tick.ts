@@ -9,14 +9,9 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         const authFailure = await authenticateCronRequest(request);
         if (authFailure) return authFailure;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { mt5AutoTick } = await import("@/lib/mt5-autobot.server");
-        const results = await Promise.allSettled([mt5AutoTick()]);
-        const { trackLoop } = await import("@/lib/mt5-manager.server");
-        await trackLoop(supabaseAdmin).catch(e => console.error("trackLoop", e));
-        const { refreshRoadmap } = await import("@/lib/ai-roadmap.server");
-        await refreshRoadmap(supabaseAdmin).catch(e => console.error("roadmap", e));
+        // MT5 X DIAB is the only entry system; the old TURBO/SWING engines and AI roadmap no longer run.
         const { brainShadowTick } = await import("@/lib/brain/brain-shadow.server");
-        await brainShadowTick(supabaseAdmin).catch(e => console.error("brain shadow", e));
+        const results = await Promise.allSettled([brainShadowTick(supabaseAdmin)]);
         // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
         try {
           const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
