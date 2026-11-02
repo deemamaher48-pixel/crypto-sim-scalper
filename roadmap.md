@@ -34,3 +34,4 @@
 - [ ] Verify first live MT5 X DIAB fill on the broker: waits for a signal and published webhook.
 - Wave riding for brain positions (no break-even, trail 1×SL from +1.5×SL) + lot cap 1.5 — done
 - Publish + PowerShell to install updated EA — done
+- Telegram: block everyone except owner — done; full PowerShell installer — done

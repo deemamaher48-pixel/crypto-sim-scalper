@@ -32,24 +32,11 @@ async function handle(u: any) {
   if (!chatId || !fromId) return;
   const { data: adm } = await db.from('telegram_admins').select('user_id').eq('chat_id', fromId).maybeSingle();
 
-  // Public / subscriber side
+  // Owner only (user rule): everyone else is blocked; they get one notice per hour and nothing else.
   if (!adm) {
-    const text: string = msg?.text ?? '';
-    if (text.startsWith('/redeem')) {
-      const code = text.split(/\s+/)[1]?.trim();
-      const { data: k } = code ? await db.from('tg_license_keys').select('*').eq('code', code).is('used_by', null).maybeSingle() : { data: null };
-      if (!k) return T.tg('sendMessage', { chat_id: chatId, text: '❌ الكود غير صالح أو مستخدم' });
-      const { data: cur } = await db.from('tg_subscribers').select('expires_at').eq('chat_id', fromId).maybeSingle();
-      const base = Math.max(Date.now(), cur ? Date.parse(cur.expires_at) : 0);
-      const exp = new Date(base + k.days * 864e5).toISOString();
-      await db.from('tg_license_keys').update({ used_by: fromId, used_at: new Date().toISOString() }).eq('code', code!);
-      await db.from('tg_subscribers').upsert({ chat_id: fromId, expires_at: exp });
-      return T.tg('sendMessage', { chat_id: chatId, text: `💎 تم تفعيل اشتراكك حتى ${exp.slice(0, 10)}` });
-    }
-    const { data: sub } = await db.from('tg_subscribers').select('expires_at').eq('chat_id', fromId).maybeSingle();
-    const active = sub && Date.parse(sub.expires_at) > Date.now();
-    const days = active ? Math.ceil((Date.parse(sub!.expires_at) - Date.now()) / 864e5) : 0;
-    return T.tg('sendMessage', { chat_id: chatId, text: `👋 أهلاً بك\nمعرفك: ${fromId}\nالعضوية: ${active ? `💎 VIP نشط — متبقي ${days} يوم` : '🆓 غير مفعل'}\n\nلتفعيل اشتراك أرسل:\n/redeem الكود` });
+    const { data: first } = await db.rpc('mt5_rate_hit', { p_bucket: `tgblock:${fromId}`, p_max: 1, p_window_sec: 3600 });
+    if (first) await T.tg('sendMessage', { chat_id: chatId, text: '⛔ سيتم حظرك من النظام مؤقتاً' });
+    return;
   }
 
   const M = await import('@/lib/mt5-telegram.server');
