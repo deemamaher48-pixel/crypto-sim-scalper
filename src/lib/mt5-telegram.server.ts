@@ -39,37 +39,54 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const startFromReset = day > day0;
   const p = st?.payload ?? {};
   const pos: any[] = Array.isArray(p.positions) ? p.positions : [];
-  const posLines = pos.slice(0, 12).map((x) => `${SYMBOL_LABELS[symbolOf(x.symbol)]} #${x.ticket}\n${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${x.volume} @ ${x.price_open}  ${Number(x.profit) >= 0 ? "+" : ""}${Number(x.profit).toFixed(2)}$`).join("\n") || "لا يوجد — بانتظار فرصة";
+  const posLines = pos.slice(0, 12).map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${SYMBOL_LABELS[symbolOf(x.symbol)]} ${x.volume}  ·  ${Number(x.profit) >= 0 ? "✅ +" : "🔻 "}${Number(x.profit).toFixed(2)}$\n   دخول ${x.price_open}${Number(x.sl) > 0 ? `  ·  ستوب ${x.sl}` : ""}  ·  #${x.ticket}`).join("\n") || "   لا يوجد — بانتظار فرصة 🎯";
   const startBal = first?.[0] ? Number(/bal:(-?[\d.]+)/.exec(first[0].comment ?? "")?.[1]) : startFromReset ? Number(p.balance) : NaN;
-  const dayPl = p.balance != null && Number.isFinite(startBal) ? +(Number(p.balance) - startBal).toFixed(2) : null;
+  // Real profit only (user rule): sum of today's closed broker deals from the EA; no balance-diff guesses.
+  const deals: any[] = Array.isArray(p.deals) ? p.deals : [];
+  const dayPl = +deals.reduce((a, x) => a + (Number(x.profit) || 0), 0).toFixed(2);
+  void startBal;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
+  const { marketPhase } = await import("@/lib/brain/market-clock");
+  const nowSec = Math.floor(Date.now() / 1000);
   const symbols = TELEGRAM_SYMBOLS.map((s) => {
-    const cfg = getSymbolConfig(s), sp = p[s === "US100" ? "spread_nas" : s === "GER30" ? "spread_dax" : "spread"];
-    const lot = s === "US100" ? c.nas_lot : s === "GER30" ? c.dax_lot : c.lot;
+    const sp = p[s === "US100" ? "spread_nas" : s === "GER30" ? "spread_dax" : "spread"];
     const bars = parseBrokerCandles(p, "1m", Date.now(), 60_000, s);
-    const status = !symbolEnabled(c, s) ? "⏸️ متوقف" : c.emergency_stop ? "🛑 إيقاف عام" : "✅ مفعّل";
-    return `${SYMBOL_LABELS[s]} ${status}\nلوت ${lot} · سبريد ${typeof sp === "number" ? sp.toFixed(2) : "—"} · مفتوح ${pos.filter((x) => symbolOf(x.symbol) === s).length}\nستوب ذكي خلف السيولة · مخاطرة 1% · ${bars ? "🕯️ واصلة" : "⚠️ شموع قديمة/ناقصة"}${s === "US100" ? "\n12:00–20:00 UTC" : s === "GER30" ? "\n06:30–14:30 UTC" : ""}`;
+    const on = symbolEnabled(c, s) && !c.emergency_stop;
+    const mp = marketPhase(s as any, nowSec);
+    const n = pos.filter((x) => symbolOf(x.symbol) === s).length;
+    return [
+      `${on ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}${n ? `  ·  📂 ${n} مفتوحة` : ""}`,
+      `   🕒 ${mp.label}`,
+      `   📦 ${s === "XAUUSD" ? "لوت حسب مخاطرة 1%" : "لوت 1 ثابت"}  ·  سبريد ${typeof sp === "number" ? sp.toFixed(2) : "—"}${bars ? "" : "  ·  ⚠️ شموع ناقصة"}`,
+    ].join("\n");
   });
   const floating = pos.reduce((sum, x) => sum + Number(x.profit ?? 0), 0);
+  const online = age != null && age < 60 && p.connected !== false;
+  const bm = (c as any).brain_mode;
+  const sign = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}$`;
+  const line = "┄┄┄┄┄┄┄┄┄┄┄┄┄┄";
   const text = [
-    `📊 لوحة MT5  ${c.emergency_stop ? "⏸️ إيقاف عام" : "🟢 شغّال"}  ${age != null && age < 60 && p.connected !== false ? "📡 متصل" : "🟠 غير متصل"}`,
-    "━━━━━━━━━━━━━━",
-    p.balance != null ? `💰 ${p.balance}$${dayPl != null ? `   اليوم: ${dayPl >= 0 ? "🟢 +" : "🔴 "}${dayPl}$` : ""}` : "💰 الرصيد غير متوفر",
-    `الإيكويتي: ${p.equity ?? "—"}$ · العائم: ${floating.toFixed(2)}$`,
-    `🧠 MT5 X DIAB · ${(c as any).brain_mode === "live" ? "🟢 تداول حي" : (c as any).brain_mode === "off" ? "⏸️ متوقف" : "👁️ مراقبة بس"}`,
-    `📅 صفقات اليوم: ${count ?? 0}`,
-    "━━━━━━━━━━━━━━",
-    symbols.join("\n\n"), "━━━━━━━━━━━━━━",
-    "📊 مفتوحة:", posLines,
-    note ? `\n📝 ${note}` : "",
-  ].join("\n");
+    "🧠 MT5 X DIAB",
+    `${c.emergency_stop ? "⏸️ متوقف" : bm === "live" ? "🟢 تداول حي" : bm === "off" ? "⏸️ متوقف" : "👁️ مراقبة بس"}  ·  ${online ? "📡 متصل" : "🟠 غير متصل"}`,
+    line,
+    p.balance != null ? `💰 الرصيد      ${Number(p.balance).toFixed(2)}$` : "💰 الرصيد      —",
+    `📈 الإيكويتي   ${p.equity != null ? Number(p.equity).toFixed(2) + "$" : "—"}`,
+    `🌊 العائم        ${sign(floating)}`,
+    `📅 ربح اليوم    ${dayPl > 0 ? "🟢" : dayPl < 0 ? "🔴" : "⚪"} ${sign(dayPl)}  ·  ${deals.length} مسكّرة`,
+    line,
+    symbols.join("\n\n"),
+    line,
+    "📂 الصفقات المفتوحة",
+    posLines,
+    note ? `${line}\n📝 ${note}` : "",
+  ].filter(Boolean).join("\n");
   const kb: Kb = [
     TELEGRAM_SYMBOLS.map((s) => ({ text: `${symbolEnabled(c, s) && !c.emergency_stop ? "🟢" : "🔴"} ${SYMBOL_LABELS[s]}`, style: symbolEnabled(c, s) && !c.emergency_stop ? "success" : "danger", callback_data: `mt5:symbol:${s}:${symbolEnabled(c, s) ? "0" : "1"}` })),
+    [{ text: bm === "live" ? "👁️ حوّل لمراقبة" : "🟢 شغّل التداول الحي", style: bm === "live" ? "primary" : "success", callback_data: `mt5:brain:${bm === "live" ? "shadow" : "live"}` }],
     [{ text: `🟢 شراء يدوي ${c.lot}`, style: "success", callback_data: "mt5:buy" }, { text: `🔴 بيع يدوي ${c.lot}`, style: "danger", callback_data: "mt5:sell" }],
-    [{ text: "❌ إغلاق الرموز الثلاثة", callback_data: "mt5:closeall" }, { text: "🔒 تأمين الرموز الثلاثة", callback_data: "mt5:be" }],
-    [{ text: "🛡️ إعدادات اليدوي", callback_data: "mt5:risk" }, { text: (c as any).brain_mode === "live" ? "👁️ حوّل لمراقبة" : "🟢 تداول حي", callback_data: `mt5:brain:${(c as any).brain_mode === "live" ? "shadow" : "live"}` }],
-    [{ text: "🧾 سجل العمليات", callback_data: "mt5:history" }],
-    [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⏸️ إيقاف عام", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "📡 فحص الرموز", callback_data: "mt5:health" }, { text: "🔃 تحديث", callback_data: "mt5" }],
+    [{ text: "❌ سكّر الكل", style: "danger", callback_data: "mt5:closeall" }, { text: "🔒 أمّن الكل", callback_data: "mt5:be" }],
+    [{ text: "🧾 السجل", callback_data: "mt5:history" }, { text: "📡 الفحص", callback_data: "mt5:health" }, { text: "🛡️ اليدوي", callback_data: "mt5:risk" }],
+    [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⛔ إيقاف طوارئ", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "🔃 تحديث", callback_data: "mt5" }],
   ];
   return { text, kb };
 }
