@@ -5,7 +5,7 @@
 #property strict
 #include <Trade/Trade.mqh>
 CTrade trade;
-input double MaxLot = 0.10;
+input double MaxLot = 1.50;   // indices need 1.0 lot at INZO
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string NasSymbol = "US100.INZO";    // NASDAQ: candles + trades on the same EA
 input double NasScale = 10.0;             // NASDAQ point scale for trail/BE distances (gold = 1)

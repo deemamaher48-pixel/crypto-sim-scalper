@@ -31,3 +31,15 @@ d2("index lots", () => {
     e2(B.US100.maxSl).toBe(25); e2(B.GER30.minSl).toBe(8);
   });
 });
+
+import { brainRunnerSl } from "./brain";
+d2("wave riding", () => {
+  i2("no break-even: stop untouched until +1.5×SL, then trails 1×SL behind", () => {
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 105.9, curSl: 96 })).toBe(null);
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 106, curSl: 96 })).toBe(102);
+  });
+  i2("from +1.5×SL trails 1×SL behind price, never loosens", () => {
+    e2(brainRunnerSl({ side: "short", entry: 20000, slPts: 20, price: 19960, curSl: 20020 })).toBe(19980);
+    e2(brainRunnerSl({ side: "short", entry: 20000, slPts: 20, price: 19970, curSl: 19980 })).toBe(null);
+  });
+});

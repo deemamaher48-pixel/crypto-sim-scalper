@@ -1,5 +1,5 @@
 // New brain runner (the only entry system). brain_mode: "live" sends real MT5 orders, "shadow" only logs, "off" stops.
-import { brainDecide, riskLot, shadowOutcome, type BrainSym } from "@/lib/brain/brain";
+import { brainDecide, brainRunnerSl, riskLot, shadowOutcome, type BrainSym } from "@/lib/brain/brain";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { symbolOf } from "@/lib/symbol-config";
@@ -47,6 +47,22 @@ export async function brainShadowTick(db: any) {
         const res = o === "win" ? `✅ ضربت الهدف +${pts} نقطة` : o === "loss" ? `❌ ضربت الستوب -${pts} نقطة` : "🏁 انسكرت على MT5";
         await notifyOwners(`${head}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n${res}\nدخول ${s.entry} ← ${o === "closed" ? "—" : exit} | لوت ${s.lot}\n⏱️ المدة ${mins} دقيقة\n💰 الربح الفعلي بيبين بالرصيد باللوحة`);
         if (live) await notifyFollowers(`🏁 ${AR[sym]} ${o === "win" ? "🟢 ربح — الهدف" : o === "loss" ? "🔴 ستوب" : "انسكرت"}`).catch(() => {});
+      }
+      // Wave riding on live brain positions: no break-even, trail from +1.5×SL; one command per ticket per minute.
+      if (live && brokerOpen && open?.length) {
+        const sig = open[0], px = m1.at(-1)!.close;
+        for (const pos of positions.filter((x) => symbolOf(x.symbol) === sym)) {
+          const entry = Number(pos.price_open) || Number(sig.entry), slPts = Number(sig.sl_pts);
+          const nsl = brainRunnerSl({ side: sig.side, entry, slPts, price: px, curSl: Number(pos.sl) || 0 });
+          if (nsl == null) continue;
+          const since = new Date(Date.now() - 60_000).toISOString();
+          const { data: recent } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "BREAKEVEN").gte("created_at", since).limit(1);
+          if (recent?.length) continue;
+          const first = !(Number(pos.sl) > 0 && (Number(pos.sl) - entry) * (sig.side === "long" ? 1 : -1) >= 0); // SL was still behind entry
+          const { error: mErr } = await db.from("mt5_commands").insert({ action: "BREAKEVEN", symbol: sym, ticket: pos.ticket, sl: nsl, status: "pending", comment: `brain runner ${pos.ticket}`, expires_at: new Date(Date.now() + 30_000).toISOString() });
+          if (mErr) throw mErr;
+          if (first) await notifyOwners(`🏄 MT5 X DIAB — ركوب الموجة\n${AR[sym]} #${pos.ticket}\n📈 الستوب صار يلحق السعر: ${nsl} (ربح محجوز)\nالستوب بيلحق السعر والهدف بيتمدد إذا الزخم قوي`).catch(() => {});
+        }
       }
       const { data: still } = await db.from("brain_signals").select("id").eq("symbol", sym).is("outcome", null).limit(1);
       if (still?.length || brokerOpen) continue; // one position per symbol
