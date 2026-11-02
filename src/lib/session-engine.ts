@@ -2,6 +2,7 @@
 // Pure functions only — the server feeds Twelve Data bars; broker fill re-anchors SL/TP.
 import { adx, atr, ema, rsi, type Side } from "@/lib/trading";
 import type { Bar } from "@/lib/smart-scalp";
+import { flipSignal } from "@/lib/scalp-guard";
 
 export type Session = "ASIA" | "LONDON_OPEN" | "LONDON_MID" | "NY_OVERLAP" | "NY_LATE" | "ROLLOVER";
 export type TimedBar = Bar & { time: number };
