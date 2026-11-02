@@ -4,7 +4,8 @@ export type Bar = { time: number; open: number; high: number; low: number; close
 export type Side = "long" | "short";
 export type Regime = "trend_up" | "trend_down" | "range" | "explosion" | "dead";
 export type Level = { price: number; kind: string };
-export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "breakout"; entry: number; stop: number; target: number; slPts: number; score: number; why: string[]; regime: Regime };
+import { marketPhase } from "./market-clock";
+export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "breakout" | "opening"; entry: number; stop: number; target: number; slPts: number; score: number; why: string[]; regime: Regime };
 
 /** Per-symbol scales (price units). */
 export const BRAIN = {
@@ -89,22 +90,37 @@ export function h1Side(h1: Bar[]): Side | null {
   return c > avg ? "long" : c < avg ? "short" : null;
 }
 
+/** Session point: any live phase except quiet gold Asia. */
 export function sessionOk(sym: BrainSym, nowSec: number) {
-  const h = new Date(nowSec * 1000).getUTCHours();
-  if (sym === "XAUUSD") return h >= 1 && h < 21;
-  if (sym === "GER30") return h >= 7 && h < 15;
-  return h >= 13 && h < 20;
+  const p = marketPhase(sym, nowSec).phase;
+  return p === "open" || p === "overlap" || p === "session";
+}
+
+/** Opening range = first 15 one-minute bars after the open. */
+export function openingRange(m1: Bar[], openSec: number) {
+  const r = m1.filter((k) => k.time >= openSec && k.time < openSec + 15 * 60);
+  return r.length >= 10 ? { hi: Math.max(...r.map((k) => k.high)), lo: Math.min(...r.map((k) => k.low)) } : null;
 }
 
 /** 3) Entry types + structure stop. Returns null with a reason when nothing qualifies. */
 export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]; h1: Bar[]; spread: number | null; nowSec: number }): { signal: BrainSignal | null; regime: Regime; reason: string } {
-  const cfg = BRAIN[a.sym], regime = marketRegime(a.m1, a.m5, a.sym);
+  const cfg = BRAIN[a.sym], regime = marketRegime(a.m1, a.m5, a.sym), mp = marketPhase(a.sym, a.nowSec);
+  if (mp.phase === "closed") return { signal: null, regime, reason: mp.label };
+  const spreadOk = a.spread == null || a.spread <= cfg.maxSpread;
+  if (mp.phase === "open" && (mp.minutesSinceOpen ?? 99) < 2 && !spreadOk) return { signal: null, regime, reason: "سبريد الافتتاح عالي" };
   if (regime === "dead") return { signal: null, regime, reason: "سوق ميت" };
   const levels = liquidityMap(a.m15, a.nowSec), k = a.m1.at(-1)!, prev = a.m1.slice(-6, -1);
-  const lvl = nearest(levels, k.close), near = !!lvl && Math.abs(lvl.price - k.close) <= cfg.nearPts;
   let side: Side | null = null, type: BrainSignal["type"] | null = null;
+  // Opening range breakout / sweep of the range edges.
+  const or = mp.phase === "open" && mp.openSec != null && (mp.minutesSinceOpen ?? 0) >= 15 ? openingRange(a.m1, mp.openSec) : null;
+  if (or) {
+    levels.push({ price: or.hi, kind: "قمة الافتتاح" }, { price: or.lo, kind: "قاع الافتتاح" });
+    if (body(k) >= 0.6 && k.close > or.hi && k.open <= or.hi) { side = "long"; type = "opening"; }
+    else if (body(k) >= 0.6 && k.close < or.lo && k.open >= or.lo) { side = "short"; type = "opening"; }
+  }
+  const lvl = nearest(levels, k.close), near = !!lvl && Math.abs(lvl.price - k.close) <= cfg.nearPts;
   // Sweep: wick through a level and close back inside.
-  for (const l of levels) {
+  for (const l of side ? [] : levels) {
     if (k.high > l.price && k.close < l.price && k.close < k.open) { side = "short"; type = "sweep"; break; }
     if (k.low < l.price && k.close > l.price && k.close > k.open) { side = "long"; type = "sweep"; break; }
   }
@@ -124,9 +140,10 @@ export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]
   if (slPts > cfg.maxSl) return { signal: null, regime, reason: `الستوب ${slPts.toFixed(2)} أوسع من المسموح` };
   slPts = Math.max(slPts, cfg.minSl);
   const rr = type === "range" ? 1.5 : 2.5, d = side === "long" ? 1 : -1;
-  const sc = scoreSignal({ side, regime, h1Side: h1Side(a.h1), nearLevel: near, firmCandle: body(k) >= 0.55, sessionOk: sessionOk(a.sym, a.nowSec), spreadOk: a.spread == null || a.spread <= cfg.maxSpread });
+  const sc = scoreSignal({ side, regime, h1Side: h1Side(a.h1), nearLevel: near, firmCandle: body(k) >= 0.55, sessionOk: mp.phase !== "asia", spreadOk });
   if (sc.score < MIN_SCORE) return { signal: null, regime, reason: `علامة ${sc.score}/5 أقل من ${MIN_SCORE}` };
-  return { regime, reason: "ok", signal: { side, type, entry: k.close, stop: +(k.close - d * slPts).toFixed(2), target: +(k.close + d * slPts * rr).toFixed(2), slPts: +slPts.toFixed(2), score: sc.score, why: sc.why, regime } };
+  const why = [`🕘 المرحلة: ${mp.label}`, ...sc.why.filter((w) => !w.includes("جلسة"))];
+  return { regime, reason: "ok", signal: { side, type, entry: k.close, stop: +(k.close - d * slPts).toFixed(2), target: +(k.close + d * slPts * rr).toFixed(2), slPts: +slPts.toFixed(2), score: sc.score, why, regime } };
 }
 
 /** Virtual outcome of a shadow signal from later 1m bars: stop first if both touched in one bar. */
