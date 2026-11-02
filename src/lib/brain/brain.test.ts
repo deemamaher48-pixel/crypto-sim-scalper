@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { riskLot, scoreSignal, shadowOutcome, MIN_SCORE, marketRegime, type Bar } from "./brain";
+
+const flat = (n: number, p = 100, r = 0.1): Bar[] => Array.from({ length: n }, (_, i) => ({ time: i * 60, open: p, high: p + r, low: p - r, close: p }));
+
+describe("brain", () => {
+  it("risk lot keeps loss at 1% of balance (gold 500$, 2.5 pts -> 0.02)", () => {
+    expect(riskLot(500, 2.5, "XAUUSD")).toBe(0.02);
+    expect(riskLot(300, 6, "XAUUSD")).toBe(0.01);
+  });
+  it("needs 3 of 5 score points", () => {
+    expect(MIN_SCORE).toBe(3);
+    expect(scoreSignal({ side: "long", regime: "range", h1Side: "long", nearLevel: true, firmCandle: true, sessionOk: false, spreadOk: false }).score).toBe(3);
+  });
+  it("dead market when candles are tiny", () => {
+    expect(marketRegime(flat(40), flat(40), "XAUUSD")).toBe("dead");
+  });
+  it("shadow outcome: stop wins ties, target counts as win", () => {
+    const b = (h: number, l: number): Bar => ({ time: 0, open: 100, high: h, low: l, close: 100 });
+    expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [b(106, 97)])).toBe("loss");
+    expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [b(101, 99), b(106, 99)])).toBe("win");
+    expect(shadowOutcome({ side: "short", stop: 102, target: 95 }, [b(101, 99)])).toBe(null);
+  });
+});
