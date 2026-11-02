@@ -22,3 +22,12 @@ describe("brain", () => {
     expect(shadowOutcome({ side: "short", stop: 102, target: 95 }, [b(101, 99)])).toBe(null);
   });
 });
+
+import { describe as d2, it as i2, expect as e2 } from "vitest";
+import { riskLot as rl, BRAIN as B } from "./brain";
+d2("index lots", () => {
+  i2("NASDAQ and DAX always 1 lot, stop max 25 pts", () => {
+    e2(rl(500, 20, "US100")).toBe(1); e2(rl(500, 10, "GER30")).toBe(1);
+    e2(B.US100.maxSl).toBe(25); e2(B.GER30.minSl).toBe(8);
+  });
+});

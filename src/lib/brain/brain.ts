@@ -9,9 +9,9 @@ export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "bre
 
 /** Per-symbol scales (price units). */
 export const BRAIN = {
-  XAUUSD: { minRange: 0.6, nearPts: 1.2, stopBuf: 0.3, minSl: 2.0, maxSl: 6.0, valuePerLotPt: 100, maxSpread: 0.4 },
-  US100: { minRange: 6, nearPts: 12, stopBuf: 3, minSl: 20, maxSl: 60, valuePerLotPt: 1, maxSpread: 3 },
-  GER30: { minRange: 6, nearPts: 12, stopBuf: 3, minSl: 20, maxSl: 60, valuePerLotPt: 1, maxSpread: 3 },
+  XAUUSD: { minRange: 0.6, nearPts: 1.2, stopBuf: 0.3, minSl: 2.0, maxSl: 6.0, valuePerLotPt: 100, maxSpread: 0.4, fixedLot: 0 },
+  US100: { minRange: 6, nearPts: 10, stopBuf: 2, minSl: 8, maxSl: 25, valuePerLotPt: 1, maxSpread: 3, fixedLot: 1 },
+  GER30: { minRange: 6, nearPts: 10, stopBuf: 2, minSl: 8, maxSl: 25, valuePerLotPt: 1, maxSpread: 3, fixedLot: 1 },
 } as const;
 export type BrainSym = keyof typeof BRAIN;
 export const MIN_SCORE = 3;
@@ -79,6 +79,7 @@ export function scoreSignal(p: { side: Side; regime: Regime; h1Side: Side | null
 
 /** 5) Lot so the stop loses at most RISK_PCT of balance (min 0.01, rounded down). */
 export function riskLot(balance: number, slPts: number, sym: BrainSym, maxLot = 0.05) {
+  if (BRAIN[sym].fixedLot) return BRAIN[sym].fixedLot; // broker minimum 1 lot on indices: stop width carries the risk
   const risk = balance * RISK_PCT, perLot = slPts * BRAIN[sym].valuePerLotPt;
   if (!(perLot > 0)) return 0.01;
   return Math.min(maxLot, Math.max(0.01, Math.floor((risk / perLot) * 100) / 100));

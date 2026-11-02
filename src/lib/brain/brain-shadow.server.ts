@@ -69,7 +69,7 @@ export async function brainShadowTick(db: any) {
       }
       await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.regime, entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: s.score, lot, why: s.why.join(" | ") });
       const usd = Math.round(s.slPts * lot * (sym === "XAUUSD" ? 100 : 1) * 100) / 100;
-      await notifyOwners(`${live ? "🧠 MT5 X DIAB — ⏳ انبعت أمر لـ MT5" : "🧠 MT5 X DIAB (مراقبة بس، بلا صفقة)"}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n📊 وضع السوق: ${REG_AR[s.regime] ?? s.regime}\n💵 دخول ${s.entry} | 🛑 ستوب ${s.stop} | 🎯 هدف ${s.target}\n📦 لوت ${lot}${sym === "XAUUSD" ? ` (مخاطرة ≈ ${usd}$)` : ""}\n⭐ العلامة ${s.score}/5\n💡 الأسباب:\n${s.why.join("\n")}`);
+      await notifyOwners(`${live ? "🧠 MT5 X DIAB — ⏳ انبعت أمر لـ MT5" : "🧠 MT5 X DIAB (مراقبة بس، بلا صفقة)"}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n📊 وضع السوق: ${REG_AR[s.regime] ?? s.regime}\n💵 دخول ${s.entry} | 🛑 ستوب ${s.stop} | 🎯 هدف ${s.target}\n📦 لوت ${lot} (مخاطرة ≈ ${usd}$)\n⭐ العلامة ${s.score}/5\n💡 الأسباب:\n${s.why.join("\n")}`);
       if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
     } catch (e) {
       console.error("brain", sym, e);
