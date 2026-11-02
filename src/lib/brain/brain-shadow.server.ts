@@ -7,7 +7,7 @@ import { symbolOf } from "@/lib/symbol-config";
 const SYMS: BrainSym[] = ["XAUUSD", "US100", "GER30"];
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك", GER30: "🇩🇪 داكس" };
 const ON: Record<string, string> = { XAUUSD: "gold_enabled", US100: "nas_enabled", GER30: "dax_enabled" };
-const TYPE_AR: Record<string, string> = { sweep: "🪤 كسر كاذب (سحب سيولة)", trend: "📐 ارتداد مع الترند", breakout: "🚀 كسر نطاق", range: "↔️ ارتداد من حافة النطاق" };
+const TYPE_AR: Record<string, string> = { sweep: "🪤 كسر كاذب (سحب سيولة)", trend: "📐 ارتداد مع الترند", breakout: "🚀 كسر نطاق", range: "↔️ ارتداد من حافة النطاق", opening: "🔔 كسر نطاق الافتتاح" };
 const REG_AR: Record<string, string> = { trend_up: "ترند صاعد", trend_down: "ترند هابط", range: "نطاق", explosion: "انفجار", dead: "سوق ميت" };
 const t = (x: string) => TYPE_AR[x] ?? x;
 
