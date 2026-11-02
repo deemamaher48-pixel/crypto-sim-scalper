@@ -207,12 +207,9 @@ async function tick() {
     }
     // Fast-scalp guards (user rule): buy only above VWAP / sell only below, and a side that just hit a stop is
     // locked until structure breaks its way again; a blocked or wrong-side signal flips on a fresh 5-bar break.
-    const { vwapBlock, sideLocked, flipSignal } = await import("@/lib/scalp-guard");
+    const { vwapBlock, sideLocked } = await import("@/lib/scalp-guard");
     if (!blocked && sig.side) blocked = vwapBlock(c1, sig.side) ?? (sideLocked(lastOut, m5rows, sig.side, lossAt, Date.now(), c1) ? "🔒 هالاتجاه أكل ستوب — ما منعيده لحتى يكسر الهيكل لصالحه" : null);
-    if (blocked) {
-      const fl = flipSignal(c1);
-      if (fl && !sideLocked(lastOut, m5rows, fl.side, lossAt, Date.now(), c1)) { sig = { ...fl, score: 2, tag: "FLIP" }; blocked = null; }
-    }
+    // No FLIP back door: a blocked signal stays blocked (FLIP is generated inside engineTurbo behind the ADX/gap wall).
     // Reversal entries (aiREV) removed (user choice): they caused counter-trend trades.
     if (blocked) return { action: "wait", reason: blocked };
     // Anti-chase (user rule): only blocks truly stretched tips (ATR-aware), never normal trend momentum.
