@@ -1,0 +1,141 @@
+// New decision brain (pure): liquidity map -> market regime -> 3 entry types -> 5-point score -> structure stop + risk lot.
+// Bars use UTC seconds. No server code here so every rule stays testable.
+export type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
+export type Side = "long" | "short";
+export type Regime = "trend_up" | "trend_down" | "range" | "explosion" | "dead";
+export type Level = { price: number; kind: string };
+export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "breakout"; entry: number; stop: number; target: number; slPts: number; score: number; why: string[]; regime: Regime };
+
+/** Per-symbol scales (price units). */
+export const BRAIN = {
+  XAUUSD: { minRange: 0.6, nearPts: 1.2, stopBuf: 0.3, minSl: 2.0, maxSl: 6.0, valuePerLotPt: 100, maxSpread: 0.4 },
+  US100: { minRange: 6, nearPts: 12, stopBuf: 3, minSl: 20, maxSl: 60, valuePerLotPt: 1, maxSpread: 3 },
+  GER30: { minRange: 6, nearPts: 12, stopBuf: 3, minSl: 20, maxSl: 60, valuePerLotPt: 1, maxSpread: 3 },
+} as const;
+export type BrainSym = keyof typeof BRAIN;
+export const MIN_SCORE = 3;
+export const RISK_PCT = 0.01;
+
+const avgRange = (b: Bar[], n = 14) => { const s = b.slice(-n); return s.reduce((a, k) => a + (k.high - k.low), 0) / Math.max(1, s.length); };
+
+/** 1) Liquidity map: previous UTC day high/low, Asia (00-07 UTC) high/low, recent 15m swing points. */
+export function liquidityMap(m15: Bar[], nowSec: number): Level[] {
+  const day = Math.floor(nowSec / 86400) * 86400, out: Level[] = [];
+  const prev = m15.filter((k) => k.time >= day - 86400 && k.time < day);
+  if (prev.length) { out.push({ price: Math.max(...prev.map((k) => k.high)), kind: "قمة أمس" }, { price: Math.min(...prev.map((k) => k.low)), kind: "قاع أمس" }); }
+  const asia = m15.filter((k) => k.time >= day && k.time < day + 7 * 3600);
+  if (asia.length) { out.push({ price: Math.max(...asia.map((k) => k.high)), kind: "قمة آسيا" }, { price: Math.min(...asia.map((k) => k.low)), kind: "قاع آسيا" }); }
+  const s = m15.slice(-40);
+  for (let i = 2; i < s.length - 2; i++) {
+    const k = s[i]!;
+    if (k.high > s[i - 1]!.high && k.high > s[i - 2]!.high && k.high >= s[i + 1]!.high && k.high >= s[i + 2]!.high) out.push({ price: k.high, kind: "قمة 15د" });
+    if (k.low < s[i - 1]!.low && k.low < s[i - 2]!.low && k.low <= s[i + 1]!.low && k.low <= s[i + 2]!.low) out.push({ price: k.low, kind: "قاع 15د" });
+  }
+  return out;
+}
+
+/** Swing highs/lows (fractal of 2) on a frame. */
+function swings(b: Bar[]) {
+  const hi: number[] = [], lo: number[] = [];
+  for (let i = 2; i < b.length - 2; i++) {
+    const k = b[i]!;
+    if (k.high >= Math.max(b[i - 1]!.high, b[i - 2]!.high, b[i + 1]!.high, b[i + 2]!.high)) hi.push(k.high);
+    if (k.low <= Math.min(b[i - 1]!.low, b[i - 2]!.low, b[i + 1]!.low, b[i + 2]!.low)) lo.push(k.low);
+  }
+  return { hi, lo };
+}
+
+/** 2) Market regime from 5m structure + 1m ranges. */
+export function marketRegime(m1: Bar[], m5: Bar[], sym: BrainSym): Regime {
+  const cfg = BRAIN[sym];
+  const r1 = avgRange(m1, 14), last = m1.at(-1);
+  if (!last || m5.length < 20) return "dead";
+  if (r1 < cfg.minRange) return "dead";
+  if (last.high - last.low >= 2.5 * avgRange(m1.slice(0, -1), 30)) return "explosion";
+  const { hi, lo } = swings(m5.slice(-40));
+  if (hi.length >= 2 && lo.length >= 2) {
+    const up = hi.at(-1)! > hi.at(-2)! && lo.at(-1)! > lo.at(-2)!;
+    const dn = hi.at(-1)! < hi.at(-2)! && lo.at(-1)! < lo.at(-2)!;
+    if (up) return "trend_up";
+    if (dn) return "trend_down";
+  }
+  return "range";
+}
+
+const nearest = (levels: Level[], p: number) => levels.reduce<Level | null>((a, l) => (!a || Math.abs(l.price - p) < Math.abs(a.price - p) ? l : a), null);
+const body = (k: Bar) => Math.abs(k.close - k.open) / Math.max(1e-9, k.high - k.low);
+
+/** 4) Five-point score. */
+export function scoreSignal(p: { side: Side; regime: Regime; h1Side: Side | null; nearLevel: boolean; firmCandle: boolean; sessionOk: boolean; spreadOk: boolean }) {
+  const why: string[] = []; let s = 0;
+  if (p.h1Side === p.side) { s++; why.push("✅ مع اتجاه الساعة"); } else why.push("❌ ضد/بلا اتجاه الساعة");
+  if (p.nearLevel) { s++; why.push("✅ عند منطقة سيولة"); } else why.push("❌ بعيد عن السيولة");
+  if (p.firmCandle) { s++; why.push("✅ شمعة دخول قوية"); } else why.push("❌ شمعة ضعيفة");
+  if (p.sessionOk) { s++; why.push("✅ جلسة مناسبة"); } else why.push("❌ جلسة ضعيفة");
+  if (p.spreadOk) { s++; why.push("✅ سبريد طبيعي"); } else why.push("❌ سبريد عالي");
+  return { score: s, why };
+}
+
+/** 5) Lot so the stop loses at most RISK_PCT of balance (min 0.01, rounded down). */
+export function riskLot(balance: number, slPts: number, sym: BrainSym, maxLot = 0.05) {
+  const risk = balance * RISK_PCT, perLot = slPts * BRAIN[sym].valuePerLotPt;
+  if (!(perLot > 0)) return 0.01;
+  return Math.min(maxLot, Math.max(0.01, Math.floor((risk / perLot) * 100) / 100));
+}
+
+export function h1Side(h1: Bar[]): Side | null {
+  if (h1.length < 50) return null;
+  const s = h1.slice(-50), avg = s.reduce((a, k) => a + k.close, 0) / s.length, c = s.at(-1)!.close;
+  return c > avg ? "long" : c < avg ? "short" : null;
+}
+
+export function sessionOk(sym: BrainSym, nowSec: number) {
+  const h = new Date(nowSec * 1000).getUTCHours();
+  if (sym === "XAUUSD") return h >= 1 && h < 21;
+  if (sym === "GER30") return h >= 7 && h < 15;
+  return h >= 13 && h < 20;
+}
+
+/** 3) Entry types + structure stop. Returns null with a reason when nothing qualifies. */
+export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]; h1: Bar[]; spread: number | null; nowSec: number }): { signal: BrainSignal | null; regime: Regime; reason: string } {
+  const cfg = BRAIN[a.sym], regime = marketRegime(a.m1, a.m5, a.sym);
+  if (regime === "dead") return { signal: null, regime, reason: "سوق ميت" };
+  const levels = liquidityMap(a.m15, a.nowSec), k = a.m1.at(-1)!, prev = a.m1.slice(-6, -1);
+  const lvl = nearest(levels, k.close), near = !!lvl && Math.abs(lvl.price - k.close) <= cfg.nearPts;
+  let side: Side | null = null, type: BrainSignal["type"] | null = null;
+  // Sweep: wick through a level and close back inside.
+  for (const l of levels) {
+    if (k.high > l.price && k.close < l.price && k.close < k.open) { side = "short"; type = "sweep"; break; }
+    if (k.low < l.price && k.close > l.price && k.close > k.open) { side = "long"; type = "sweep"; break; }
+  }
+  if (!side && regime === "explosion" && body(k) >= 0.6) { side = k.close > k.open ? "long" : "short"; type = "breakout"; }
+  if (!side && (regime === "trend_up" || regime === "trend_down")) {
+    const up = regime === "trend_up", pulled = up ? prev.some((p) => p.close < p.open) : prev.some((p) => p.close > p.open);
+    if (pulled && (up ? k.close > k.open && k.close > prev.at(-1)!.high : k.close < k.open && k.close < prev.at(-1)!.low)) { side = up ? "long" : "short"; type = "trend"; }
+  }
+  if (!side && regime === "range" && near && lvl) {
+    if (lvl.kind.includes("قاع") && k.close > k.open) { side = "long"; type = "range"; }
+    if (lvl.kind.includes("قمة") && k.close < k.open) { side = "short"; type = "range"; }
+  }
+  if (!side || !type) return { signal: null, regime, reason: `ما في نموذج دخول (${regime})` };
+  const win = a.m1.slice(-6);
+  const ext = side === "long" ? Math.min(...win.map((x) => x.low)) - cfg.stopBuf : Math.max(...win.map((x) => x.high)) + cfg.stopBuf;
+  let slPts = Math.abs(k.close - ext);
+  if (slPts > cfg.maxSl) return { signal: null, regime, reason: `الستوب ${slPts.toFixed(2)} أوسع من المسموح` };
+  slPts = Math.max(slPts, cfg.minSl);
+  const rr = type === "range" ? 1.5 : 2.5, d = side === "long" ? 1 : -1;
+  const sc = scoreSignal({ side, regime, h1Side: h1Side(a.h1), nearLevel: near, firmCandle: body(k) >= 0.55, sessionOk: sessionOk(a.sym, a.nowSec), spreadOk: a.spread == null || a.spread <= cfg.maxSpread });
+  if (sc.score < MIN_SCORE) return { signal: null, regime, reason: `علامة ${sc.score}/5 أقل من ${MIN_SCORE}` };
+  return { regime, reason: "ok", signal: { side, type, entry: k.close, stop: +(k.close - d * slPts).toFixed(2), target: +(k.close + d * slPts * rr).toFixed(2), slPts: +slPts.toFixed(2), score: sc.score, why: sc.why, regime } };
+}
+
+/** Virtual outcome of a shadow signal from later 1m bars: stop first if both touched in one bar. */
+export function shadowOutcome(s: { side: Side; stop: number; target: number }, after: Bar[]): "win" | "loss" | null {
+  for (const b of after) {
+    const hitS = s.side === "long" ? b.low <= s.stop : b.high >= s.stop;
+    const hitT = s.side === "long" ? b.high >= s.target : b.low <= s.target;
+    if (hitS) return "loss";
+    if (hitT) return "win";
+  }
+  return null;
+}

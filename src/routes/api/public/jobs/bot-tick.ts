@@ -15,6 +15,8 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         await trackLoop(supabaseAdmin).catch(e => console.error("trackLoop", e));
         const { refreshRoadmap } = await import("@/lib/ai-roadmap.server");
         await refreshRoadmap(supabaseAdmin).catch(e => console.error("roadmap", e));
+        const { brainShadowTick } = await import("@/lib/brain/brain-shadow.server");
+        await brainShadowTick(supabaseAdmin).catch(e => console.error("brain shadow", e));
         // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
         try {
           const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
