@@ -43,9 +43,11 @@ export async function brainShadowTick(db: any) {
         const mins = Math.round((Date.now() - new Date(s.created_at).getTime()) / 60000);
         const exit = o === "win" ? s.target : s.stop;
         const pts = Math.abs(Number(exit) - Number(s.entry)).toFixed(2);
-        const head = live ? "🧠 MT5 X DIAB — انسكرت الصفقة" : "🧠 نتيجة إشارة (مراقبة بس)";
-        const res = o === "win" ? `✅ ضربت الهدف +${pts} نقطة` : o === "loss" ? `❌ ضربت الستوب -${pts} نقطة` : "🏁 انسكرت على MT5";
-        await notifyOwners(`${head}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n${res}\nدخول ${s.entry} ← ${o === "closed" ? "—" : exit} | لوت ${s.lot}\n⏱️ المدة ${mins} دقيقة\n💰 الربح الفعلي بيبين بالرصيد باللوحة`);
+        // Live closes are announced once by the broker-snapshot message (real $ result); shadow keeps its own summary.
+        if (!live) {
+          const res = o === "win" ? `✅ ضربت الهدف +${pts} نقطة` : `❌ ضربت الستوب -${pts} نقطة`;
+          await notifyOwners(`👁️ MT5 X DIAB ┃ نتيجة مراقبة\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n${res}\n🎯 ${s.entry} ← ${exit}\n⏱️ ${mins} دقيقة`);
+        }
         if (live) await notifyFollowers(`🏁 ${AR[sym]} ${o === "win" ? "🟢 ربح — الهدف" : o === "loss" ? "🔴 ستوب" : "انسكرت"}`).catch(() => {});
       }
       // Wave riding on live brain positions: no break-even, trail from +1.5×SL; one command per ticket per minute.
@@ -85,7 +87,7 @@ export async function brainShadowTick(db: any) {
       }
       await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.regime, entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: s.score, lot, why: s.why.join(" | ") });
       const usd = Math.round(s.slPts * lot * (sym === "XAUUSD" ? 100 : 1) * 100) / 100;
-      await notifyOwners(`${live ? "🧠 MT5 X DIAB — ⏳ انبعت أمر لـ MT5" : "🧠 MT5 X DIAB (مراقبة بس، بلا صفقة)"}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n📊 وضع السوق: ${REG_AR[s.regime] ?? s.regime}\n💵 دخول ${s.entry} | 🛑 ستوب ${s.stop} | 🎯 هدف ${s.target}\n📦 لوت ${lot} (مخاطرة ≈ ${usd}$)\n⭐ العلامة ${s.score}/5\n💡 الأسباب:\n${s.why.join("\n")}`);
+      await notifyOwners(`${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n📊 السوق: ${REG_AR[s.regime] ?? s.regime}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target}\n📦 لوت ${lot} ┃ مخاطرة ≈ ${usd}$\n\n⭐ التقييم ${"★".repeat(s.score)}${"☆".repeat(Math.max(0, 5 - s.score))} (${s.score}/5)\n${s.why.join("\n")}${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`);
       if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
     } catch (e) {
       console.error("brain", sym, e);
