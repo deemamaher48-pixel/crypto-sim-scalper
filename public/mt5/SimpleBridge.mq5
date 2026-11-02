@@ -91,10 +91,13 @@ void Trail() {
          if (SwTrailStartPts > 0 && mv >= SwTrailStartPts * Sc(sy)) SafeSL(tk, b ? px - SwTrailDistPts * Sc(sy) : px + SwTrailDistPts * Sc(sy));
          continue;
       }
-      ExtendTP(tk, sy, b, o, px, mv);
-      if (!PositionSelectByTicket(tk)) continue;
-      double td = (ExtCount(tk) > 0 ? ExtTrailDistPts : TrailDistPts) * Sc(sy);
-      if (mv >= TrailStartPts * Sc(sy)) SafeSL(tk, b ? px - td : px + td);
+       // No conflict with the server manager: EA trails/extends only after the server secured SL at entry (partial+BE done).
+       double cs = PositionGetDouble(POSITION_SL);
+       if (!(cs > 0 && (b ? cs >= o : cs <= o))) continue;
+       ExtendTP(tk, sy, b, o, px, mv);
+       if (!PositionSelectByTicket(tk)) continue;
+       double td = (ExtCount(tk) > 0 ? ExtTrailDistPts : TrailDistPts) * Sc(sy);
+       if (mv >= TrailStartPts * Sc(sy)) SafeSL(tk, b ? px - td : px + td);
    }
 }
 datetime lastSnap = 0;
