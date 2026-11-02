@@ -10,8 +10,8 @@ export function localClock(nowSec: number, tz: string) {
   let f = fmts.get(tz);
   if (!f) { f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour12: false, weekday: "short", hour: "2-digit", minute: "2-digit" }); fmts.set(tz, f); }
   const p = Object.fromEntries(f.formatToParts(new Date(nowSec * 1000)).map((x) => [x.type, x.value]));
-  const h = Number(p.hour) % 24, m = Number(p.minute);
-  return { min: h * 60 + m, dow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(String(p.weekday)) };
+  const h = Number(p['hour']) % 24, m = Number(p['minute']);
+  return { min: h * 60 + m, dow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(String(p['weekday'])) };
 }
 
 const OPEN_WIN = 45;
