@@ -73,29 +73,3 @@ export function flipSignal(bars: Bar[]): { side: Side; slPts: number; tpPts: num
   if (slPts == null) return null;
   return { side, slPts, tpPts: turboTp(slPts), reason: side === "long" ? "🔄 كسر قمة 7 شموع فوق VWAP — قلب شراء" : "🔄 كسر قاع 7 شموع تحت VWAP — قلب بيع" };
 }
-
-/** Smart early cut: a losing trade whose idea broke (firm opposite bar through EMA9 and the 5-bar extreme,
- *  on the wrong side of VWAP) closes at a partial loss instead of waiting for the full stop. */
-export function smartCut(p: { type: "BUY" | "SELL"; price_open: number; sl: number }, movePts: number, bars: Bar[]): boolean {
-  const slDist = p.sl > 0 ? Math.abs(p.price_open - p.sl) : 0;
-  if (slDist <= 0 || movePts >= 0) return false;
-  const loss = -movePts;
-  if (loss < SG.cutMinFrac * slDist || loss > SG.cutMaxFrac * slDist) return false;
-  const opp: Side = p.type === "BUY" ? "short" : "long";
-  if (microBreak(bars) !== opp) return false;
-  const last = bars.at(-1)!, range = last.high - last.low;
-  if (range <= 0 || Math.abs(last.close - last.open) / range < SG.firmBody) return false;
-  const e9 = ema(bars.map((b) => b.close), 9).at(-1)!;
-  const throughEma = opp === "long" ? last.close > e9 : last.close < e9;
-  return throughEma && !vwapBlock(bars, opp);
-}
-
-/** Retest rule (user rule): never enter at the tail of a candle — wait until price is back near EMA9
- *  (within SG_RETEST × ATR on the trend side). One or two minutes of patience, never a freeze. */
-export const SG_RETEST = 0.35;
-export function retestBlock(side: Side, price: number, ema9: number, atr: number): string | null {
-  const lim = Math.max(0.3, SG_RETEST * (atr > 0 ? atr : 1));
-  if (side === "short" && price < ema9 - lim) return `⏳ ننتظر ارتداد لـ EMA9 (${ema9.toFixed(2)}) — ما منبيع من ذيل الشمعة`;
-  if (side === "long" && price > ema9 + lim) return `⏳ ننتظر تصحيح لـ EMA9 (${ema9.toFixed(2)}) — ما منشتري من راس الشمعة`;
-  return null;
-}

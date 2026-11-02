@@ -1,5 +1,4 @@
 import { manageDecision, movePts, type MgrPos } from "@/lib/mt5-manager";
-import { smartCut } from "@/lib/scalp-guard";
 import { loadGoldKlines } from "@/functions/gold.functions";
 import { swingManage, type SwingDecision } from "@/lib/swing";
 import { parsePts } from "@/lib/mt5-points";
@@ -103,7 +102,6 @@ export async function manageOpenPositions(db: any, allPositions: (MgrPos & { sym
         : manageDecision(p, rows, !!partial?.length, ageSec);
     // Smart early cut (user rule): turbo trade whose idea clearly broke exits at a partial loss, not the full stop.
     // smartCut disabled (user choice): losing trades breathe; the broker stop is the only loss exit.
-    void smartCut;
     if (d.action === "hold") { out.push({ ticket: p.ticket, action: "hold" }); continue; }
     const { error } = await db.from("mt5_commands").insert({
       action: d.action, symbol: sym, ticket: p.ticket, lot: d.lot ?? p.volume, sl: d.sl ?? null, status: "pending",

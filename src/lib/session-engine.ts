@@ -2,6 +2,7 @@
 // Pure functions only — the server feeds Twelve Data bars; broker fill re-anchors SL/TP.
 import { adx, atr, ema, rsi, type Side } from "@/lib/trading";
 import type { Bar } from "@/lib/smart-scalp";
+import { flipSignal } from "@/lib/scalp-guard";
 
 export type Session = "ASIA" | "LONDON_OPEN" | "LONDON_MID" | "NY_OVERLAP" | "NY_LATE" | "ROLLOVER";
 export type TimedBar = Bar & { time: number };
@@ -48,8 +49,6 @@ export function waveExhausted(bars: Bar[], side: Side, price: number): boolean {
   if (rg <= TURBO.waveRange) return false;
   return side === "long" ? price >= hi - TURBO.waveEdge * rg : price <= lo + TURBO.waveEdge * rg;
 }
-
-export const ENGINE = { chaseAtr: 2.8, pullAtr: 0.35, minAdx: 15, minBody: 0.5, slMin: 1.2, slMax: 3.0, slPad: 0.3, tpAsia: 1.2, tpMain: 1.8, beNy: 2.5, beMain: 2.5, asiaBoxAtr: 2, asiaEdge: 0.2 } as const;
 
 export function sessionAt(ms: number): Session {
   const h = new Date(ms).getUTCHours();
@@ -156,16 +155,4 @@ export function engineTurbo(c1: Bar[], session: Session, bias: Side, asia: { hig
   if (bias === "short" && down && touchSell && c.close < e21 && bear && rsiSell) return pick("short", strong, "TT", "لمس EMA8/21 مع الترند");
   if (bias === "long" ? !up : !down) return { side: null, reason: `الترند الدقيقة عكس ${bias === "long" ? "الشراء" : "البيع"}` };
   return { side: null, reason: "ننتظر لمس EMA8/21 بشمعة جسمها ≥55%" };
-}
-
-/** Lot by score: 1→0.01, 2→0.02, 3→0.03; base lot only while another position is unsecured. */
-export function scoreLot(base: number, score: number, otherUnsecured: boolean): number {
-  if (otherUnsecured) return base;
-  const lot = score >= 3 ? 0.03 : score === 2 ? 0.02 : 0.01;
-  return Math.max(base, lot);
-}
-
-/** Turbo break-even trigger in points: faster in the NY overlap. */
-export function beTrigger(session: Session): number {
-  return session === "NY_OVERLAP" ? ENGINE.beNy : ENGINE.beMain;
 }

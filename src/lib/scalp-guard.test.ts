@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flipSignal, microBreak, sideLocked, smartCut, vwapBlock, type Bar } from "./scalp-guard";
+import { flipSignal, microBreak, sideLocked, vwapBlock, type Bar } from "./scalp-guard";
 
 const day = 1_793_059_200; // 00:00 UTC
 const flat = (n: number, px: number): Bar[] => Array.from({ length: n }, (_, i) => ({ time: day + i * 60, open: px, high: px + 0.3, low: px - 0.3, close: px, volume: 100 }));
@@ -28,25 +28,8 @@ describe("scalp guard", () => {
     expect(flipSignal(brk(4001.2))?.side).not.toBe("short");
     expect(flipSignal(up(flat(30, 4000), 4002))).toBeNull();
   });
-  it("smart cut closes a sell losing half its stop on a firm up break, not a small dip", () => {
-    const b = up(flat(30, 4000), 4002);
-    expect(smartCut({ type: "SELL", price_open: 4000.5, sl: 4003.5 }, -1.5, b)).toBe(true);
-    expect(smartCut({ type: "SELL", price_open: 4000.5, sl: 4003.5 }, -0.5, b)).toBe(false);
-    expect(smartCut({ type: "SELL", price_open: 4000.5, sl: 4003.5 }, -1.5, flat(30, 4000))).toBe(false);
-  });
 });
 
-import { retestBlock } from "./scalp-guard";
-describe("retest rule", () => {
-  it("waits instead of selling at the bottom of the tail", () => {
-    expect(retestBlock("short", 4058.46, 4059.3, 1)).not.toBeNull();
-    expect(retestBlock("short", 4059.1, 4059.3, 1)).toBeNull();
-  });
-  it("waits instead of buying at the top of the candle", () => {
-    expect(retestBlock("long", 4061.0, 4060.2, 1)).not.toBeNull();
-    expect(retestBlock("long", 4060.4, 4060.2, 1)).toBeNull();
-  });
-});
 
 import { sessionVwap } from "./scalp-guard";
 import { turboSl } from "./session-engine";
