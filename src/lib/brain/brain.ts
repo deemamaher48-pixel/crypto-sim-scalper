@@ -157,3 +157,16 @@ export function shadowOutcome(s: { side: Side; stop: number; target: number }, a
   }
   return null;
 }
+
+/** Wave riding (all symbols, in each symbol's own points): at +1×SL lock entry +10% of SL; from +1.5×SL trail 1×SL behind price.
+ *  Only tightens. Once SL is at entry the EA also extends TP on strong momentum, so a big wave keeps running. */
+export function brainRunnerSl(a: { side: Side; entry: number; slPts: number; price: number; curSl: number }): number | null {
+  const { side, entry, slPts, price, curSl } = a;
+  if (!(slPts > 0)) return null;
+  const dir = side === "long" ? 1 : -1, move = (price - entry) * dir;
+  if (move < slPts) return null;
+  let want = entry + dir * 0.1 * slPts;
+  if (move >= 1.5 * slPts) want = dir > 0 ? Math.max(want, price - slPts) : Math.min(want, price + slPts);
+  const better = curSl > 0 ? (want - curSl) * dir > 0.05 * slPts : true;
+  return better ? Math.round(want * 100) / 100 : null;
+}
