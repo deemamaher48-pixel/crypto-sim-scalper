@@ -26,16 +26,16 @@ export const Route = createFileRoute("/api/public/mt5/result")({
         const now = new Date().toISOString();
         const { data, error } = await db.from("mt5_commands")
           .update({ status: r.success ? "executed" : "failed", result: r, reported_at: now, updated_at: now })
-          .eq("id", r.command_id).in("status", ["pending", "leased"]).select("id,action,ticket,comment,lot,symbol");
+          .eq("id", r.command_id).in("status", ["pending", "leased"]).select("id,action,ticket,comment,lot,symbol,sl,tp");
         if (error) { console.error("result save", error); return Response.json({ error: "save_failed" }, { status: 500 }); }
         if (data?.length) {
           const c: any = data[0];
           if (r.success && (c.action === "BUY" || c.action === "SELL")) {
             const side = c.action === "BUY" ? "🟢 شراء" : "🔴 بيع";
-            const msg = `📢 دخلنا صفقة جديدة\n${side} ${c.symbol ?? "XAUUSD"}\n📦 اللوت: ${c.lot ?? "-"}${r.price ? `\n💲 سعر الدخول: ${r.price}` : ""}`;
-            try { const { notifyFollowers } = await import("@/lib/mt5-telegram.server"); await notifyFollowers(msg); } catch (e) { console.error("followers", e); }
-            const kind = String(c.comment ?? "").startsWith("auto") ? (String(c.comment).includes(" SW ") ? "سوينغ" : "تيربو") : "يدوي";
-            const omsg = `✅ تأكيد من MT5: انفتحت الصفقة فعلياً\n${side} ${c.symbol ?? "XAUUSD"} | 📦 ${c.lot ?? "-"}\n🎫 ${r.ticket || "-"}${r.price ? `\n💲 سعر التنفيذ: ${r.price}` : ""}\n🧠 ${kind}`;
+            const cm = String(c.comment ?? "");
+            const kind = cm.startsWith("brain") ? "🧠 MT5 X DIAB (تلقائي)" : cm.startsWith("auto") ? "🤖 تلقائي" : "✋ يدوي";
+            const name: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك", GER30: "🇩🇪 داكس" };
+            const omsg = `✅ MT5 X DIAB — انفتحت الصفقة فعلياً\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} | 📦 لوت ${c.lot ?? "-"}\n💲 سعر التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب ${c.sl}` : ""}${c.tp ? ` | 🎯 هدف ${c.tp}` : ""}\n🎫 تكت ${r.ticket || "-"}\n${kind}\n(الستوب والهدف بيتعدلوا ع سعر التنفيذ الحقيقي)`;
             try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(omsg); } catch (e) { console.error("notify", e); }
           }
           // Success is NOT announced here: the relay's ack can lie. verifyProtective() confirms from the live broker snapshot.
