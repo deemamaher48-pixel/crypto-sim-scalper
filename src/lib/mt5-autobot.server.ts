@@ -45,9 +45,16 @@ export const AUTO = { lot: 0.01, ttlSec: 30, minGapMin: 1, lossGapMin: 10, maxPe
 
 export async function mt5AutoTick() {
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
-  const r: any = await tick();
-  if (r && (r.action === "idle" || r.action === "blocked")) await reportState(db, r.reason);
-  else await reportState(db, null);
+  // Gold runs in its own try/catch: a gold failure is logged and never skips NASDAQ/DAX.
+  let r: any;
+  try {
+    r = await tick();
+    if (r && (r.action === "idle" || r.action === "blocked")) await reportState(db, r.reason);
+    else await reportState(db, null);
+  } catch (e) {
+    console.error("gold tick", e);
+    r = { action: "error", reason: e instanceof Error ? e.message.slice(0, 120) : "gold_error" };
+  }
   // NASDAQ runs isolated after gold; its failure never stops gold and is always reported.
   try {
     const { nasdaqTick } = await import("@/lib/mt5-nasdaq.server");
@@ -226,9 +233,9 @@ async function tick() {
     const { roadmapGate } = await import("@/lib/ai-roadmap");
     const rmBlock = roadmapGate(await readRoadmap(db).catch(() => null), side!, Date.now());
     if (rmBlock) return { action: "wait", reason: rmBlock };
-    // User SL/TP points stay maximums; turbo stop is already capped at 3.8 (wider signals are skipped). Lot = control lot.
-    const slPts = Math.min(sig.slPts, Number(ctl.sl_points ?? sig.slPts));
-    const tpPts = Math.min(sig.tpPts, Number(ctl.tp_points ?? sig.tpPts));
+    // Engine SL/TP (turboSl/turboTp) go to the broker as-is; dashboard SL/TP only apply to manual trades (user rule).
+    const slPts = sig.slPts;
+    const tpPts = sig.tpPts;
     const d = side === "long" ? 1 : -1;
     b = { stop: price - d * slPts, target: price + d * tpPts };
     smartWhy = `${sig.reason} | ستوب ${slPts} هدف ${tpPts}`; ai = { confidence: sig.tag };
