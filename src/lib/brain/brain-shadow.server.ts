@@ -58,7 +58,7 @@ export async function brainShadowTick(db: any) {
           const since = new Date(Date.now() - 60_000).toISOString();
           const { data: recent } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "BREAKEVEN").gte("created_at", since).limit(1);
           if (recent?.length) continue;
-          const first = !(Number(pos.sl) > 0 && (nsl - Number(pos.sl)) * (sig.side === "long" ? 1 : -1) > 0 && (Number(pos.sl) - entry) * (sig.side === "long" ? 1 : -1) >= 0);
+          const first = !(Number(pos.sl) > 0 && (Number(pos.sl) - entry) * (sig.side === "long" ? 1 : -1) >= 0); // SL was still behind entry
           const { error: mErr } = await db.from("mt5_commands").insert({ action: "BREAKEVEN", symbol: sym, ticket: pos.ticket, sl: nsl, status: "pending", comment: `brain runner ${pos.ticket}`, expires_at: new Date(Date.now() + 30_000).toISOString() });
           if (mErr) throw mErr;
           if (first) await notifyOwners(`🏄 MT5 X DIAB — ركوب الموجة\n${AR[sym]} #${pos.ticket}\n🔒 الستوب انتقل لـ ${nsl} (الصفقة صارت بأمان)\nالستوب بيلحق السعر والهدف بيتمدد إذا الزخم قوي`).catch(() => {});
