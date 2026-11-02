@@ -34,9 +34,9 @@ d2("index lots", () => {
 
 import { brainRunnerSl } from "./brain";
 d2("wave riding", () => {
-  i2("waits until +1×SL, then locks entry +10% of SL", () => {
-    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 103.9, curSl: 96 })).toBe(null);
-    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 104, curSl: 96 })).toBe(100.4);
+  i2("no break-even: stop untouched until +1.5×SL, then trails 1×SL behind", () => {
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 105.9, curSl: 96 })).toBe(null);
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 106, curSl: 96 })).toBe(102);
   });
   i2("from +1.5×SL trails 1×SL behind price, never loosens", () => {
     e2(brainRunnerSl({ side: "short", entry: 20000, slPts: 20, price: 19960, curSl: 20020 })).toBe(19980);
