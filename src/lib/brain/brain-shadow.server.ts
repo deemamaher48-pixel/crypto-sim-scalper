@@ -32,10 +32,10 @@ export async function brainShadowTick(db: any) {
       const { data: open } = await db.from("brain_signals").select("id,side,type,entry,stop,target,sl_pts,lot,created_at").eq("symbol", sym).is("outcome", null);
       for (const s of open ?? []) {
         const after = m1.filter((b) => b.time * 1000 > new Date(s.created_at).getTime());
-        let o = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
+        let o: string | null = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
         if (live) {
           if (brokerOpen) continue;
-          if (!o && Date.now() - new Date(s.created_at).getTime() > 3 * 60_000) o = "closed" as any; // closed on MT5 (manual/other)
+          if (!o && Date.now() - new Date(s.created_at).getTime() > 3 * 60_000) o = "closed"; // closed on MT5 (manual/other)
         }
         if (!o) continue;
         const { data: upd } = await db.from("brain_signals").update({ outcome: o, resolved_at: new Date().toISOString() }).eq("id", s.id).is("outcome", null).select("id");
@@ -50,7 +50,7 @@ export async function brainShadowTick(db: any) {
       }
       const { data: still } = await db.from("brain_signals").select("id").eq("symbol", sym).is("outcome", null).limit(1);
       if (still?.length || brokerOpen) continue; // one position per symbol
-      if (live && (ctl?.emergency_stop || ctl?.[ON[sym]] === false)) continue;
+      if (live && (ctl?.emergency_stop || ctl?.[ON[sym] as string] === false)) continue;
       const spreadRaw = sym === "XAUUSD" ? p.spread : sym === "US100" ? p.spread_nas : p.spread_dax;
       const spread = Number.isFinite(Number(spreadRaw)) ? Number(spreadRaw) : null;
       const d = brainDecide({ sym, m1, m5, m15, h1, spread, nowSec: Math.floor(Date.now() / 1000) });
