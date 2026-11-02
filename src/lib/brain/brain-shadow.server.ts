@@ -1,43 +1,79 @@
-// Shadow mode for the new brain: log "would enter here" signals, resolve them from broker candles, never trade.
+// New brain runner (the only entry system). brain_mode: "live" sends real MT5 orders, "shadow" only logs, "off" stops.
 import { brainDecide, riskLot, shadowOutcome, type BrainSym } from "@/lib/brain/brain";
+import { entryDataBlock } from "@/lib/mt5-entry-safety";
+import { ptsTag } from "@/lib/mt5-points";
+import { symbolOf } from "@/lib/symbol-config";
 
 const SYMS: BrainSym[] = ["XAUUSD", "US100", "GER30"];
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك", GER30: "🇩🇪 داكس" };
+const ON: Record<string, string> = { XAUUSD: "gold_enabled", US100: "nas_enabled", GER30: "dax_enabled" };
+const TYPE_AR: Record<string, string> = { sweep: "🪤 كسر كاذب (سحب سيولة)", trend: "📐 ارتداد مع الترند", breakout: "🚀 كسر نطاق", range: "↔️ ارتداد من حافة النطاق" };
+const REG_AR: Record<string, string> = { trend_up: "ترند صاعد", trend_down: "ترند هابط", range: "نطاق", explosion: "انفجار", dead: "سوق ميت" };
+const t = (x: string) => TYPE_AR[x] ?? x;
 
 export async function brainShadowTick(db: any) {
-  const { data: ctl } = await db.from("mt5_control").select("brain_mode").eq("id", 1).maybeSingle();
-  if ((ctl?.brain_mode ?? "shadow") === "off") return;
+  const { data: ctl } = await db.from("mt5_control").select("brain_mode,emergency_stop,gold_enabled,nas_enabled,dax_enabled").eq("id", 1).maybeSingle();
+  const mode = ctl?.brain_mode ?? "shadow";
+  if (mode === "off") return;
+  const live = mode === "live";
   const { loadGoldKlines } = await import("@/functions/gold.functions");
-  const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-  const { data: st } = await db.from("mt5_status").select("payload").eq("id", 1).maybeSingle();
+  const { notifyOwners, notifyFollowers } = await import("@/lib/mt5-telegram.server");
+  const { data: st } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   const p = st?.payload ?? {};
+  const positions: any[] = Array.isArray(p.positions) ? p.positions : [];
   const balance = typeof p.balance === "number" ? p.balance : 500;
   for (const sym of SYMS) {
     try {
       const L = (interval: string) => loadGoldKlines({ interval, symbol: sym }).then((r) => r.rows.slice(0, -1));
       const [m1, m5, m15, h1] = await Promise.all([L("1m"), L("5m"), L("15m"), L("1h")]);
       if (m1.length < 40) continue;
-      // Resolve open shadow signals for this symbol.
+      const brokerOpen = positions.filter((x) => symbolOf(x.symbol) === sym).length > 0;
+      // Resolve open signals: target/stop from broker candles; live ones only once the broker position is gone.
       const { data: open } = await db.from("brain_signals").select("id,side,type,entry,stop,target,sl_pts,lot,created_at").eq("symbol", sym).is("outcome", null);
       for (const s of open ?? []) {
         const after = m1.filter((b) => b.time * 1000 > new Date(s.created_at).getTime());
-        const o = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
+        let o = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
+        if (live) {
+          if (brokerOpen) continue;
+          if (!o && Date.now() - new Date(s.created_at).getTime() > 3 * 60_000) o = "closed" as any; // closed on MT5 (manual/other)
+        }
         if (!o) continue;
         const { data: upd } = await db.from("brain_signals").update({ outcome: o, resolved_at: new Date().toISOString() }).eq("id", s.id).is("outcome", null).select("id");
-        if (!upd?.length) continue; // already reported
+        if (!upd?.length) continue;
         const mins = Math.round((Date.now() - new Date(s.created_at).getTime()) / 60000);
         const exit = o === "win" ? s.target : s.stop;
         const pts = Math.abs(Number(exit) - Number(s.entry)).toFixed(2);
-        await notifyOwners(`🧠 نتيجة إشارة العقل الجديد (افتراضية)\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${s.type}\n${o === "win" ? `✅ ضربت الهدف +${pts} نقطة` : `❌ ضربت الستوب -${pts} نقطة`}\nدخول ${s.entry} ← خروج ${exit} | لوت ${s.lot}\nالمدة ${mins} دقيقة`);
+        const head = live ? "🧠 العقل الجديد — انسكرت الصفقة" : "🧠 نتيجة إشارة (مراقبة بس)";
+        const res = o === "win" ? `✅ ضربت الهدف +${pts} نقطة` : o === "loss" ? `❌ ضربت الستوب -${pts} نقطة` : "🏁 انسكرت على MT5";
+        await notifyOwners(`${head}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n${res}\nدخول ${s.entry} ← ${o === "closed" ? "—" : exit} | لوت ${s.lot}\n⏱️ المدة ${mins} دقيقة\n💰 الربح الفعلي بيبين بالرصيد باللوحة`);
+        if (live) await notifyFollowers(`🏁 ${AR[sym]} ${o === "win" ? "🟢 ربح — الهدف" : o === "loss" ? "🔴 ستوب" : "انسكرت"}`).catch(() => {});
       }
-      if (open?.length) continue; // one virtual position per symbol
+      const { data: still } = await db.from("brain_signals").select("id").eq("symbol", sym).is("outcome", null).limit(1);
+      if (still?.length || brokerOpen) continue; // one position per symbol
+      if (live && (ctl?.emergency_stop || ctl?.[ON[sym]] === false)) continue;
       const spreadRaw = sym === "XAUUSD" ? p.spread : sym === "US100" ? p.spread_nas : p.spread_dax;
       const spread = Number.isFinite(Number(spreadRaw)) ? Number(spreadRaw) : null;
       const d = brainDecide({ sym, m1, m5, m15, h1, spread, nowSec: Math.floor(Date.now() / 1000) });
       if (!d.signal) continue;
       const s = d.signal, lot = riskLot(balance, s.slPts, sym);
+      if (live) {
+        // Fail closed: fresh account + candles right before queuing.
+        const { data: latest, error: lErr } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+        const block = lErr ? "mt5_snapshot_stale" : entryDataBlock(latest, Date.now());
+        if (block) { console.log("brain blocked", sym, block); continue; }
+        const { error } = await db.from("mt5_commands").insert({
+          action: s.side === "long" ? "BUY" : "SELL", symbol: sym, lot, sl: s.stop, tp: s.target, status: "pending",
+          comment: `brain ${s.type} ${ptsTag(s.entry, { stop: s.stop, target: s.target })} bal:${balance}`, expires_at: new Date(Date.now() + 30_000).toISOString(),
+        });
+        if (error) throw error;
+      }
       await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.regime, entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: s.score, lot, why: s.why.join(" | ") });
-      await notifyOwners(`🧠 العقل الجديد (مراقبة بس، بلا صفقة)\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${s.type} | وضع: ${s.regime}\nدخول ${s.entry} ستوب ${s.stop} هدف ${s.target} | لوت ${lot}\nعلامة ${s.score}/5\n${s.why.join("\n")}`);
-    } catch (e) { console.error("brain shadow", sym, e); }
+      const usd = Math.round(s.slPts * lot * (sym === "XAUUSD" ? 100 : 1) * 100) / 100;
+      await notifyOwners(`${live ? "🧠 العقل الجديد — ⏳ انبعت أمر لـ MT5" : "🧠 العقل الجديد (مراقبة بس، بلا صفقة)"}\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} — ${t(s.type)}\n📊 وضع السوق: ${REG_AR[s.regime] ?? s.regime}\n💵 دخول ${s.entry} | 🛑 ستوب ${s.stop} | 🎯 هدف ${s.target}\n📦 لوت ${lot}${sym === "XAUUSD" ? ` (مخاطرة ≈ ${usd}$)` : ""}\n⭐ العلامة ${s.score}/5\n💡 الأسباب:\n${s.why.join("\n")}`);
+      if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
+    } catch (e) {
+      console.error("brain", sym, e);
+      if (live) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 العقل الجديد: خطأ بـ ${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
+    }
   }
 }
