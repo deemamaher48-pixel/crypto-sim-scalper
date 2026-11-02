@@ -35,7 +35,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
             const cm = String(c.comment ?? "");
             const kind = cm.startsWith("brain") ? "🧠 MT5 X DIAB (تلقائي)" : cm.startsWith("auto") ? "🤖 تلقائي" : "✋ يدوي";
             const name: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك", GER30: "🇩🇪 داكس" };
-            const omsg = `✅ MT5 X DIAB — انفتحت الصفقة فعلياً\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} | 📦 لوت ${c.lot ?? "-"}\n💲 سعر التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب ${c.sl}` : ""}${c.tp ? ` | 🎯 هدف ${c.tp}` : ""}\n🎫 تكت ${r.ticket || "-"}\n${kind}\n(الستوب والهدف بيتعدلوا ع سعر التنفيذ الحقيقي)`;
+            const omsg = `✅ MT5 X DIAB ┃ الصفقة انفتحت\n━━━━━━━━━━━━━━\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} ┃ 📦 ${c.lot ?? "-"} لوت\n💲 التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب: ${c.sl}` : ""}${c.tp ? `\n🏁 هدف: ${c.tp}` : ""}\n━━━━━━━━━━━━━━\n🎫 ${r.ticket || "-"} ┃ ${kind}`;
             try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(omsg); } catch (e) { console.error("notify", e); }
           }
           // Success is NOT announced here: the relay's ack can lie. verifyProtective() confirms from the live broker snapshot.
