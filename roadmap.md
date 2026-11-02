@@ -33,3 +33,4 @@
 - [ ] Delete old engine files from the code: pending, kept for now because the website dashboard still reads parts of them.
 - [ ] Verify first live MT5 X DIAB fill on the broker: waits for a signal and published webhook.
 - Wave riding for brain positions (lock at +1×SL, trail) + lot cap 1.5 — done
+- Publish + PowerShell to install updated EA — in progress
