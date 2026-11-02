@@ -5,7 +5,8 @@ export type Side = "long" | "short";
 export type Regime = "trend_up" | "trend_down" | "range" | "explosion" | "dead";
 export type Level = { price: number; kind: string };
 import { marketPhase } from "./market-clock";
-export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "breakout" | "opening"; entry: number; stop: number; target: number; slPts: number; score: number; why: string[]; regime: Regime };
+export type BrainConfirm = { count: number; level: "قوية" | "جيدة" | "عادية"; notes: string[] };
+export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "breakout" | "opening"; entry: number; stop: number; target: number; slPts: number; score: number; why: string[]; regime: Regime; confirm?: BrainConfirm };
 
 /** Per-symbol scales (price units). */
 export const BRAIN = {
@@ -144,7 +145,35 @@ export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]
   const sc = scoreSignal({ side, regime, h1Side: h1Side(a.h1), nearLevel: near, firmCandle: body(k) >= 0.55, sessionOk: mp.phase !== "asia", spreadOk });
   if (sc.score < MIN_SCORE) return { signal: null, regime, reason: `علامة ${sc.score}/5 أقل من ${MIN_SCORE}` };
   const why = [`🕘 المرحلة: ${mp.label}`, ...sc.why.filter((w) => !w.includes("جلسة"))];
-  return { regime, reason: "ok", signal: { side, type, entry: k.close, stop: +(k.close - d * slPts).toFixed(2), target: +(k.close + d * slPts * rr).toFixed(2), slPts: +slPts.toFixed(2), score: sc.score, why, regime } };
+  const confirm = signalConfirm({ sym: a.sym, side, type, m1: a.m1, nowSec: a.nowSec, phaseLabel: mp.label, phase: mp.phase, firm: body(k) >= 0.6 });
+  return { regime, reason: "ok", signal: { side, type, entry: k.close, stop: +(k.close - d * slPts).toFixed(2), target: +(k.close + d * slPts * rr).toFixed(2), slPts: +slPts.toFixed(2), score: sc.score, why, regime, confirm } };
+}
+
+/** Background confirmation (user rule: confirmation only, never a filter — it never blocks or changes an entry).
+ *  Checks: daily VWAP side, entry type matching the session scenario, momentum candle. */
+export function dayVwap(m1: Bar[], nowSec: number): number | null {
+  const day = Math.floor(nowSec / 86400) * 86400;
+  const b = m1.filter((k) => k.time >= day);
+  if (b.length < 5) return null;
+  let pv = 0, v = 0;
+  for (const k of b) { const w = Number((k as any).volume ?? (k as any).tick_volume) > 0 ? Number((k as any).volume ?? (k as any).tick_volume) : 1; pv += ((k.high + k.low + k.close) / 3) * w; v += w; }
+  return pv / v;
+}
+export function sessionScenario(sym: BrainSym, phase: string, label: string): BrainSignal["type"][] {
+  if (sym !== "XAUUSD") return phase === "open" ? ["opening", "sweep", "breakout"] : ["trend", "breakout", "sweep"];
+  if (phase === "asia") return ["range", "sweep"];
+  if (label.includes("لندن") && phase === "open") return ["sweep", "opening", "trend"];
+  if (phase === "open" || phase === "overlap") return ["opening", "breakout", "trend"];
+  return ["trend", "sweep", "breakout"];
+}
+export function signalConfirm(a: { sym: BrainSym; side: Side; type: BrainSignal["type"]; m1: Bar[]; nowSec: number; phase: string; phaseLabel: string; firm: boolean }): BrainConfirm {
+  const notes: string[] = []; let n = 0;
+  const vw = dayVwap(a.m1, a.nowSec), c = a.m1.at(-1)!.close;
+  if (vw != null && (a.side === "long" ? c > vw : c < vw)) { n++; notes.push(`✅ ${a.side === "long" ? "فوق" : "تحت"} VWAP اليوم (${vw.toFixed(2)})`); }
+  else notes.push(vw == null ? "➖ VWAP غير متوفر" : `➖ عكس VWAP اليوم (${vw.toFixed(2)})`);
+  if (sessionScenario(a.sym, a.phase, a.phaseLabel).includes(a.type)) { n++; notes.push("✅ متوافق مع سيناريو الجلسة"); } else notes.push("➖ مو سيناريو الجلسة المعتاد");
+  if (a.firm) { n++; notes.push("✅ زخم قوي"); } else notes.push("➖ زخم عادي");
+  return { count: n, level: n === 3 ? "قوية" : n === 2 ? "جيدة" : "عادية", notes };
 }
 
 /** Virtual outcome of a shadow signal from later 1m bars: stop first if both touched in one bar. */

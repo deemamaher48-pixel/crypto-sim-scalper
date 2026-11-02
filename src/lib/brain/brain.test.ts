@@ -43,3 +43,20 @@ d2("wave riding", () => {
     e2(brainRunnerSl({ side: "short", entry: 20000, slPts: 20, price: 19970, curSl: 19980 })).toBe(null);
   });
 });
+
+import { signalConfirm, sessionScenario } from "./brain";
+describe("background confirmation (never blocks)", () => {
+  const bars = (c: number) => Array.from({ length: 20 }, (_, i) => ({ time: 86400 + i * 60, open: 100, high: 101, low: 99, close: i === 19 ? c : 100 }));
+  it("buy above VWAP in its session scenario with momentum = strong 3/3", () => {
+    const r = signalConfirm({ sym: "XAUUSD", side: "long", type: "trend", m1: bars(105), nowSec: 86400 + 1200, phase: "overlap", phaseLabel: "تداخل", firm: true });
+    expect(r.count).toBe(3); expect(r.level).toBe("قوية");
+  });
+  it("buy below VWAP counts less but still returns a level", () => {
+    const r = signalConfirm({ sym: "XAUUSD", side: "long", type: "trend", m1: bars(95), nowSec: 86400 + 1200, phase: "asia", phaseLabel: "آسيا", firm: false });
+    expect(r.count).toBe(0); expect(r.level).toBe("عادية");
+  });
+  it("gold scenarios: Asia ranges, London open sweeps", () => {
+    expect(sessionScenario("XAUUSD", "asia", "")).toEqual(["range", "sweep"]);
+    expect(sessionScenario("XAUUSD", "open", "افتتاح لندن")[0]).toBe("sweep");
+  });
+});
