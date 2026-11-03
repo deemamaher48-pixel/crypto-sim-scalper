@@ -11,7 +11,7 @@ export type BrainSignal = { side: Side; type: "trend" | "range" | "sweep" | "bre
 /** Per-symbol scales (price units). */
 export const BRAIN = {
   XAUUSD: { minRange: 0.6, nearPts: 1.2, stopBuf: 0.3, minSl: 2.0, maxSl: 6.0, valuePerLotPt: 100, maxSpread: 0.4, fixedLot: 0 },
-  US100: { minRange: 6, nearPts: 10, stopBuf: 2, minSl: 8, maxSl: 25, valuePerLotPt: 1, maxSpread: 3, fixedLot: 1 },
+  US100: { minRange: 6, nearPts: 10, stopBuf: 2, minSl: 8, maxSl: 35, valuePerLotPt: 1, maxSpread: 3, fixedLot: 1 },
   GER30: { minRange: 6, nearPts: 10, stopBuf: 2, minSl: 8, maxSl: 25, valuePerLotPt: 1, maxSpread: 3, fixedLot: 1 },
 } as const;
 export type BrainSym = keyof typeof BRAIN;
