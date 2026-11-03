@@ -105,7 +105,7 @@ export function openingRange(m1: Bar[], openSec: number) {
 }
 
 /** 3) Entry types + structure stop. Returns null with a reason when nothing qualifies. */
-export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]; h1: Bar[]; spread: number | null; nowSec: number }): { signal: BrainSignal | null; regime: Regime; reason: string } {
+export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]; h1: Bar[]; spread: number | null; nowSec: number; blockedSides?: Side[] }): { signal: BrainSignal | null; regime: Regime; reason: string } {
   const cfg = BRAIN[a.sym], regime = marketRegime(a.m1, a.m5, a.sym), mp = marketPhase(a.sym, a.nowSec);
   if (mp.phase === "closed") return { signal: null, regime, reason: mp.label };
   const spreadOk = a.spread == null || a.spread <= cfg.maxSpread;
@@ -113,35 +113,42 @@ export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]
   if (regime === "dead") return { signal: null, regime, reason: "سوق ميت" };
   const levels = liquidityMap(a.m15, a.nowSec), k = a.m1.at(-1)!, prev = a.m1.slice(-6, -1);
   let side: Side | null = null, type: BrainSignal["type"] | null = null;
-  // Opening range breakout / sweep of the range edges.
-  const or = mp.phase === "open" && mp.openSec != null && (mp.minutesSinceOpen ?? 0) >= 15 ? openingRange(a.m1, mp.openSec) : null;
+  // v2 opening discipline: first 15 min only map the range, then only trade its breakout until the open phase ends.
+  const isOpen = mp.phase === "open" && mp.openSec != null;
+  if (isOpen && (mp.minutesSinceOpen ?? 0) < 15) return { signal: null, regime, reason: "مراقبة أول 15 دقيقة من الافتتاح" };
+  const or = isOpen ? openingRange(a.m1, mp.openSec!) : null;
   if (or) {
     levels.push({ price: or.hi, kind: "قمة الافتتاح" }, { price: or.lo, kind: "قاع الافتتاح" });
     if (body(k) >= 0.6 && k.close > or.hi && k.open <= or.hi) { side = "long"; type = "opening"; }
     else if (body(k) >= 0.6 && k.close < or.lo && k.open >= or.lo) { side = "short"; type = "opening"; }
   }
+  if (isOpen && !side) return { signal: null, regime, reason: "وقت الافتتاح: ناطر كسر نطاق الافتتاح" };
   const lvl = nearest(levels, k.close), near = !!lvl && Math.abs(lvl.price - k.close) <= cfg.nearPts;
-  // Sweep: wick through a level and close back inside.
+  const vw = dayVwap(a.m1, a.nowSec);
+  const vwapOk = (s: Side) => vw == null || (s === "long" ? k.close > vw : k.close < vw);
+  // v2 sweep: clear rejection wick (≥40% of the bar) and never against the 5m trend.
+  const rng = Math.max(1e-9, k.high - k.low);
   for (const l of side ? [] : levels) {
-    if (k.high > l.price && k.close < l.price && k.close < k.open) { side = "short"; type = "sweep"; break; }
-    if (k.low < l.price && k.close > l.price && k.close > k.open) { side = "long"; type = "sweep"; break; }
+    if (regime !== "trend_up" && k.high > l.price && k.close < l.price && k.close < k.open && (k.high - Math.max(k.open, k.close)) / rng >= 0.4) { side = "short"; type = "sweep"; break; }
+    if (regime !== "trend_down" && k.low < l.price && k.close > l.price && k.close > k.open && (Math.min(k.open, k.close) - k.low) / rng >= 0.4) { side = "long"; type = "sweep"; break; }
   }
-  if (!side && regime === "explosion" && body(k) >= 0.6) { side = k.close > k.open ? "long" : "short"; type = "breakout"; }
+  if (!side && regime === "explosion" && body(k) >= 0.6) { const s: Side = k.close > k.open ? "long" : "short"; if (vwapOk(s)) { side = s; type = "breakout"; } }
   if (!side && (regime === "trend_up" || regime === "trend_down")) {
     const up = regime === "trend_up", pulled = up ? prev.some((p) => p.close < p.open) : prev.some((p) => p.close > p.open);
-    if (pulled && (up ? k.close > k.open && k.close > prev.at(-1)!.high : k.close < k.open && k.close < prev.at(-1)!.low)) { side = up ? "long" : "short"; type = "trend"; }
+    if (pulled && vwapOk(up ? "long" : "short") && (up ? k.close > k.open && k.close > prev.at(-1)!.high : k.close < k.open && k.close < prev.at(-1)!.low)) { side = up ? "long" : "short"; type = "trend"; }
   }
   if (!side && regime === "range" && near && lvl) {
     if (lvl.kind.includes("قاع") && k.close > k.open) { side = "long"; type = "range"; }
     if (lvl.kind.includes("قمة") && k.close < k.open) { side = "short"; type = "range"; }
   }
   if (!side || !type) return { signal: null, regime, reason: `ما في نموذج دخول (${regime})` };
+  if (a.blockedSides?.includes(side)) return { signal: null, regime, reason: "تبريد 15 دقيقة بعد ستوب بنفس الاتجاه" };
   const win = a.m1.slice(-6);
   const ext = side === "long" ? Math.min(...win.map((x) => x.low)) - cfg.stopBuf : Math.max(...win.map((x) => x.high)) + cfg.stopBuf;
   let slPts = Math.abs(k.close - ext);
   if (slPts > cfg.maxSl) return { signal: null, regime, reason: `الستوب ${slPts.toFixed(2)} أوسع من المسموح` };
   slPts = Math.max(slPts, cfg.minSl);
-  const rr = type === "range" ? 1.5 : 2.5, d = side === "long" ? 1 : -1;
+  const rr = type === "range" ? 1.5 : 2.0, d = side === "long" ? 1 : -1;
   const sc = scoreSignal({ side, regime, h1Side: h1Side(a.h1), nearLevel: near, firmCandle: body(k) >= 0.55, sessionOk: mp.phase !== "asia", spreadOk });
   if (sc.score < MIN_SCORE) return { signal: null, regime, reason: `علامة ${sc.score}/5 أقل من ${MIN_SCORE}` };
   const why = [`🕘 المرحلة: ${mp.label}`, ...sc.why.filter((w) => !w.includes("جلسة"))];
@@ -187,14 +194,16 @@ export function shadowOutcome(s: { side: Side; stop: number; target: number }, a
   return null;
 }
 
-/** Wave riding without break-even (user rule): no early lock at entry; from +1.5×SL the stop trails 1×SL behind price.
- *  Only tightens. Once the trail passes entry the EA also extends TP on strong momentum, so a big wave keeps running. */
+/** v2 staged profit lock (user rule: a trade that showed clear profit never turns into a loss):
+ *  +1.2R → stop to entry + 5% R; +1.6R → lock at least +0.8R, then trail 0.8R behind price. Only tightens. */
 export function brainRunnerSl(a: { side: Side; entry: number; slPts: number; price: number; curSl: number }): number | null {
   const { side, entry, slPts, price, curSl } = a;
   if (!(slPts > 0)) return null;
   const dir = side === "long" ? 1 : -1, move = (price - entry) * dir;
-  if (move < 1.5 * slPts) return null;
-  const want = price - dir * slPts;
+  if (move < 1.2 * slPts) return null;
+  const want = move >= 1.6 * slPts
+    ? entry + dir * Math.max(0.8 * slPts, move - 0.8 * slPts)
+    : entry + dir * 0.05 * slPts;
   const better = curSl > 0 ? (want - curSl) * dir > 0.05 * slPts : true;
   return better ? Math.round(want * 100) / 100 : null;
 }
