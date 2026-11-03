@@ -36,3 +36,4 @@
 - Publish + PowerShell to install updated EA — done
 - Telegram: block everyone except owner — done; full PowerShell installer — done
 - Telegram panel redesign + daily profit from real broker deals only — done
+- [x] Archive brain as v1 and ship brain v2 (sweep wick, VWAP side, opening discipline, staged lock, same-side cooldown).
