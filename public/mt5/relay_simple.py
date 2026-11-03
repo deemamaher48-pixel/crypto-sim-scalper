@@ -60,7 +60,7 @@ def jsave(p, v):
 
 def iso(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
-MAX_LOT = 0.10
+MAX_LOT = 1.50  # indices (US100/GER30) need 1.0 lot minimum at INZO
 SNAPSHOT = FILES / "snapshot.json"
 CANDLES = FILES / "candles.json"
 STALE_SEC = 90  # only a real freeze (90s+) counts as disconnected
