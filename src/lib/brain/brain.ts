@@ -142,7 +142,7 @@ export function brainDecide(a: { sym: BrainSym; m1: Bar[]; m5: Bar[]; m15: Bar[]
     if (lvl.kind.includes("قمة") && k.close < k.open) { side = "short"; type = "range"; }
   }
   if (!side || !type) return { signal: null, regime, reason: `ما في نموذج دخول (${regime})` };
-  if (a.blockedSides?.includes(side)) return { signal: null, regime, reason: "تبريد 15 دقيقة بعد ستوب بنفس الاتجاه" };
+  if (a.blockedSides?.includes(side)) return { signal: null, regime, reason: "تبريد 8 دقائق بعد ستوب بنفس الاتجاه" };
   const win = a.m1.slice(-6);
   const ext = side === "long" ? Math.min(...win.map((x) => x.low)) - cfg.stopBuf : Math.max(...win.map((x) => x.high)) + cfg.stopBuf;
   let slPts = Math.abs(k.close - ext);
@@ -195,13 +195,13 @@ export function shadowOutcome(s: { side: Side; stop: number; target: number }, a
 }
 
 /** v2 staged profit lock (user rule: a trade that showed clear profit never turns into a loss):
- *  +1.2R → stop to entry + 5% R; +1.6R → lock at least +0.8R, then trail 0.8R behind price. Only tightens. */
+ *  +1.0R → stop to entry + 5% R; +1.5R → lock at least +0.8R, then trail 0.8R behind price. Only tightens. */
 export function brainRunnerSl(a: { side: Side; entry: number; slPts: number; price: number; curSl: number }): number | null {
   const { side, entry, slPts, price, curSl } = a;
   if (!(slPts > 0)) return null;
   const dir = side === "long" ? 1 : -1, move = (price - entry) * dir;
-  if (move < 1.2 * slPts) return null;
-  const want = move >= 1.6 * slPts
+  if (move < 1.0 * slPts) return null;
+  const want = move >= 1.5 * slPts
     ? entry + dir * Math.max(0.8 * slPts, move - 0.8 * slPts)
     : entry + dir * 0.05 * slPts;
   const better = curSl > 0 ? (want - curSl) * dir > 0.05 * slPts : true;
