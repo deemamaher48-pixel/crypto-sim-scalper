@@ -34,11 +34,14 @@ d2("index lots", () => {
 
 import { brainRunnerSl } from "./brain";
 d2("v2 staged profit lock", () => {
-  i2("nothing before +1.2R, then stop to entry", () => {
-    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 104.7, curSl: 96 })).toBe(null);
-    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 104.9, curSl: 96 })).toBe(100.2);
+  i2("nothing before +1.0R, then stop to entry", () => {
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 103.9, curSl: 96 })).toBe(null);
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 104.1, curSl: 96 })).toBe(100.2);
   });
-  i2("from +1.6R locks at least +0.8R and trails 0.8R, never loosens", () => {
+  i2("from +1.5R locks at least +0.8R", () => {
+    e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 106.0, curSl: 100.2 })).toBe(103.2);
+  });
+  i2("trails 0.8R after, never loosens", () => {
     e2(brainRunnerSl({ side: "long", entry: 100, slPts: 4, price: 106.4, curSl: 100.2 })).toBe(103.2);
     e2(brainRunnerSl({ side: "short", entry: 20000, slPts: 20, price: 19960, curSl: 20020 })).toBe(19976);
     e2(brainRunnerSl({ side: "short", entry: 20000, slPts: 20, price: 19970, curSl: 19976 })).toBe(null);
