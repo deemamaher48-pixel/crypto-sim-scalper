@@ -71,10 +71,7 @@ export async function brainShadowTick(db: any) {
       if (live && (ctl?.emergency_stop || ctl?.[ON[sym] as string] === false)) continue;
       const spreadRaw = sym === "XAUUSD" ? p.spread : sym === "US100" ? p.spread_nas : p.spread_dax;
       const spread = Number.isFinite(Number(spreadRaw)) ? Number(spreadRaw) : null;
-      // v2 cooldown: a stop blocks only the same side on this symbol for 8 minutes.
-      const { data: lost } = await db.from("brain_signals").select("side").eq("symbol", sym).eq("outcome", "loss").gte("resolved_at", new Date(Date.now() - 8 * 60_000).toISOString());
-      const blockedSides = [...new Set((lost ?? []).map((r: any) => r.side))] as any;
-      const d = brainDecide({ sym, m1, m5, m15, h1, spread, nowSec: Math.floor(Date.now() / 1000), blockedSides });
+      const d = brainDecide({ sym, m1, m5, m15, h1, spread, nowSec: Math.floor(Date.now() / 1000) });
       if (!d.signal) continue;
       const s = d.signal, lot = riskLot(balance, s.slPts, sym);
       if (live) {
