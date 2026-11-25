@@ -1,0 +1,92 @@
+// MT5 X DIAB SMC+ICT confluence engine (pure, gold only). Scores evidence from both schools; no single rule is mandatory
+// except: never against a clear 4H trend, stop/target valid (>= minRR), lot affordable, and never re-enter a stopped zone.
+import { HTF, atrSeries, trend4h, findBos, bosZones, swings, swingPts, goldLot, type Bar, type Side, type HtfSignal } from "./htf";
+
+export const CONF = { minScore: 6, sweepLookback: 8, stopReuseTol: 0.5 }; // tol in ATR
+
+export type StoppedZone = { side: Side; entry: number; stop: number };
+const body = (b: Bar) => { const r = b.high - b.low; return r > 0 ? Math.abs(b.close - b.open) / r : 0; };
+const r2 = (x: number) => +x.toFixed(2);
+
+/** Liquidity session of a UTC second: London 07-11, New York 12-16, else null. */
+export function session(sec: number): "london" | "ny" | null {
+  const h = new Date(sec * 1000).getUTCHours();
+  return h >= 7 && h < 11 ? "london" : h >= 12 && h < 17 ? "ny" : null;
+}
+
+/** Asia (00-07 UTC today) and previous UTC day highs/lows from M15. */
+export function keyLevels(m15: Bar[], nowSec: number) {
+  const day = Math.floor(nowSec / 86400) * 86400;
+  const asia = m15.filter((b) => b.time >= day && b.time < day + 7 * 3600);
+  const prev = m15.filter((b) => b.time >= day - 86400 && b.time < day);
+  const hl = (a: Bar[]) => (a.length ? { hi: Math.max(...a.map((x) => x.high)), lo: Math.min(...a.map((x) => x.low)) } : null);
+  return { asia: hl(asia), prev: hl(prev) };
+}
+
+/** ICT: sweep of Asia/prev-day liquidity in the last bars, then a M15 market structure shift the other way. */
+export function ictSetup(m15: Bar[], nowSec: number): { side: Side; level: string } | null {
+  const k = keyLevels(m15, nowSec), recent = m15.slice(-CONF.sweepLookback), last = m15.at(-1);
+  if (!last || recent.length < 4) return null;
+  const lows = [["قاع آسيا", k.asia?.lo], ["قاع أمس", k.prev?.lo]] as const, highs = [["قمة آسيا", k.asia?.hi], ["قمة أمس", k.prev?.hi]] as const;
+  const sp = swingPts(m15.slice(-40));
+  for (const [name, lv] of lows) if (lv != null && recent.some((b) => b.low < lv) && last.close > lv) {
+    const sh = sp.hi.at(-1); if (sh && last.close > sh.p) return { side: "long", level: name };
+  }
+  for (const [name, lv] of highs) if (lv != null && recent.some((b) => b.high > lv) && last.close < lv) {
+    const sl = sp.lo.at(-1); if (sl && last.close < sl.p) return { side: "short", level: name };
+  }
+  return null;
+}
+
+/** H1 structure bias when 4H is unclear: last two swings. */
+function h1Bias(h1: Bar[]): Side | null {
+  const { hi, lo } = swings(h1.slice(-60));
+  if (hi.length < 2 || lo.length < 2) return null;
+  const [a, b] = hi.slice(-2) as [number, number], [c, d] = lo.slice(-2) as [number, number];
+  return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
+}
+
+export function decideConfluence(a: { h4: Bar[]; h1: Bar[]; m15: Bar[]; nowSec: number; balance: number; tradesToday: number; stopped: StoppedZone[] }): { signal: (HtfSignal & { score: number }) | null; reason: string; score: number } {
+  const no = (reason: string, score = 0) => ({ signal: null, reason, score });
+  if (a.tradesToday >= HTF.maxPerDay) return no("وصلنا عدد صفقات اليوم");
+  if (a.h1.length < 120) return no("شموع الساعة ما بتكفي");
+  const t4 = trend4h(a.h4), ict = ictSetup(a.m15, a.nowSec), ses = session(a.nowSec);
+  if (t4 && ict && ict.side !== t4) return no("نموذج ICT عكس اتجاه 4H");
+  const side = t4 ?? ict?.side ?? h1Bias(a.h1);
+  if (!side) return no("ما في اتجاه ولا نموذج");
+  const atrs = atrSeries(a.h1), atr = atrs.at(-1)!, d = side === "long" ? 1 : -1;
+  const sorted = atrs.slice(-100).sort((x, y) => x - y), ratio = atr / (sorted[sorted.length >> 1] || atr);
+  if (ratio > HTF.atrWild) return no("السوق منفجر (ATR)");
+  const k = a.h1.at(-1)!, why: string[] = [];
+  let score = 0, zone: { kind: "fvg" | "ob"; top: number; bottom: number } | undefined;
+  if (t4) { score += 2; why.push(`📐 اتجاه 4H ${side === "long" ? "صاعد" : "هابط"} (+2)`); }
+  else if (h1Bias(a.h1) === side) { score += 1; why.push("📐 هيكل 1H بنفس الاتجاه (+1)"); }
+  const bos = findBos(a.h1, side);
+  if (bos) {
+    score += 1; why.push(`💥 كسر هيكل 1H عند ${r2(bos.level)} (+1)`);
+    zone = bosZones(a.h1, side, bos).find((z) => (side === "long" ? k.low <= z.top && k.close > z.bottom : k.high >= z.bottom && k.close < z.top));
+    if (zone) { score += 2; why.push(`${zone.kind === "fvg" ? "🕳️ اختبار FVG" : "🧱 اختبار Order Block"} ${r2(zone.bottom)}–${r2(zone.top)} (+2)`); }
+  }
+  if (ict) { score += 3; why.push(`🪤 ICT: سحب سيولة ${ict.level} + MSS على 15د (+3)`); }
+  const firm = body(k) >= HTF.firmBody && (k.close - k.open) * d > 0;
+  if (firm) { score += 1; why.push("🕯️ شمعة رفض قوية (+1)"); }
+  if (ses) { score += 1; why.push(`🕐 جلسة ${ses === "london" ? "لندن" : "نيويورك"} (+1)`); }
+  if (ratio < HTF.atrDead) { score -= 1; why.push("😴 السوق هادي (−1)"); }
+  if (score < CONF.minScore) return no(`تقييم ${score}/${CONF.minScore} ما بيكفي`, score);
+  if ((k.close - k.open) * d < 0 && !ict) return no("الشمعة الأخيرة عكس الاتجاه", score);
+  const entry = k.close;
+  if (a.stopped.some((s) => s.side === side && Math.abs(entry - s.entry) <= CONF.stopReuseTol * atr + Math.abs(s.entry - s.stop) * 0.5))
+    return no("نفس المنطقة ضربت ستوب اليوم", score);
+  const recentExt = side === "long" ? Math.min(...a.h1.slice(-3).map((x) => x.low)) : Math.max(...a.h1.slice(-3).map((x) => x.high));
+  const structStop = (zone ? (side === "long" ? Math.min(recentExt, zone.bottom) : Math.max(recentExt, zone.top)) : recentExt) - d * 0.1 * atr;
+  let slPts = Math.abs(entry - structStop);
+  if (slPts > HTF.slAtrMax * atr) slPts = HTF.slAtrMax * atr;
+  slPts = Math.max(slPts, HTF.slAtrMin * atr);
+  const opp = swings(a.h1.slice(-60))[side === "long" ? "hi" : "lo"].filter((x) => (x - entry) * d > 0);
+  const liq = opp.length ? (side === "long" ? Math.min(...opp) : Math.max(...opp)) : null;
+  const tgtDist = Math.max(HTF.minRR * slPts, liq != null ? Math.abs(liq - entry) : 0);
+  const lot = goldLot(a.balance, slPts);
+  if (!lot) return no("الرصيد ما بيتحمل أقل لوت", score);
+  why.push(`⭐ التقييم ${score} (الحد ${CONF.minScore})`, `📏 ATR ${r2(atr)}`);
+  return { reason: "ok", score, signal: { side, type: zone?.kind ?? "fvg", entry, stop: r2(entry - d * slPts), target: r2(entry + d * tgtDist), slPts: r2(slPts), atr: r2(atr), lot, riskUsd: r2(slPts * lot * HTF.valuePerLotPt), why, score } };
+}

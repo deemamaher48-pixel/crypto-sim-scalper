@@ -7,7 +7,7 @@ export type HtfSignal = { side: Side; type: "fvg" | "ob"; entry: number; stop: n
 export const HTF = {
   riskPct: 0.015,         // risk per trade (SMC reference)
   bosLookback: 24,        // BOS must be within the last 24 1H bars
-  maxPerDay: 1,           // one trade per symbol per UTC day
+  maxPerDay: 3,           // max trades per UTC day (confluence engine)
   dailyLossPct: 0.03,
   weeklyLossPct: 0.06,
   minRR: 2,

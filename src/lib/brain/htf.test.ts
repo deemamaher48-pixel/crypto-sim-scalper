@@ -31,10 +31,6 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(htfTrail({ side: "long", entry: 100, slPts: 5, price: 108, curSl: 95, h1 })).toBe(104);
   });
 
-  it("one trade per symbol per day", () => {
-    expect(HTF.maxPerDay).toBe(1);
-    expect(decide1h({ h4: [], h1: [], balance: 1000, spread: null, tradesToday: 1 }).reason).toBe("صفقة اليوم تمّت");
-  });
   it("no entry when there is no 4H trend (never trades against or without trend)", () => {
     const flat = Array.from({ length: 150 }, (_, i) => bar(i, 100, 101, 99, 100));
     expect(decide1h({ h4: flat, h1: flat, balance: 1000, spread: null }).signal).toBeNull();
