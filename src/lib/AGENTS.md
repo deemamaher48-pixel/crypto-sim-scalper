@@ -1,11 +1,11 @@
 # MT5 bot rules
+- Gold only (XAUUSD): every engine, panel, EA and Telegram path handles one symbol; symbol-config.ts maps broker names and ignores anything that isn't gold.
 - MT5 VPS bridge: VPS polls /api/public/mt5/poll, posts /report (bearer key); commands queue in server-only mt5_commands — no inbound port.
 - MT5 entries carry SL/TP distances ("pts:SL/TP" in comment, parsed by /pending) and the EA re-anchors them on the broker fill; broker price is the only truth for execution.
-- Candles come only from the broker: SimpleBridge v8 writes candles.json (M1/M15/H1/H4 for gold, same under candles.nas), relay posts it in /status; stale candles stop entries and the bot-tick watchdog alerts once per outage.
-- The only entry system is MT5 X DIAB SMC: pure src/lib/brain/htf.ts — 4H trend (swing structure + value area) sets the only allowed side, a 1H break of structure (findBos) must happen first, entry only on a firm rejection retest of the break impulse's FVG or order block (bosZones), stop 1–1.5×ATR behind the zone, target ≥2R or next opposite swing, one trade per symbol per UTC day; run once per closed 1H bar by brain-shadow.server.ts.
-- Risk brakes live in htf.ts (riskBrake/goldLot): gold sized by % risk, NASDAQ fixed 1 lot skipped when its stop exceeds the max % risk, daily/weekly loss limits and a two-loss pause until the next 4H bar, computed from resolved brain_signals; at most one position per symbol and a small global cap.
-- The EA no longer trails or extends TP; the cloud brain moves the stop to entry at +1R (htfBreakEven) and trails behind the last 1H swing from +1.5R (htfTrail), tighten only — one stop manager avoids EA/server conflicts.
+- Candles come only from the broker: SimpleBridge v9 writes gold M1/M15/H1/H4 to candles.json, relay posts it in /status; stale candles stop entries and the bot-tick watchdog alerts once per outage.
+- The only entry system is MT5 X DIAB SMC: pure src/lib/brain/htf.ts — 4H trend sets the only allowed side, a 1H break of structure must come first, entry only on a firm rejection retest of the break impulse's FVG or order block, ATR-bounded structural stop, target ≥ minRR, one trade per UTC day; run once per closed 1H bar by brain-shadow.server.ts. All numeric rules live in the HTF constant.
+- Risk brakes live in htf.ts (riskBrake/goldLot) computed from resolved brain_signals: % risk sizing, daily/weekly loss limits, two-loss pause until the next 4H bar.
+- The EA never trails; the cloud brain moves the stop to entry at +1R (htfBreakEven) and trails behind the last 1H swing later (htfTrail), tighten only — one stop manager avoids conflicts.
 - brain_mode in mt5_control: "live" sends orders, "shadow" only logs signals, "off" stops.
-- Old TURBO/SWING/scalp engines were deleted; DAX is not traded or shown (user choice); src/lib/brain/brain.ts remains only for shared helpers used by Telegram and outcome resolution.
-- Nightly Telegram report (pure daily-report.ts) takes per-trade P&L from EA deals; entries with "auto" or "brain" comments count as bot trades.
+- Nightly Telegram report (pure daily-report.ts) takes per-trade P&L from EA deals; "auto"/"brain" comments count as bot trades.
 - MT5 failures and VPS/MT5 disconnects alert owners on Telegram once per state change or rate-limited window — never fail silently, never flood.

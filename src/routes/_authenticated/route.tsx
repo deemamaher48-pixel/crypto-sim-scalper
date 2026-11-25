@@ -32,7 +32,7 @@ function Shell() {
       <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4">
           <Link to="/dashboard" className="text-lg font-bold">
-            سكالبر<span className="text-primary">.</span>
+            MT5 X DIAB<span className="text-primary">.</span>
           </Link>
           <nav className="flex gap-1">
             {nav.map((n) => (

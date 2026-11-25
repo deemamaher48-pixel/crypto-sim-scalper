@@ -10,9 +10,9 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "تسجيل الدخول — سكالبر" },
+      { title: "تسجيل الدخول — MT5 X DIAB" },
       { name: "description", content: "سجّل دخولك لإدارة بوت التداول الآلي." },
-      { property: "og:title", content: "تسجيل الدخول — سكالبر" },
+      { property: "og:title", content: "تسجيل الدخول — MT5 X DIAB" },
       { property: "og:description", content: "سجّل دخولك لإدارة بوت التداول الآلي." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -66,7 +66,7 @@ function AuthPage() {
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm rounded-xl border bg-card p-6">
         <h1 className="text-2xl font-bold">{mode === "in" ? "تسجيل الدخول" : "إنشاء حساب"}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">لوحة سكالبر للتداول الآلي</p>
+        <p className="mt-1 text-sm text-muted-foreground">بوت الذهب باستراتيجية SMC</p>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">البريد الإلكتروني</Label>

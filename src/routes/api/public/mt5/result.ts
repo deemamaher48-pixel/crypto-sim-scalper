@@ -34,7 +34,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
             const side = c.action === "BUY" ? "🟢 شراء" : "🔴 بيع";
             const cm = String(c.comment ?? "");
             const kind = cm.startsWith("brain") ? "🧠 MT5 X DIAB (تلقائي)" : cm.startsWith("auto") ? "🤖 تلقائي" : "✋ يدوي";
-            const name: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك", GER30: "🇩🇪 داكس" };
+            const name: Record<string, string> = { XAUUSD: "🥇 ذهب" };
             const omsg = `✅ MT5 X DIAB ┃ الصفقة انفتحت\n━━━━━━━━━━━━━━\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} ┃ 📦 ${c.lot ?? "-"} لوت\n💲 التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب: ${c.sl}` : ""}${c.tp ? `\n🏁 هدف: ${c.tp}` : ""}\n━━━━━━━━━━━━━━\n🎫 ${r.ticket || "-"} ┃ ${kind}`;
             try { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(omsg); } catch (e) { console.error("notify", e); }
           }

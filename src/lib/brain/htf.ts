@@ -1,12 +1,11 @@
-// MT5 X DIAB v2 (pure): 4H trend + 1H entry at FVG / volume-profile / sweep zones, ATR stops, strict risk.
+// MT5 X DIAB SMC (pure, gold only): 4H trend -> 1H break of structure -> FVG / order-block retest, ATR stops, strict risk.
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 export type Side = "long" | "short";
-export type HtfSym = "XAUUSD" | "US100";
+export type HtfSym = "XAUUSD";
 export type HtfSignal = { side: Side; type: "fvg" | "ob"; entry: number; stop: number; target: number; slPts: number; atr: number; lot: number; riskUsd: number; why: string[] };
 
 export const HTF = {
   riskPct: 0.015,         // risk per trade (SMC reference)
-  nasMaxRiskPct: 0.015,   // NASDAQ fixed 1 lot: skip when the stop costs more
   bosLookback: 24,        // BOS must be within the last 24 1H bars
   maxPerDay: 1,           // one trade per symbol per UTC day
   dailyLossPct: 0.03,
@@ -17,7 +16,7 @@ export const HTF = {
   firmBody: 0.55,
   entryWindowSec: 10 * 60,    // act only in the first 10 min after an hourly close
   maxOpen: 2,
-  valuePerLotPt: { XAUUSD: 100, US100: 1 } as Record<HtfSym, number>,
+  valuePerLotPt: 100,     // gold: 1 lot moves 100$ per 1.00
 };
 
 const body = (b: Bar) => { const r = b.high - b.low; return r > 0 ? Math.abs(b.close - b.open) / r : 0; };
@@ -83,7 +82,7 @@ export function fvgZones(h1: Bar[], side: Side) {
 }
 
 export function goldLot(balance: number, slPts: number) {
-  const raw = (balance * HTF.riskPct) / (slPts * HTF.valuePerLotPt.XAUUSD);
+  const raw = (balance * HTF.riskPct) / (slPts * HTF.valuePerLotPt);
   const lot = Math.floor(raw * 100) / 100;
   return lot >= 0.01 ? lot : raw * 1.5 >= 0.01 ? 0.01 : 0; // 0.01 allowed up to 1.5% risk, else skip
 }
@@ -139,8 +138,8 @@ export function bosZones(h1: Bar[], side: Side, bos: { i: number; swingI: number
 }
 
 /** Decide on the last CLOSED 1H bar: 4H trend -> 1H BOS -> retest of FVG/OB with a firm rejection close. */
-export function decide1h(a: { sym: HtfSym; h4: Bar[]; h1: Bar[]; balance: number; spread: number | null; tradesToday?: number }): { signal: HtfSignal | null; reason: string } {
-  const { sym, h1 } = a;
+export function decide1h(a: { h4: Bar[]; h1: Bar[]; balance: number; spread: number | null; tradesToday?: number }): { signal: HtfSignal | null; reason: string } {
+  const { h1 } = a;
   if ((a.tradesToday ?? 0) >= HTF.maxPerDay) return { signal: null, reason: "صفقة اليوم تمّت" };
   if (h1.length < 120) return { signal: null, reason: "شموع الساعة ما بتكفي" };
   const side = trend4h(a.h4);
@@ -161,15 +160,9 @@ export function decide1h(a: { sym: HtfSym; h4: Bar[]; h1: Bar[]; balance: number
   const opp = swings(h1.slice(-60))[side === "long" ? "hi" : "lo"].filter((x) => (x - k.close) * d > 0);
   const liq = opp.length ? (side === "long" ? Math.min(...opp) : Math.max(...opp)) : null;
   const tgtDist = Math.max(HTF.minRR * slPts, liq != null ? Math.abs(liq - k.close) : 0);
-  let lot: number, riskUsd: number;
-  if (sym === "XAUUSD") {
-    lot = goldLot(a.balance, slPts);
-    if (!lot) return { signal: null, reason: "الرصيد ما بيتحمل أقل لوت" };
-    riskUsd = slPts * lot * HTF.valuePerLotPt.XAUUSD;
-  } else {
-    lot = 1; riskUsd = slPts * HTF.valuePerLotPt.US100;
-    if (riskUsd > a.balance * HTF.nasMaxRiskPct) return { signal: null, reason: `مخاطرة ${riskUsd.toFixed(0)}$ أكبر من 1.5%` };
-  }
+  const lot = goldLot(a.balance, slPts);
+  if (!lot) return { signal: null, reason: "الرصيد ما بيتحمل أقل لوت" };
+  const riskUsd = slPts * lot * HTF.valuePerLotPt;
   const prev = h1.slice(-11, -1), swept = side === "long" ? k.low < Math.min(...prev.map((x) => x.low)) : k.high > Math.max(...prev.map((x) => x.high));
   const r2 = (x: number) => +x.toFixed(2);
   const why = [`📐 اتجاه 4H ${side === "long" ? "صاعد — شراء بس" : "هابط — بيع بس"}`, `💥 كسر هيكل عند ${r2(bos.level)}`, zone.kind === "fvg" ? `🕳️ إعادة اختبار FVG ${r2(zone.bottom)}–${r2(zone.top)}` : `🧱 إعادة اختبار Order Block ${r2(zone.bottom)}–${r2(zone.top)}`, ...(swept ? ["🪤 مع سحب سيولة"] : []), `📏 ATR ${r2(atr)}`];
@@ -193,4 +186,15 @@ export function htfTrail(a: { side: Side; entry: number; slPts: number; price: n
   if ((n - a.entry) * d <= 0) return null;
   if (a.curSl && (n - a.curSl) * d <= 0) return null;
   return n;
+}
+
+/** Watch-mode result: first bar that touches stop or target (stop wins a tie). */
+export function shadowOutcome(s: { side: Side; stop: number; target: number }, after: Bar[]): "win" | "loss" | null {
+  for (const b of after) {
+    const hitStop = s.side === "long" ? b.low <= s.stop : b.high >= s.stop;
+    const hitTgt = s.side === "long" ? b.high >= s.target : b.low <= s.target;
+    if (hitStop) return "loss";
+    if (hitTgt) return "win";
+  }
+  return null;
 }

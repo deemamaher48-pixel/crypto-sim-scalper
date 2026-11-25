@@ -70,8 +70,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "سكالبر — لوحة تداول آلي" },
-      { name: "description", content: "لوحة تحكم سكالبينغ آلي على Binance Testnet" },
+      { title: "MT5 X DIAB — بوت الذهب" },
+      { name: "description", content: "بوت تداول الذهب على MT5 باستراتيجية SMC" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },

@@ -3,7 +3,7 @@ import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Power } from "lucide-react";
-import { getMt5Overview, setEmergencyStop, setSymbolEnabled } from "@/functions/mt5-admin.functions";
+import { getMt5Overview, setEmergencyStop } from "@/functions/mt5-admin.functions";
 import BrokerChart from "@/components/BrokerChart";
 import { Button } from "@/components/ui/button";
 
@@ -13,10 +13,10 @@ const overview = (fn: () => ReturnType<typeof getMt5Overview>) =>
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "لوحة الذهب والناسداك MT5 — سكالبر" },
-      { name: "description", content: "متابعة حساب MT5 للذهب والناسداك: الرصيد، الصفقات المفتوحة، وتشغيل كل رمز لحاله." },
-      { property: "og:title", content: "لوحة الذهب والناسداك MT5 — سكالبر" },
-      { property: "og:description", content: "متابعة الذهب والناسداك على MT5 مباشرة." },
+      { title: "MT5 X DIAB — لوحة الذهب SMC" },
+      { name: "description", content: "لوحة الذهب XAUUSD باستراتيجية SMC: الحساب، الصفقات المفتوحة، وإشارات كسر الهيكل." },
+      { property: "og:title", content: "MT5 X DIAB — لوحة الذهب SMC" },
+      { property: "og:description", content: "متابعة الذهب باستراتيجية SMC على MT5." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -26,11 +26,12 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 });
 
 const money = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)}$`);
+const MODE: Record<string, string> = { live: "🟢 تداول حي", shadow: "👁️ مراقبة بس", off: "⏸️ مطفي" };
+const OUT: Record<string, string> = { win: "✅ هدف", loss: "❌ ستوب", closed: "انسكرت" };
 
 function Dashboard() {
   const fetchFn = useServerFn(getMt5Overview);
   const stopFn = useServerFn(setEmergencyStop);
-  const symFn = useServerFn(setSymbolEnabled);
   const qc = useQueryClient();
   const { data } = useSuspenseQuery(overview(fetchFn));
   const floating = data.positions.reduce((a, p) => a + p.profit, 0);
@@ -44,18 +45,10 @@ function Dashboard() {
     } catch { toast.error("ما زبط التغيير"); }
   }
 
-  async function toggleSymbol(symbol: "XAUUSD" | "US100" | "GER30", enabled: boolean) {
-    try {
-      await symFn({ data: { symbol, enabled } });
-      await qc.invalidateQueries({ queryKey: ["mt5"] });
-      toast.success(`${symbol === "US100" ? "الناسداك" : symbol === "GER30" ? "الداكس" : "الذهب"} ${enabled ? "اشتغل" : "توقف"}`);
-    } catch { toast.error("ما زبط التغيير"); }
-  }
-
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Card label="الاتصال" value={data.connected ? "متصل" : "غير متصل"} tone={data.connected ? "up" : "down"} />
+        <Card label="الاتصال" value={data.connected ? (data.candlesOk ? "متصل" : "متصل · الشموع واقفة") : "غير متصل"} tone={data.connected && data.candlesOk ? "up" : "down"} />
         <Card label="الرصيد" value={money(data.balance)} />
         <Card label="الإيكويتي" value={money(data.equity)} />
         <Card label="ربح عائم" value={`${floating >= 0 ? "+" : ""}${floating.toFixed(2)}$`} tone={floating >= 0 ? "up" : "down"} />
@@ -63,23 +56,26 @@ function Dashboard() {
 
       {data.control && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-sm">
-          <span>🧠 MT5 X DIAB</span>
-          <span className="text-muted-foreground">اتجاه 4 ساعات · دخول ساعة · مخاطرة 1%</span>
+          <span className="font-semibold">🥇 الذهب XAUUSD · SMC</span>
+          <span>{data.control.stop ? "⏸️ متوقف" : MODE[data.control.mode] ?? data.control.mode}</span>
+          <span className="text-muted-foreground">سبريد {data.spread == null ? "—" : data.spread.toFixed(2)}</span>
           <Button size="sm" variant={data.control.stop ? "default" : "destructive"} onClick={toggle} className="ms-auto">
             <Power className="h-4 w-4" /> {data.control.stop ? "تشغيل البوت" : "إيقاف البوت"}
           </Button>
         </div>
       )}
 
-      {data.control && (
-        <div className="grid gap-3 md:grid-cols-2">
-          <SymbolCard title="🥇 الذهب XAUUSD" on={data.control.gold} spread={data.spread} extra="مخاطرة 1% · ستوب 1–1.5×ATR"
-            count={data.positions.filter((p) => !p.nas && !p.dax).length} onToggle={() => toggleSymbol("XAUUSD", !data.control!.gold)} />
-          <SymbolCard title="📈 الناسداك US100" on={data.control.nasdaq} spread={data.spreadNas}
-            extra={`لوت 1 · مخاطرة ≤2%${data.nasCandles ? "" : " · ⚠️ ما في شموع"}`}
-            count={data.positions.filter((p) => p.nas).length} onToggle={() => toggleSymbol("US100", !data.control!.nasdaq)} />
-        </div>
-      )}
+      <section className="rounded-lg border bg-card p-3 text-sm">
+        <h2 className="mb-2 font-semibold">قواعد الاستراتيجية</h2>
+        <ul className="grid gap-1 text-muted-foreground md:grid-cols-2">
+          <li>📐 الاتجاه من 4 ساعات — مع الاتجاه بس</li>
+          <li>💥 كسر هيكل على الساعة أولاً</li>
+          <li>🧱 دخول عند إعادة اختبار FVG أو Order Block</li>
+          <li>📅 صفقة وحدة باليوم كحد أقصى</li>
+          <li>📦 مخاطرة 1.5% · هدف 2R أو أكتر</li>
+          <li>🛡️ الوقف للتعادل عند +1R · حد خسارة 3% يومي / 6% أسبوعي</li>
+        </ul>
+      </section>
 
       <div className="overflow-hidden rounded-lg border">
         <BrokerChart />
@@ -87,18 +83,31 @@ function Dashboard() {
 
       <section className="rounded-lg border bg-card p-3">
         <h2 className="mb-2 font-semibold">الصفقات المفتوحة</h2>
-        {data.positions.length === 0 ? <p className="text-sm text-muted-foreground">لا يوجد — البوت بانتظار فرصة</p> : (
+        {data.positions.length === 0 ? <p className="text-sm text-muted-foreground">لا يوجد — البوت ناطر كسر هيكل وإعادة اختبار</p> : (
           <ul className="space-y-1 text-sm">
             {data.positions.map((p) => (
-              <li key={p.ticket} className="flex justify-between">
-                <span>{p.dax ? "🇩🇪" : p.nas ? "📈" : "🥇"} {p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price}</span>
-                <span className={p.profit >= 0 ? "text-primary" : "text-destructive"}>{p.profit >= 0 ? "ربح +" : "خسارة "}{p.profit.toFixed(2)}$</span>
+              <li key={p.ticket} className="flex flex-wrap justify-between gap-2">
+                <span>{p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price} · 🛑 {p.sl || "—"} · 🎯 {p.tp || "—"}</span>
+                <span className={p.profit >= 0 ? "text-primary" : "text-destructive"}>{p.profit >= 0 ? "+" : ""}{p.profit.toFixed(2)}$</span>
               </li>
             ))}
           </ul>
         )}
       </section>
 
+      <section className="rounded-lg border bg-card p-3">
+        <h2 className="mb-2 font-semibold">آخر إشارات SMC</h2>
+        {data.signals.length === 0 ? <p className="text-sm text-muted-foreground">لسا ما في إشارات</p> : (
+          <ul className="space-y-1 text-sm">
+            {data.signals.map((s) => (
+              <li key={s.id} className="flex flex-wrap justify-between gap-2">
+                <span>{s.side === "long" ? "🟢 شراء" : "🔴 بيع"} · {s.type === "fvg" ? "FVG" : "Order Block"} · {s.entry} → 🎯 {s.target} · 🛑 {s.stop}</span>
+                <span className="text-muted-foreground">{s.outcome ? OUT[s.outcome] ?? s.outcome : "⏳ مفتوحة"} · {new Date(s.at).toLocaleString("ar", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -108,20 +117,6 @@ function Card({ label, value, tone }: { label: string; value: string; tone?: "up
     <div className="rounded-lg border bg-card p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className={`text-lg font-bold ${tone === "up" ? "text-primary" : tone === "down" ? "text-destructive" : ""}`}>{value}</div>
-    </div>
-  );
-}
-
-function SymbolCard({ title, on, spread, extra, count, onToggle }: { title: string; on: boolean; spread: number | null; extra: string; count: number; onToggle: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 text-sm">
-      <div className="min-w-0 flex-1">
-        <div className="font-semibold">{title}</div>
-        <div className="text-xs text-muted-foreground">سبريد {spread == null ? "—" : spread.toFixed(2)} · مفتوح {count} · {extra}</div>
-      </div>
-      <Button size="sm" variant={on ? "destructive" : "default"} onClick={onToggle}>
-        <Power className="h-4 w-4" /> {on ? "إيقاف" : "تشغيل"}
-      </Button>
     </div>
   );
 }

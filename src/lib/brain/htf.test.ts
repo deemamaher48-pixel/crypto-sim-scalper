@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { goldLot, riskBrake, trend4h, fvgZones, htfTrail, htfBreakEven, findBos, decide1h, HTF, type Bar } from "./htf";
+import { shadowOutcome, goldLot, riskBrake, trend4h, fvgZones, htfTrail, htfBreakEven, findBos, decide1h, HTF, type Bar } from "./htf";
 
 const bar = (t: number, o: number, h: number, l: number, c: number): Bar => ({ time: t, open: o, high: h, low: l, close: c, volume: 1 });
 
@@ -17,7 +17,7 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(riskBrake({ ...b, nowSec: 14400 + 3000 })).toBe("two_losses_wait_4h");
     expect(riskBrake({ ...b, nowSec: 28800 })).toBeNull();
   });
-  it("NASDAQ max risk 1.5% and min reward 2R", () => { expect(HTF.nasMaxRiskPct).toBe(0.015); expect(HTF.minRR).toBe(2); });
+  it("min reward 2R", () => { expect(HTF.minRR).toBe(2); });
   it("no 4H trend on flat market", () => {
     expect(trend4h(Array.from({ length: 60 }, (_, i) => bar(i, 100, 101, 99, 100)))).toBeNull();
   });
@@ -33,11 +33,11 @@ describe("MT5 X DIAB v2 rules", () => {
 
   it("one trade per symbol per day", () => {
     expect(HTF.maxPerDay).toBe(1);
-    expect(decide1h({ sym: "XAUUSD", h4: [], h1: [], balance: 1000, spread: null, tradesToday: 1 }).reason).toBe("صفقة اليوم تمّت");
+    expect(decide1h({ h4: [], h1: [], balance: 1000, spread: null, tradesToday: 1 }).reason).toBe("صفقة اليوم تمّت");
   });
   it("no entry when there is no 4H trend (never trades against or without trend)", () => {
     const flat = Array.from({ length: 150 }, (_, i) => bar(i, 100, 101, 99, 100));
-    expect(decide1h({ sym: "XAUUSD", h4: flat, h1: flat, balance: 1000, spread: null }).signal).toBeNull();
+    expect(decide1h({ h4: flat, h1: flat, balance: 1000, spread: null }).signal).toBeNull();
   });
   it("detects a bearish break of structure below the last swing low", () => {
     const p = [100, 99, 97, 99, 100, 101, 100, 99, 98, 96];
@@ -48,5 +48,9 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 96, curSl: 105 })).toBeNull();
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 95, curSl: 105 })).toBe(100);
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 94, curSl: 100 })).toBeNull();
+  });
+  it("watch result: stop wins ties, target counts as win", () => {
+    expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [bar(0, 100, 106, 97, 100)])).toBe("loss");
+    expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [bar(0, 100, 101, 99, 100), bar(1, 100, 106, 99, 100)])).toBe("win");
   });
 });

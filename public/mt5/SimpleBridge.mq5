@@ -1,64 +1,15 @@
-// SimpleBridge v8 (gold + NASDAQ, 4H/1H brain, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v9 (gold only, SMC 4H/1H brain, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
 #property strict
 #include <Trade/Trade.mqh>
 CTrade trade;
-input double MaxLot = 1.50;   // indices need 1.0 lot at INZO
+input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
-input string NasSymbol = "US100.INZO";    // NASDAQ: candles + trades on the same EA
-input double NasScale = 10.0;             // NASDAQ point scale for trail/BE distances (gold = 1)
-input double NasMaxSpreadPts = 3.0;       // NASDAQ spread limit for new entries
-input string DaxSymbol = "GER30.INZO";    // DAX: candles + trades on the same EA
-input double DaxScale = 10.0;             // DAX point scale for trail/BE distances
-input double DaxMaxSpreadPts = 4.0;       // DAX spread limit for new entries
-input int    MaxPositions = 2;   // swing + turbo at the same time
-input double SwTrailStartPts = 0;   // swing trail is server-driven (0 = EA swing trail off)
-input double SwTrailDistPts = 4.0;  // swing trail distance
+input int    MaxPositions = 1;   // SMC: one gold position at a time
 input double BeLockPts = 0.2;     // break-even locks this profit (price units)
-input double TrailStartPts = 3.0; // start trailing after this move
-input double TrailDistPts = 1.5;  // trail distance behind price
 input double MaxSpreadPts = 0.4;  // skip new entries when spread is wider
-input double ExtendAtFrac = 0.8;  // momentum TP extension: trigger at 80% of target
-input double ExtendLockFrac = 0.7;// on extension, SL locks 70% of current profit
-input int    MaxExtends = 2;      // at most 2 extensions per position
-input double ExtTrailDistPts = 2.2; // wider trail once the target was extended
-
-ulong extTk[]; int extN[];
-int ExtCount(ulong tk) { for (int i = 0; i < ArraySize(extTk); i++) if (extTk[i] == tk) return extN[i]; return 0; }
-void ExtInc(ulong tk) {
-   for (int i = 0; i < ArraySize(extTk); i++) if (extTk[i] == tk) { extN[i]++; return; }
-   int n = ArraySize(extTk); if (n > 50) { ArrayResize(extTk, 0); ArrayResize(extN, 0); n = 0; }
-   ArrayResize(extTk, n + 1); ArrayResize(extN, n + 1); extTk[n] = tk; extN[n] = 1;
-}
-int emaH = INVALID_HANDLE, emaN = INVALID_HANDLE, emaD = INVALID_HANDLE;
-double Sc(string sy) { return sy == NasSymbol ? NasScale : (sy == DaxSymbol ? DaxScale : 1.0); }
-// Strong momentum with the trade: last closed M1 bar body >= 50% of range, same direction, closed beyond EMA9.
-bool StrongMomentum(string sy, bool b) {
-   bool nas = sy == NasSymbol, dax = sy == DaxSymbol;
-   if (dax && emaD == INVALID_HANDLE) emaD = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
-   if (nas && emaN == INVALID_HANDLE) emaN = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
-   if (!nas && !dax && emaH == INVALID_HANDLE) emaH = iMA(sy, PERIOD_M1, 9, 0, MODE_EMA, PRICE_CLOSE);
-   double e[]; if (CopyBuffer(dax ? emaD : (nas ? emaN : emaH), 0, 1, 1, e) < 1) return false;
-   double o = iOpen(sy, PERIOD_M1, 1), c = iClose(sy, PERIOD_M1, 1), h = iHigh(sy, PERIOD_M1, 1), l = iLow(sy, PERIOD_M1, 1);
-   double r = h - l; if (r <= 0 || MathAbs(c - o) / r < 0.5) return false;
-   return b ? (c > o && c > e[0]) : (c < o && c < e[0]);
-}
-// Near target with strong momentum: push TP out by the original distance and lock 70% of profit.
-void ExtendTP(ulong tk, string sy, bool b, double o, double px, double mv) {
-   double tp = PositionGetDouble(POSITION_TP); if (tp <= 0) return;
-   int k = ExtCount(tk); if (k >= MaxExtends) return;
-   double dist = MathAbs(tp - o) / (k + 1);
-   if (mv < (k + ExtendAtFrac) * dist || !StrongMomentum(sy, b)) return;
-   int d = (int)SymbolInfoInteger(sy, SYMBOL_DIGITS);
-   double nTp = NormalizeDouble(b ? tp + dist : tp - dist, d);
-   double lock = b ? o + ExtendLockFrac * mv : o - ExtendLockFrac * mv, cur = PositionGetDouble(POSITION_SL);
-   double nSl = (cur > 0 && (b ? cur >= lock : cur <= lock)) ? cur : NormalizeDouble(lock, d);
-   double minD = (SymbolInfoInteger(sy, SYMBOL_TRADE_STOPS_LEVEL) + 1) * SymbolInfoDouble(sy, SYMBOL_POINT);
-   if (b ? nSl > px - minD : nSl < px + minD) nSl = cur;
-   if (trade.PositionModify(tk, nSl, nTp)) { ExtInc(tk); Print("ExtendTP ", tk, " tp=", nTp, " sl=", nSl); }
-}
 
 // Move SL only toward profit (never loosen the hard stop).
 bool SafeSL(ulong tk, double newSl) {
@@ -76,7 +27,7 @@ bool SafeSL(ulong tk, double newSl) {
 bool LockBE(ulong tk) {
    if (!PositionSelectByTicket(tk)) return false;
    bool b = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY; double o = PositionGetDouble(POSITION_PRICE_OPEN);
-   string bs = PositionGetString(POSITION_SYMBOL); double bl = BeLockPts * Sc(bs);
+   double bl = BeLockPts;
    if (SafeSL(tk, b ? o + bl : o - bl)) return true;
    return SafeSL(tk, o); // price too close for +lock: fall back to entry
 }
@@ -154,11 +105,7 @@ void WriteSnapshot() {
              ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) + "}";
    }
    double spr = SymbolInfoDouble(CandleSymbol, SYMBOL_ASK) - SymbolInfoDouble(CandleSymbol, SYMBOL_BID);
-   SymbolSelect(NasSymbol, true);
-   double sprN = SymbolInfoDouble(NasSymbol, SYMBOL_ASK) - SymbolInfoDouble(NasSymbol, SYMBOL_BID);
-   SymbolSelect(DaxSymbol, true);
-   double sprD = SymbolInfoDouble(DaxSymbol, SYMBOL_ASK) - SymbolInfoDouble(DaxSymbol, SYMBOL_BID);
-   string js = "{\"connected\":true,\"spread\":" + DoubleToString(spr, 2) + (sprN > 0 ? ",\"spread_nas\":" + DoubleToString(sprN, 2) : "") + (sprD > 0 ? ",\"spread_dax\":" + DoubleToString(sprD, 2) : "") + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+   string js = "{\"connected\":true,\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
                ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
                ",\"free_margin\":" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) +
                ",\"positions\":[" + pos + "],\"deals\":[" + DealsJson() + "]}";
@@ -181,12 +128,9 @@ string RatesJson(string sy, ENUM_TIMEFRAMES tf, int n, long off) {
 }
 void WriteCandles() {
    long off = (long)(TimeTradeServer() - TimeGMT()); off = (long)MathRound(off / 1800.0) * 1800; // broker server tz -> UTC
-   string g = CandleSymbol, q = NasSymbol;
-   SymbolSelect(q, true);
-   string nas = "{\"m1\":[" + RatesJson(q, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(q, PERIOD_M15, 200, off) +
-               "],\"h1\":[" + RatesJson(q, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(q, PERIOD_H4, 200, off) + "]}";
+   string g = CandleSymbol;
    string js = "{\"m1\":[" + RatesJson(g, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(g, PERIOD_M15, 200, off) +
-               "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(g, PERIOD_H4, 200, off) + "],\"nas\":" + nas + "}";
+               "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(g, PERIOD_H4, 200, off) + "]}";
    int h = FileOpen("candles.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
    FileWriteString(h, js); FileClose(h);
@@ -212,7 +156,7 @@ void Handle(string file) {
    string cmt = Get(keys, vals, "comment");
 
    if (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) { Reply(id, false, 0, 0, "not_demo"); return; }
-   if (sym != CandleSymbol && sym != NasSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
+   if (sym != CandleSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    bool ok = false;
@@ -222,7 +166,7 @@ void Handle(string file) {
       if (CountOn(sym) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
-      if (spr > (sym == NasSymbol ? NasMaxSpreadPts : (sym == DaxSymbol ? DaxMaxSpreadPts : MaxSpreadPts))) { Reply(id, false, 0, 0, "spread_wide"); return; }
+      if (spr > MaxSpreadPts) { Reply(id, false, 0, 0, "spread_wide"); return; }
       double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);
       if (tpPts > 0) tp = NormalizeDouble(buy ? px + tpPts : px - tpPts, dg);

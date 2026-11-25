@@ -1,39 +1,7 @@
-# Roadmap
-- [x] Move recent operations out of the website and Telegram main panels into dedicated records; Telegram uses read-only history/refresh/back callbacks.
-- [x] Telegram dashboard parity: three independent symbol switches, balances/equity, symbol-labelled positions/history and per-symbol diagnostics; 83 tests passed. Signed webhook callbacks updated a real Telegram message; same-state symbol actions read back correctly without trading.
-- [ ] Activate updated Telegram callbacks on the production webhook: awaits publishing. Actual Telegram user taps and broker execution of close/BE are not verified; no live trade commands were issued for testing.
-- [x] NASDAQ US100 alongside gold on the same EA: isolated settings/slots/cooldowns, 12–20 UTC hours, dashboard switches (71 tests pass).
-- [ ] Verify NASDAQ live: needs the new EA + relay installed on the VPS and the market open.
-- [x] Stage 1: block new entries on disconnected/missing/over-one-minute account or candle data; isolate ticket-based TURBO outcomes from SWING/manual trades and test recovery (63 tests pass).
-- [ ] Verify Stage 1 against a new demo broker fill after deployment and market reopening; blocked by stale VPS snapshot and closed weekend market.
-- [x] Apply and test earlier TURBO protection, partial profit and unchanged SWING management.
-- [x] Home background paper service, permanent account trade history and authenticated controls.
-- [ ] Verify signed-in closed-page flow: blocked by no registered account; published deployment needed for scheduled execution.
-- [x] Cloud, login, tables, trading logic + tests
-- [x] Dashboard (chart, live price, bot panel), Settings, Trades pages
-- [x] Paper trading as default mode with ready virtual balance (no API keys needed); Testnet optional
-- [x] Chart & prices from the real live Binance market; only trades/balances simulated
-- [x] Home page = live chart + dashboard + bot + paper balance, no login (local paper engine)
-- [x] Server background bot via scheduled job (runs with page closed) for signed-in accounts
-- [x] Home: precise bot status badge, instant test buy button, fast scalping mode
-- [x] Home futures-style paper: Long & Short, MACD + ATR (dynamic SL/TP), instant Long/Short buttons, chart shows side
-- [x] Add Stochastic, Bollinger Bands, VWAP, ADX, EMA 50/200 to indicators panel; ADX picks trend vs range
-- [x] Show net gains in green as جني أرباح and losses in red as وقف خسارة in records and notifications, regardless of side or exit trigger.
-- [x] Retain all new local trades and read all account trades through pagination, without a 500-trade history cap.
-- [x] Make chart dragging pan without accidental zoom; add explicit zoom and return-to-live controls.
-- [x] 1m Sniper scalping toggle (fast breakeven, 3-bar time stop, circuit breaker; re-enable clears cooldown)
-- [x] Sniper toggle lives in the bot card under the run switch; chart switches to 1m while it is on
-- [x] أولوية الإغلاق/التأمين ومنع تداخل الأوامر (يحتاج تحديث Relay عند نبراس)
-- [x] فك حظر صمام الأمان وتجاهل خروجات السنتات
-- [x] محرك سوينغ 15د/1س مع صفقتين معاً (سوينغ + تيربو)
-- [x] رسالة تيليجرام تشرح سبب توقف البوت (مرة عند كل تغيّر)
-- [x] إلغاء الفصل الكاذب (90ث بالريلاي، 3د للإنذار) وإزالة فلتر Pullback لعودة الدخول
-- [x] Telegram server check shows what the bot is doing now (last tick action/reason)
-- [x] Replace old TURBO/SWING with MT5 X DIAB live trading; Telegram panel shows brain mode with live/shadow toggle; strategy button removed.
-- [ ] Delete old engine files from the code: pending, kept for now because the website dashboard still reads parts of them.
-- [ ] Verify first live MT5 X DIAB fill on the broker: waits for a signal and published webhook.
-- Wave riding for brain positions (no break-even, trail 1×SL from +1.5×SL) + lot cap 1.5 — done
-- Publish + PowerShell to install updated EA — done
-- Telegram: block everyone except owner — done; full PowerShell installer — done
-- Telegram panel redesign + daily profit from real broker deals only — done
-- [x] Archive brain as v1 and ship brain v2 (sweep wick, VWAP side, opening discipline, staged lock, same-side cooldown).
+# Roadmap — MT5 X DIAB (gold only, SMC)
+- [x] Remove TURBO/SWING/scalp engines and DAX
+- [x] SMC brain on 4H trend / 1H BOS + FVG/OB retest, 1 trade/day, 1.5% risk, BE at +1R
+- [x] Clean code to gold only (XAUUSD): remove NASDAQ/DAX from brain, EA, dashboard, Telegram; refresh Telegram panel for SMC
+- [x] Clean the website dashboard thoroughly: gold + SMC only, no old stats
+- [ ] Install the new EA (H4 candles) on the VPS — waits on the owner running the PowerShell script
+- [ ] Watch-only trial before going live — waits on real H4 candles arriving

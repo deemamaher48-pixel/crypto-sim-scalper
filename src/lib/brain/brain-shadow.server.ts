@@ -1,27 +1,25 @@
-// MT5 X DIAB v2 runner: 4H trend + 1H entry. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
-import { shadowOutcome } from "@/lib/brain/brain";
-import { decide1h, htfBreakEven, htfTrail, riskBrake, HTF, type HtfSym } from "@/lib/brain/htf";
+// MT5 X DIAB SMC runner (gold only): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
+import { decide1h, htfBreakEven, htfTrail, riskBrake, shadowOutcome, HTF } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { symbolOf } from "@/lib/symbol-config";
 
-const SYMS: HtfSym[] = ["XAUUSD", "US100"];
-const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك" };
-const ON: Record<string, string> = { XAUUSD: "gold_enabled", US100: "nas_enabled" };
+const SYMS = ["XAUUSD"] as const;
+const AR: Record<string, string> = { XAUUSD: "🥇 ذهب" };
 const TYPE_AR: Record<string, string> = { fvg: "🕳️ كسر + اختبار FVG", ob: "🧱 كسر + اختبار Order Block" };
 const BRAKE_AR: Record<string, string> = { daily_loss: "وصلنا حد الخسارة اليومي 3%", weekly_loss: "وصلنا حد الخسارة الأسبوعي 6%", two_losses_wait_4h: "خسارتين ورا بعض — منستنى شمعة 4H جديدة" };
 const t = (x: string) => TYPE_AR[x] ?? x;
 
 /** Realised USD of a resolved signal (win = target distance, loss = stop distance). */
 function pnlOf(s: any) {
-  const v = HTF.valuePerLotPt[s.symbol as HtfSym] ?? 1, lot = Number(s.lot) || 0;
+  const v = HTF.valuePerLotPt, lot = Number(s.lot) || 0;
   if (s.outcome === "win") return Math.abs(Number(s.target) - Number(s.entry)) * lot * v;
   if (s.outcome === "loss") return -Math.abs(Number(s.entry) - Number(s.stop)) * lot * v;
   return 0;
 }
 
 export async function brainShadowTick(db: any) {
-  const { data: ctl } = await db.from("mt5_control").select("brain_mode,emergency_stop,gold_enabled,nas_enabled").eq("id", 1).maybeSingle();
+  const { data: ctl } = await db.from("mt5_control").select("brain_mode,emergency_stop,gold_enabled").eq("id", 1).maybeSingle();
   const mode = ctl?.brain_mode ?? "shadow";
   if (mode === "off") return;
   const live = mode === "live";
@@ -38,7 +36,7 @@ export async function brainShadowTick(db: any) {
   for (const sym of SYMS) {
     let dataOk = false; // candle outages are reported once by the candles watchdog, not per tick
     try {
-      const L = (interval: string) => loadGoldKlines({ interval, symbol: sym }).then((r) => r.rows);
+      const L = (interval: string) => loadGoldKlines({ interval }).then((r) => r.rows);
       const [m15, h1raw, h4raw] = await Promise.all([L("15m"), L("1h"), L("4h")]);
       dataOk = true;
       const h1 = h1raw.slice(0, -1), h4 = h4raw.slice(0, -1); // closed bars only
@@ -80,7 +78,7 @@ export async function brainShadowTick(db: any) {
       if (nowSec - lastClose > HTF.entryWindowSec || nowSec < lastClose) continue;
       const { data: dup } = await db.from("brain_signals").select("id").eq("symbol", sym).gte("created_at", new Date(lastClose * 1000).toISOString()).limit(1);
       if (dup?.length) continue;
-      if (live && (ctl?.emergency_stop || ctl?.[ON[sym] as string] === false)) continue;
+      if (live && (ctl?.emergency_stop || ctl?.gold_enabled === false)) continue;
       // Strict brakes from realised results.
       const { data: done } = await db.from("brain_signals").select("symbol,outcome,entry,stop,target,lot,resolved_at").not("outcome", "is", null).gte("resolved_at", new Date(weekStart).toISOString()).order("resolved_at", { ascending: true });
       const res = (done ?? []).filter((s: any) => s.outcome === "win" || s.outcome === "loss");
@@ -94,9 +92,8 @@ export async function brainShadowTick(db: any) {
         if (ok === true) await notifyOwners(`⏸️ MT5 X DIAB ┃ وقف حماية\n━━━━━━━━━━━━━━\n${AR[sym]} — ${BRAKE_AR[brake]}`).catch(() => {});
         continue;
       }
-      const spreadRaw = sym === "XAUUSD" ? p.spread : p.spread_nas;
       const { count: tradesToday } = await db.from("brain_signals").select("id", { count: "exact", head: true }).eq("symbol", sym).gte("created_at", new Date(dayStart).toISOString());
-      const d = decide1h({ sym, h4, h1, balance, tradesToday: tradesToday ?? 0, spread: Number.isFinite(Number(spreadRaw)) ? Number(spreadRaw) : null });
+      const d = decide1h({ h4, h1, balance, tradesToday: tradesToday ?? 0, spread: Number.isFinite(Number(p.spread)) ? Number(p.spread) : null });
       if (!d.signal) { console.log("htf", sym, d.reason); continue; }
       const s = d.signal;
       if (live) {

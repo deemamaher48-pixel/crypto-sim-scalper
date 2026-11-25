@@ -13,44 +13,38 @@ vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from(
   }; return q;
 } } }));
 import { mt5Action } from "@/lib/mt5-telegram.server";
-import { parseSymbolSwitch } from "@/lib/mt5-telegram-controls";
+import { parseGoldSwitch } from "@/lib/mt5-telegram-controls";
 
-describe("Telegram controls", () => {
+describe("Telegram controls (gold only)", () => {
   beforeEach(() => {
-    state.control = { gold_enabled: true, nas_enabled: false, dax_enabled: false, emergency_stop: false, lot: 0.02, nas_lot: 0.01, dax_lot: 0.01, strategy: "TURBO_SCALP_1M", tp_points: 6, sl_points: 3, max_per_day: 200 };
+    state.control = { gold_enabled: true, emergency_stop: false, brain_mode: "shadow", lot: 0.02, tp_points: 6, sl_points: 3, max_per_day: 10 };
     state.writes = []; state.commands = []; state.fail = false;
   });
-  it.each([["XAUUSD", "gold_enabled"], ["US100", "nas_enabled"], ["GER30", "dax_enabled"]])("switch %s changes only its own setting and replay keeps the desired state", async (symbol, col) => {
-    const original = { ...state.control };
-    await mt5Action(`symbol:${symbol}:1`);
-    await mt5Action(`symbol:${symbol}:1`);
-    expect(state.control[col]).toBe(true);
-    expect(Object.keys(state.writes[0]).sort()).toEqual([col, "updated_at"].sort());
-    for (const other of ["gold_enabled", "nas_enabled", "dax_enabled"].filter((x) => x !== col)) expect(state.control[other]).toBe(original[other]);
-    await mt5Action(`symbol:${symbol}:0`);
-    expect(state.control[col]).toBe(false);
+  it("gold switch sets the desired state and replay keeps it", async () => {
+    await mt5Action("gold:0"); await mt5Action("gold:0");
+    expect(state.control.gold_enabled).toBe(false);
+    expect(Object.keys(state.writes[0]).sort()).toEqual(["gold_enabled", "updated_at"]);
+    await mt5Action("gold:1");
+    expect(state.control.gold_enabled).toBe(true);
     expect(state.commands).toHaveLength(0);
   });
-  it("rejects unsupported symbol or state without writes", async () => {
-    expect(parseSymbolSwitch("symbol:BTC:1")).toBeNull();
-    expect(parseSymbolSwitch("symbol:GER30:yes")).toBeNull();
-    await mt5Action("symbol:BTC:1");
+  it("rejects invalid switch values without writes", async () => {
+    expect(parseGoldSwitch("gold:yes")).toBeNull();
+    await mt5Action("gold:yes");
     expect(state.writes).toHaveLength(0);
   });
   it("does not report a failed switch as saved", async () => {
     state.fail = true;
-    await expect(mt5Action("symbol:GER30:1")).rejects.toThrow("ما انحفظ");
-    expect(state.control.dax_enabled).toBe(false);
+    await expect(mt5Action("gold:0")).rejects.toThrow("ما انحفظ");
   });
-  it("explicit global stop is idempotent and leaves symbol settings alone", async () => {
+  it("explicit global stop is idempotent and leaves gold setting alone", async () => {
     await mt5Action("stop:1"); await mt5Action("stop:1");
     expect(state.control.emergency_stop).toBe(true);
     expect(state.control.gold_enabled).toBe(true);
-    expect(state.control.nas_enabled).toBe(false);
   });
-  it.each([["closeall", "CLOSE"], ["be", "BREAKEVEN"]])("%s queues exactly one request for each active symbol (DAX removed)", async (button, action) => {
+  it.each([["closeall", "CLOSE"], ["be", "BREAKEVEN"]])("%s queues exactly one gold request", async (button, action) => {
     await mt5Action(button);
-    expect(state.commands.map((c) => c.symbol)).toEqual(["XAUUSD", "US100"]);
+    expect(state.commands.map((c) => c.symbol)).toEqual(["XAUUSD"]);
     expect(state.commands.every((c) => c.action === action && c.ticket === 0 && c.status === "pending")).toBe(true);
   });
 });
