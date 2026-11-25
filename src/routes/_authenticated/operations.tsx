@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/operations")({
   component: Operations,
 });
 
-const ACTION: Record<string, string> = { BUY: "شراء", SELL: "بيع", CLOSE: "إغلاق" };
+const ACTION: Record<string, string> = { BUY: "شراء", SELL: "بيع", CLOSE: "إغلاق", CLOSE_PARTIAL: "إغلاق جزئي", BREAKEVEN: "تعادل / ملاحقة" };
 const STATUS: Record<string, string> = { executed: "تنفّذ", failed: "فشل", pending: "بالانتظار", leased: "عم يتنفذ", unknown: "بدون رد", cancelled: "ملغي" };
 
 function Operations() {

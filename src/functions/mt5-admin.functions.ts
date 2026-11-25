@@ -30,7 +30,7 @@ export const getMt5Overview = createServerFn({ method: "GET" })
     const [{ data: st }, { data: c }, { data: cmds }, { data: sigs }] = await Promise.all([
       db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
       db.from("mt5_control").select("emergency_stop,brain_mode,gold_enabled").eq("id", 1).maybeSingle(),
-      db.from("mt5_commands").select("id,action,symbol,status,lot,created_at,comment").eq("symbol", "XAUUSD").in("action", ["BUY", "SELL", "CLOSE", "BREAKEVEN"]).order("created_at", { ascending: false }).limit(15),
+      db.from("mt5_commands").select("id,action,symbol,status,lot,created_at,comment").eq("symbol", "XAUUSD").in("action", ["BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN"]).order("created_at", { ascending: false }).limit(15),
       db.from("brain_signals").select("id,side,type,entry,stop,target,lot,outcome,created_at").eq("symbol", "XAUUSD").in("type", ["fvg", "ob"]).order("created_at", { ascending: false }).limit(10),
     ]);
     const p = (st?.payload ?? {}) as { balance?: number; equity?: number; connected?: boolean; positions?: Pos[]; spread?: number; candles_at?: number };

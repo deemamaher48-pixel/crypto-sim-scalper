@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shadowOutcome, goldLot, riskBrake, trend4h, fvgZones, htfTrail, htfBreakEven, findBos, decide1h, HTF, type Bar } from "./htf";
+import { shadowOutcome, goldLot, riskBrake, trend4h, fvgZones, htfTrail, htfBreakEven, htfPartialLot, findBos, decide1h, HTF, type Bar } from "./htf";
 
 const bar = (t: number, o: number, h: number, l: number, c: number): Bar => ({ time: t, open: o, high: h, low: l, close: c, volume: 1 });
 
@@ -44,6 +44,15 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 96, curSl: 105 })).toBeNull();
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 95, curSl: 105 })).toBe(100);
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 94, curSl: 100 })).toBeNull();
+  });
+  it("closes half at +1R, never before it", () => {
+    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 104.99, volume: 0.04 })).toBeNull();
+    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.04 })).toBe(0.02);
+    expect(htfPartialLot({ side: "short", entry: 100, slPts: 5, price: 95, volume: 0.03 })).toBe(0.01);
+  });
+  it("keeps at least 0.01 lot running after the partial", () => {
+    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.01 })).toBeNull();
+    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.02 })).toBe(0.01);
   });
   it("watch result: stop wins ties, target counts as win", () => {
     expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [bar(0, 100, 106, 97, 100)])).toBe("loss");

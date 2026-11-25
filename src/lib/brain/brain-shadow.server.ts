@@ -1,6 +1,6 @@
 // MT5 X DIAB SMC runner (gold only): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
-import { htfBreakEven, htfTrail, riskBrake, shadowOutcome, HTF } from "@/lib/brain/htf";
+import { htfBreakEven, htfPartialLot, htfTrail, riskBrake, shadowOutcome, HTF } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { symbolOf } from "@/lib/symbol-config";
@@ -57,18 +57,33 @@ export async function brainShadowTick(db: any) {
         const exit = o === "win" ? s.target : s.stop, usd = pnlOf({ ...s, outcome: o });
         await notifyOwners(`👁️ MT5 X DIAB ┃ نتيجة مراقبة\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n${o === "win" ? "✅ ضربت الهدف" : "❌ ضربت الستوب"} ┃ ${usd >= 0 ? "+" : ""}${usd.toFixed(2)}$ (افتراضي)\n🎯 ${s.entry} ← ${exit}`);
       }
-      // Ride the wave: from +1.5R trail behind the last 1H swing, tighten only, one command per ticket per 5 min.
+      // Ride the Wave: at +1R close 50% (lot steps permitting) and secure entry; from +1.5R trail 1H structure, tighten only.
       if (live && brokerOpen && open?.length) {
         const sig = open[0], px = m15.at(-1)!.close;
         for (const pos of symPos) {
           const base = { side: sig.side, entry: Number(pos.price_open) || Number(sig.entry), slPts: Number(sig.sl_pts), price: px, curSl: Number(pos.sl) || 0 };
           const be = htfBreakEven(base), nsl = htfTrail({ ...base, h1 }) ?? be;
-          if (nsl == null) continue;
-          const { data: recent } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "BREAKEVEN").gte("created_at", new Date(Date.now() - 300_000).toISOString()).limit(1);
-          if (recent?.length) continue;
-          const { error: mErr } = await db.from("mt5_commands").insert({ action: "BREAKEVEN", symbol: sym, ticket: pos.ticket, sl: nsl, status: "pending", comment: `brain trail ${pos.ticket}`, expires_at: new Date(Date.now() + 30_000).toISOString() });
-          if (mErr) throw mErr;
-          await notifyOwners(`🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n${be != null && nsl === be ? "🛡️ الوقف انتقل للتعادل" : "🔐 الستوب لحق السعر"}: ${nsl}`).catch(() => {});
+          const partial = htfPartialLot({ ...base, volume: Number(pos.volume) || 0 });
+          const jobs: string[] = [];
+          if (partial != null) {
+            const comment = `brain partial ${sig.id}`;
+            // One automatic partial per signal/ticket, including failed requests (failures already alert the owner).
+            const { data: existing } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "CLOSE_PARTIAL").eq("comment", comment).limit(1);
+            if (!existing?.length) {
+              const { error: pErr } = await db.from("mt5_commands").insert({ action: "CLOSE_PARTIAL", symbol: sym, ticket: pos.ticket, lot: partial, status: "pending", comment, expires_at: new Date(Date.now() + 30_000).toISOString() });
+              if (pErr) throw pErr;
+              jobs.push(`✂️ طلب سكّر ${partial} لوت (50% تقريباً)`);
+            }
+          }
+          if (nsl != null) {
+            const { data: recent } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "BREAKEVEN").gte("created_at", new Date(Date.now() - 300_000).toISOString()).limit(1);
+            if (!recent?.length) {
+              const { error: mErr } = await db.from("mt5_commands").insert({ action: "BREAKEVEN", symbol: sym, ticket: pos.ticket, sl: nsl, status: "pending", comment: `brain trail ${pos.ticket}`, expires_at: new Date(Date.now() + 30_000).toISOString() });
+              if (mErr) throw mErr;
+              jobs.push(`${be != null && nsl === be ? "🛡️ طلب نقل الوقف للتعادل" : "🔐 طلب ملاحقة الستوب خلف هيكل 1H"}: ${nsl}`);
+            }
+          }
+          if (jobs.length) await notifyOwners(`🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n${jobs.join("\n")}\n━━━━━━━━━━━━━━\n⏳ التنفيذ بانتظار تأكيد MT5`).catch(() => {});
         }
       }
       // New entries: one per symbol, at most 2 open overall, only right after an hourly close.

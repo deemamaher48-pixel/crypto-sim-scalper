@@ -5,7 +5,7 @@
 - Candles come only from the broker: SimpleBridge v9 writes gold M1/M15/H1/H4 to candles.json, relay posts it in /status; stale candles stop entries and the bot-tick watchdog alerts once per outage.
 - The only entry system is MT5 X DIAB SMC+ICT confluence (pure src/lib/brain/confluence.ts, helpers in htf.ts): evidence scoring (4H/1H trend, 1H BOS, FVG/OB retest, ICT Asia/prev-day sweep + M15 MSS, firm candle, London/NY session) with a minimum score; never against a clear 4H trend, never re-enter a zone stopped today, ≥ minRR, up to HTF.maxPerDay per UTC day; reasons logged in brain_signals.why; run once per closed 1H bar.
 - Risk brakes live in htf.ts (riskBrake/goldLot) computed from resolved brain_signals: % risk sizing, daily/weekly loss limits, two-loss pause until the next 4H bar.
-- The EA never trails; the cloud brain moves the stop to entry at +1R (htfBreakEven) and trails behind the last 1H swing later (htfTrail), tighten only — one stop manager avoids conflicts.
+- The EA never trails; the cloud brain closes 50% at +1R when lot steps allow (htfPartialLot), moves the stop to entry at +1R (htfBreakEven), and trails behind 1H lows/highs from +1.5R (htfTrail), tighten only — one stop manager avoids conflicts.
 - brain_mode in mt5_control: "live" sends orders, "shadow" only logs signals, "off" stops.
 - Nightly Telegram report (pure daily-report.ts) takes per-trade P&L from EA deals; "auto"/"brain" comments count as bot trades.
 - MT5 failures and VPS/MT5 disconnects alert owners on Telegram once per state change or rate-limited window — never fail silently, never flood.

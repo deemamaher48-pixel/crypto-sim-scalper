@@ -177,6 +177,15 @@ export function htfBreakEven(a: { side: Side; entry: number; slPts: number; pric
   return +a.entry.toFixed(2);
 }
 
+/** Close half the remaining gold position at +1R, rounded down to the broker's 0.01 lot step. */
+export function htfPartialLot(a: { side: Side; entry: number; slPts: number; price: number; volume: number }): number | null {
+  const d = a.side === "long" ? 1 : -1;
+  if ((a.price - a.entry) * d < a.slPts) return null;
+  const units = Math.floor((a.volume + 1e-9) / 0.01), closeUnits = Math.floor(units / 2);
+  if (closeUnits < 1 || units - closeUnits < 1) return null;
+  return +(closeUnits * 0.01).toFixed(2);
+}
+
 /** Trail behind the last 1H swing once profit reaches 1.5R (no early break-even); tighten only. */
 export function htfTrail(a: { side: Side; entry: number; slPts: number; price: number; curSl: number; h1: Bar[] }): number | null {
   const d = a.side === "long" ? 1 : -1;
