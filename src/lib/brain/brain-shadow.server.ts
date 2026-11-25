@@ -1,6 +1,6 @@
 // MT5 X DIAB v2 runner: 4H trend + 1H entry. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { shadowOutcome } from "@/lib/brain/brain";
-import { decide1h, htfTrail, riskBrake, HTF, type HtfSym } from "@/lib/brain/htf";
+import { decide1h, htfBreakEven, htfTrail, riskBrake, HTF, type HtfSym } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { symbolOf } from "@/lib/symbol-config";
@@ -8,7 +8,7 @@ import { symbolOf } from "@/lib/symbol-config";
 const SYMS: HtfSym[] = ["XAUUSD", "US100"];
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", US100: "📈 ناسداك" };
 const ON: Record<string, string> = { XAUUSD: "gold_enabled", US100: "nas_enabled" };
-const TYPE_AR: Record<string, string> = { fvg: "🕳️ فجوة سيولة FVG", value: "📊 منطقة القيمة / POC", sweep: "🪤 سحب سيولة" };
+const TYPE_AR: Record<string, string> = { fvg: "🕳️ كسر + اختبار FVG", ob: "🧱 كسر + اختبار Order Block" };
 const BRAKE_AR: Record<string, string> = { daily_loss: "وصلنا حد الخسارة اليومي 3%", weekly_loss: "وصلنا حد الخسارة الأسبوعي 6%", two_losses_wait_4h: "خسارتين ورا بعض — منستنى شمعة 4H جديدة" };
 const t = (x: string) => TYPE_AR[x] ?? x;
 
@@ -62,13 +62,14 @@ export async function brainShadowTick(db: any) {
       if (live && brokerOpen && open?.length) {
         const sig = open[0], px = m15.at(-1)!.close;
         for (const pos of symPos) {
-          const nsl = htfTrail({ side: sig.side, entry: Number(pos.price_open) || Number(sig.entry), slPts: Number(sig.sl_pts), price: px, curSl: Number(pos.sl) || 0, h1 });
+          const base = { side: sig.side, entry: Number(pos.price_open) || Number(sig.entry), slPts: Number(sig.sl_pts), price: px, curSl: Number(pos.sl) || 0 };
+          const be = htfBreakEven(base), nsl = htfTrail({ ...base, h1 }) ?? be;
           if (nsl == null) continue;
           const { data: recent } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "BREAKEVEN").gte("created_at", new Date(Date.now() - 300_000).toISOString()).limit(1);
           if (recent?.length) continue;
           const { error: mErr } = await db.from("mt5_commands").insert({ action: "BREAKEVEN", symbol: sym, ticket: pos.ticket, sl: nsl, status: "pending", comment: `brain trail ${pos.ticket}`, expires_at: new Date(Date.now() + 30_000).toISOString() });
           if (mErr) throw mErr;
-          await notifyOwners(`🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n🔐 الستوب لحق السعر: ${nsl}`).catch(() => {});
+          await notifyOwners(`🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n${be != null && nsl === be ? "🛡️ الوقف انتقل للتعادل" : "🔐 الستوب لحق السعر"}: ${nsl}`).catch(() => {});
         }
       }
       // New entries: one per symbol, at most 2 open overall, only right after an hourly close.
@@ -94,7 +95,8 @@ export async function brainShadowTick(db: any) {
         continue;
       }
       const spreadRaw = sym === "XAUUSD" ? p.spread : p.spread_nas;
-      const d = decide1h({ sym, h4, h1, balance, spread: Number.isFinite(Number(spreadRaw)) ? Number(spreadRaw) : null });
+      const { count: tradesToday } = await db.from("brain_signals").select("id", { count: "exact", head: true }).eq("symbol", sym).gte("created_at", new Date(dayStart).toISOString());
+      const d = decide1h({ sym, h4, h1, balance, tradesToday: tradesToday ?? 0, spread: Number.isFinite(Number(spreadRaw)) ? Number(spreadRaw) : null });
       if (!d.signal) { console.log("htf", sym, d.reason); continue; }
       const s = d.signal;
       if (live) {
@@ -109,7 +111,7 @@ export async function brainShadowTick(db: any) {
       }
       await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.side === "long" ? "trend_up" : "trend_down", entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: 5, lot: s.lot, why: s.why.join(" | ") });
       const rr = (Math.abs(s.target - s.entry) / s.slPts).toFixed(1);
-      await notifyOwners(`${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`);
+      await notifyOwners(`${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم 1/1\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`);
     } catch (e) {
       console.error("brain", sym, e);
       if (live && dataOk && (await db.rpc("mt5_rate_hit", { p_bucket: `alert:brain_err:${sym}`, p_max: 1, p_window_sec: 1800 }).then((r: any) => r.data === true, () => false))) {

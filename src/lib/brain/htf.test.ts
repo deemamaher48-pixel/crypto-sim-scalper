@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { goldLot, riskBrake, trend4h, fvgZones, htfTrail, HTF, type Bar } from "./htf";
+import { goldLot, riskBrake, trend4h, fvgZones, htfTrail, htfBreakEven, findBos, decide1h, HTF, type Bar } from "./htf";
 
 const bar = (t: number, o: number, h: number, l: number, c: number): Bar => ({ time: t, open: o, high: h, low: l, close: c, volume: 1 });
 
 describe("MT5 X DIAB v2 rules", () => {
-  it("gold risks 1% (1000$, 5 pts -> 0.02)", () => { expect(goldLot(1000, 5)).toBe(0.02); });
+  it("gold risks 1.5% (1000$, 5 pts -> 0.03)", () => { expect(HTF.riskPct).toBe(0.015); expect(goldLot(1000, 5)).toBe(0.03); });
   it("gold skips when even 0.01 risks over 1.5%", () => { expect(goldLot(300, 40)).toBe(0); });
   it("daily loss brake at 3%, weekly at 6%", () => {
     const base = { balance: 1000, lastTwoLossAt: null, nowSec: 0 };
@@ -17,7 +17,7 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(riskBrake({ ...b, nowSec: 14400 + 3000 })).toBe("two_losses_wait_4h");
     expect(riskBrake({ ...b, nowSec: 28800 })).toBeNull();
   });
-  it("NASDAQ max risk 2% and min reward 2R", () => { expect(HTF.nasMaxRiskPct).toBe(0.02); expect(HTF.minRR).toBe(2); });
+  it("NASDAQ max risk 1.5% and min reward 2R", () => { expect(HTF.nasMaxRiskPct).toBe(0.015); expect(HTF.minRR).toBe(2); });
   it("no 4H trend on flat market", () => {
     expect(trend4h(Array.from({ length: 60 }, (_, i) => bar(i, 100, 101, 99, 100)))).toBeNull();
   });
@@ -29,5 +29,24 @@ describe("MT5 X DIAB v2 rules", () => {
     const h1 = [bar(0, 0, 0, 104, 0), bar(1, 0, 0, 105, 0), bar(2, 0, 0, 106, 0)];
     expect(htfTrail({ side: "long", entry: 100, slPts: 5, price: 107, curSl: 95, h1 })).toBeNull();
     expect(htfTrail({ side: "long", entry: 100, slPts: 5, price: 108, curSl: 95, h1 })).toBe(104);
+  });
+
+  it("one trade per symbol per day", () => {
+    expect(HTF.maxPerDay).toBe(1);
+    expect(decide1h({ sym: "XAUUSD", h4: [], h1: [], balance: 1000, spread: null, tradesToday: 1 }).reason).toBe("صفقة اليوم تمّت");
+  });
+  it("no entry when there is no 4H trend (never trades against or without trend)", () => {
+    const flat = Array.from({ length: 150 }, (_, i) => bar(i, 100, 101, 99, 100));
+    expect(decide1h({ sym: "XAUUSD", h4: flat, h1: flat, balance: 1000, spread: null }).signal).toBeNull();
+  });
+  it("detects a bearish break of structure below the last swing low", () => {
+    const p = [100, 99, 97, 99, 100, 101, 100, 99, 98, 96];
+    const h1 = p.map((c, i) => bar(i, c + 0.5, c + 1, c - 0.5, c));
+    expect(findBos(h1.concat([bar(10, 96, 96.5, 95, 95.5)]), "short")).toMatchObject({ i: 9, level: 96.5 });
+  });
+  it("stop moves to break-even at +1R, only once", () => {
+    expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 96, curSl: 105 })).toBeNull();
+    expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 95, curSl: 105 })).toBe(100);
+    expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 94, curSl: 100 })).toBeNull();
   });
 });
