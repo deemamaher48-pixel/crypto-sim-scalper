@@ -1,0 +1,1 @@
+drop policy if exists "signed in read brain signals" on public.brain_signals;
