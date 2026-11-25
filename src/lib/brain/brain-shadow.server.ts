@@ -93,7 +93,7 @@ export async function brainShadowTick(db: any) {
       if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
     } catch (e) {
       console.error("brain", sym, e);
-      if (live && dataOk) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
+      if (live && dataOk && (await db.rpc("mt5_rate_hit", { p_bucket: `alert:brain_err:${sym}`, p_max: 1, p_window_sec: 1800 }).then((r: any) => r.data === true, () => false))) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
     }
   }
 }
