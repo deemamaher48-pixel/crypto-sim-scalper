@@ -23,9 +23,11 @@ export async function brainShadowTick(db: any) {
   const positions: any[] = Array.isArray(p.positions) ? p.positions : [];
   const balance = typeof p.balance === "number" ? p.balance : 500;
   for (const sym of SYMS) {
+    let dataOk = false; // candle outages are reported once by the candles watchdog, not per tick
     try {
       const L = (interval: string) => loadGoldKlines({ interval, symbol: sym }).then((r) => r.rows.slice(0, -1));
       const [m1, m5, m15, h1] = await Promise.all([L("1m"), L("5m"), L("15m"), L("1h")]);
+      dataOk = true;
       if (m1.length < 40) continue;
       const brokerOpen = positions.filter((x) => symbolOf(x.symbol) === sym).length > 0;
       // Resolve open signals: target/stop from broker candles; live ones only once the broker position is gone.
@@ -91,7 +93,7 @@ export async function brainShadowTick(db: any) {
       if (live) await notifyFollowers(`📢 ${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} @ ${s.entry}\n🛑 ${s.stop} | 🎯 ${s.target}`).catch(() => {});
     } catch (e) {
       console.error("brain", sym, e);
-      if (live) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
+      if (live && dataOk) { const { notifyOwners } = await import("@/lib/mt5-telegram.server"); await notifyOwners(`🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`).catch(() => {}); }
     }
   }
 }
