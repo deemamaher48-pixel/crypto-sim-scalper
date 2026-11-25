@@ -1,4 +1,4 @@
-// SimpleBridge v7 (gold + NASDAQ + DAX, stable 1s timer): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v8 (gold + NASDAQ, 4H/1H brain, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -80,26 +80,7 @@ bool LockBE(ulong tk) {
    if (SafeSL(tk, b ? o + bl : o - bl)) return true;
    return SafeSL(tk, o); // price too close for +lock: fall back to entry
 }
-void Trail() {
-   for (int i = PositionsTotal() - 1; i >= 0; i--) {
-      ulong tk = PositionGetTicket(i); if (tk == 0) continue;
-      string sy = PositionGetString(POSITION_SYMBOL);
-      bool b = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
-      double o = PositionGetDouble(POSITION_PRICE_OPEN), px = b ? SymbolInfoDouble(sy, SYMBOL_BID) : SymbolInfoDouble(sy, SYMBOL_ASK);
-      double mv = b ? px - o : o - px;
-      if (StringFind(PositionGetString(POSITION_COMMENT), "auto SW") == 0) { // swing: wide trail, no TP extension
-         if (SwTrailStartPts > 0 && mv >= SwTrailStartPts * Sc(sy)) SafeSL(tk, b ? px - SwTrailDistPts * Sc(sy) : px + SwTrailDistPts * Sc(sy));
-         continue;
-      }
-       // No conflict with the server manager: EA trails/extends only after the server secured SL at entry (partial+BE done).
-       double cs = PositionGetDouble(POSITION_SL);
-       if (!(cs > 0 && (b ? cs >= o : cs <= o))) continue;
-       ExtendTP(tk, sy, b, o, px, mv);
-       if (!PositionSelectByTicket(tk)) continue;
-       double td = (ExtCount(tk) > 0 ? ExtTrailDistPts : TrailDistPts) * Sc(sy);
-       if (mv >= TrailStartPts * Sc(sy)) SafeSL(tk, b ? px - td : px + td);
-   }
-}
+// v8: no EA trailing/TP extension — the cloud brain manages stops on 1H structure.
 datetime lastSnap = 0;
 
 // v5 stable: calm 1s timer (Wine-safe), ticks throttled, never exits on errors.
@@ -200,14 +181,12 @@ string RatesJson(string sy, ENUM_TIMEFRAMES tf, int n, long off) {
 }
 void WriteCandles() {
    long off = (long)(TimeTradeServer() - TimeGMT()); off = (long)MathRound(off / 1800.0) * 1800; // broker server tz -> UTC
-   string g = CandleSymbol, q = NasSymbol, x = DaxSymbol;
-   SymbolSelect(q, true); SymbolSelect(x, true);
-   string dax = "{\"m1\":[" + RatesJson(x, PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(x, PERIOD_M5, 300, off) +
-               "],\"m15\":[" + RatesJson(x, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(x, PERIOD_H1, 300, off) + "]}";
-   string nas = "{\"m1\":[" + RatesJson(q, PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(q, PERIOD_M5, 300, off) +
-               "],\"m15\":[" + RatesJson(q, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(q, PERIOD_H1, 300, off) + "]}";
-   string js = "{\"m1\":[" + RatesJson(g, PERIOD_M1, 300, off) + "],\"m5\":[" + RatesJson(g, PERIOD_M5, 300, off) +
-               "],\"m15\":[" + RatesJson(g, PERIOD_M15, 300, off) + "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"nas\":" + nas + ",\"dax\":" + dax + "}";
+   string g = CandleSymbol, q = NasSymbol;
+   SymbolSelect(q, true);
+   string nas = "{\"m1\":[" + RatesJson(q, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(q, PERIOD_M15, 200, off) +
+               "],\"h1\":[" + RatesJson(q, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(q, PERIOD_H4, 200, off) + "]}";
+   string js = "{\"m1\":[" + RatesJson(g, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(g, PERIOD_M15, 200, off) +
+               "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(g, PERIOD_H4, 200, off) + "],\"nas\":" + nas + "}";
    int h = FileOpen("candles.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
    FileWriteString(h, js); FileClose(h);
@@ -233,7 +212,7 @@ void Handle(string file) {
    string cmt = Get(keys, vals, "comment");
 
    if (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) { Reply(id, false, 0, 0, "not_demo"); return; }
-   if (sym != CandleSymbol && sym != NasSymbol && sym != DaxSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
+   if (sym != CandleSymbol && sym != NasSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    bool ok = false;
@@ -293,7 +272,6 @@ void OnTimer() {
       FileFindClose(hf); // close the search before touching files (Wine-safe)
    }
    for (int i = 0; i < ArraySize(names); i++) Handle(names[i]);
-   Trail();
    if (TimeLocal() - lastSnap >= 3) { WriteSnapshot(); lastSnap = TimeLocal(); }
    if (TimeLocal() - lastCandles >= 10) { WriteCandles(); lastCandles = TimeLocal(); }
    ResetLastError(); busy = false;

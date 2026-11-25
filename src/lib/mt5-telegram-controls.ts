@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { BotSymbol } from "@/lib/symbol-config";
 
-export const TELEGRAM_SYMBOLS: BotSymbol[] = ["XAUUSD", "US100", "GER30"];
+export const TELEGRAM_SYMBOLS: BotSymbol[] = ["XAUUSD", "US100"]; // DAX removed (user choice)
 export const SYMBOL_LABELS: Record<BotSymbol, string> = { XAUUSD: "🥇 الذهب XAUUSD", US100: "📈 الناسداك US100", GER30: "🇩🇪 الداكس GER30" };
 export const SYMBOL_COLUMNS = { XAUUSD: "gold_enabled", US100: "nas_enabled", GER30: "dax_enabled" } as const;
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getSymbolConfig, nasTimeBlock, symbolOf, symbolSl } from "@/lib/symbol-config";
 import { lossCooldown } from "@/lib/mt5-entry-safety";
-import { manageDecision } from "@/lib/mt5-manager";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 
 const at = (h: number, m: number) => Date.UTC(2026, 10, 2, h, m);
@@ -35,12 +34,6 @@ describe("multi-symbol isolation", () => {
     const o = [{ ticket: 1, strategy: "TURBO" as const, side: "long" as const, pnl: -4, observedAt: at(14, 0), symbol: "US100" as const }];
     expect(lossCooldown(o, "TURBO", "long", at(14, 5), "US100")).toBe(true);
     expect(lossCooldown(o, "TURBO", "long", at(14, 5), "XAUUSD")).toBe(false);
-  });
-  it("NASDAQ 0.01 secures at +32 points with entry +4", () => {
-    const p = { ticket: 1, type: "BUY" as const, volume: 0.01, price_open: 20000, sl: 19960, tp: 20100, profit: 3 };
-    const flat = Array.from({ length: 30 }, () => ({ open: 20000, high: 20001, low: 19999, close: 20000 }));
-    expect(manageDecision(p, flat, false, 600, 32, { move: 31, cap: 32, beLock: 4, exitMin: 15 }).action).toBe("hold");
-    expect(manageDecision(p, flat, false, 600, 32, { move: 32, cap: 32, beLock: 4, exitMin: 15 })).toMatchObject({ action: "BREAKEVEN", sl: 20004 });
   });
   it("NASDAQ candles are read from candles.nas only", () => {
     const rows = Array.from({ length: 25 }, (_, i) => [i, 1, 2, 0.5, 1.5, 1]);

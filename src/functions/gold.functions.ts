@@ -26,7 +26,7 @@ export async function loadGoldKlines(data: { interval: string; maxAgeMs?: number
 /** Dashboard chart: broker candles only (signed-in users). */
 export const getBrokerCandles = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ interval: z.enum(["1m", "5m", "15m", "1h"]), symbol: z.enum(["XAUUSD", "US100", "GER30"]).optional() }).parse(d))
+  .inputValidator((d) => z.object({ interval: z.enum(["1m", "15m", "1h", "4h"]), symbol: z.enum(["XAUUSD", "US100", "GER30"]).optional() }).parse(d))
   .handler(async ({ data }) => {
     const { payload } = await readPayload();
     const rows = parseBrokerCandles(payload, data.interval, Date.now(), Infinity, data.symbol ?? "XAUUSD") ?? [];

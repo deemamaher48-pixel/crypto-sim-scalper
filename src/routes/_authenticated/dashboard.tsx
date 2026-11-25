@@ -63,8 +63,8 @@ function Dashboard() {
 
       {data.control && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-sm">
-          <span>{data.control.strategy === "TURBO_SCALP_1M" ? "⚡ تيربو" : "🎯 قناص"}</span>
-          <span className="text-muted-foreground">لوت {data.control.lot} · هدف {data.control.tp} · وقف {data.control.sl}</span>
+          <span>🧠 MT5 X DIAB</span>
+          <span className="text-muted-foreground">اتجاه 4 ساعات · دخول ساعة · مخاطرة 1%</span>
           <Button size="sm" variant={data.control.stop ? "default" : "destructive"} onClick={toggle} className="ms-auto">
             <Power className="h-4 w-4" /> {data.control.stop ? "تشغيل البوت" : "إيقاف البوت"}
           </Button>
@@ -72,15 +72,12 @@ function Dashboard() {
       )}
 
       {data.control && (
-        <div className="grid gap-3 md:grid-cols-3">
-          <SymbolCard title="🥇 الذهب XAUUSD" on={data.control.gold} spread={data.spread} extra={`لوت ${data.control.lot} · ستوب 2.2–3.8`}
+        <div className="grid gap-3 md:grid-cols-2">
+          <SymbolCard title="🥇 الذهب XAUUSD" on={data.control.gold} spread={data.spread} extra="مخاطرة 1% · ستوب 1–1.5×ATR"
             count={data.positions.filter((p) => !p.nas && !p.dax).length} onToggle={() => toggleSymbol("XAUUSD", !data.control!.gold)} />
           <SymbolCard title="📈 الناسداك US100" on={data.control.nasdaq} spread={data.spreadNas}
-            extra={`لوت ${data.control.nasLot} · ستوب 25–45 · 12:00–20:00 UTC${data.nasCandles ? "" : " · ⚠️ ما في شموع"}`}
+            extra={`لوت 1 · مخاطرة ≤2%${data.nasCandles ? "" : " · ⚠️ ما في شموع"}`}
             count={data.positions.filter((p) => p.nas).length} onToggle={() => toggleSymbol("US100", !data.control!.nasdaq)} />
-          <SymbolCard title="🇩🇪 الداكس GER30" on={data.control.dax} spread={data.spreadDax}
-            extra={`لوت ${data.control.daxLot} · ستوب 20–38 · 06:30–14:30 UTC${data.daxCandles ? "" : " · ⚠️ ما في شموع"}`}
-            count={data.positions.filter((p) => p.dax).length} onToggle={() => toggleSymbol("GER30", !data.control!.dax)} />
         </div>
       )}
 

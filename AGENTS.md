@@ -17,7 +17,6 @@
 - Pure trading logic (indicators, signals, risk) lives in src/lib/trading.ts with tests; server code imports it.
 - Bot execution runs in authenticated server functions (src/functions/bot.functions.ts) — workers are stateless, no in-memory bot state.
 - API credentials table has no client grants; only server functions read it via admin client — secrets never reach the browser.
-- Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 auto-bot, manager and watchdog — paper simulation was removed (user choice) to keep the system light.
+- Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 X DIAB brain and watchdogs — keeps the system light.
 - src/lib has its own AGENTS.md (MT5 bot rules) — read it before changing files there.
-- TURBO protective thresholds have one authoritative source in its pure manager, with SWING management kept separate — prevents session settings from silently delaying scalp protection.
 - Automatic entries use fail-closed one-minute account/candle checks before analysis and again before queuing; ticket-based broker outcomes are persisted per strategy, never inferred from account balance — prevents disconnected entries and cross-strategy cooldown contamination.

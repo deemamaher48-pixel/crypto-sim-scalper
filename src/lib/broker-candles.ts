@@ -1,7 +1,7 @@
 // Pure parser for broker candles posted by SimpleBridge: payload.candles = { m1|m5|m15|h1: [[t,o,h,l,c,v], ...] }, t in UTC seconds.
 export type Kline = { time: number; open: number; high: number; low: number; close: number; volume: number };
 
-const KEY: Record<string, string> = { "1m": "m1", "5m": "m5", "15m": "m15", "1h": "h1" };
+const KEY: Record<string, string> = { "1m": "m1", "5m": "m5", "15m": "m15", "1h": "h1", "4h": "h4" };
 
 // NASDAQ bars ride in the same file under candles.nas = { m1|m5|m15|h1 } (one EA, one relay).
 export function parseBrokerCandles(payload: unknown, interval: string, nowMs: number, maxAgeMs: number, symbol: "XAUUSD" | "US100" | "GER30" = "XAUUSD"): Kline[] | null {

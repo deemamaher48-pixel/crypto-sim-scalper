@@ -3,12 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getBrokerCandles } from "@/functions/gold.functions";
 
-const FRAMES = [["1m", "دقيقة"], ["5m", "5 د"], ["15m", "15 د"], ["1h", "ساعة"]] as const;
+const FRAMES = [["15m", "15 د"], ["1h", "ساعة"], ["4h", "4 ساعات"]] as const;
 type Frame = (typeof FRAMES)[number][0];
 
 // Gold chart drawn from the broker's own (Inzo) candles — the same bars the bot analyses.
 export default function BrokerChart() {
-  const [tf, setTf] = useState<Frame>("1m");
+  const [tf, setTf] = useState<Frame>("1h");
   const fn = useServerFn(getBrokerCandles);
   const { data } = useQuery({ queryKey: ["broker-candles", tf], queryFn: () => fn({ data: { interval: tf } }), refetchInterval: 10_000 });
   const box = useRef<HTMLDivElement>(null);

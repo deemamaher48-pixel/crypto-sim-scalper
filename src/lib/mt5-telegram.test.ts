@@ -48,9 +48,9 @@ describe("Telegram controls", () => {
     expect(state.control.gold_enabled).toBe(true);
     expect(state.control.nas_enabled).toBe(false);
   });
-  it.each([["closeall", "CLOSE"], ["be", "BREAKEVEN"]])("%s queues exactly one request for each of the three symbols", async (button, action) => {
+  it.each([["closeall", "CLOSE"], ["be", "BREAKEVEN"]])("%s queues exactly one request for each active symbol (DAX removed)", async (button, action) => {
     await mt5Action(button);
-    expect(state.commands.map((c) => c.symbol)).toEqual(["XAUUSD", "US100", "GER30"]);
+    expect(state.commands.map((c) => c.symbol)).toEqual(["XAUUSD", "US100"]);
     expect(state.commands.every((c) => c.action === action && c.ticket === 0 && c.status === "pending")).toBe(true);
   });
 });

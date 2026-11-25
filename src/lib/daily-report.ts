@@ -42,7 +42,7 @@ export function buildReportTrades(cmds: ReportCmd[], deals: BrokerDeal[] | null,
     const next = rows.slice(i + 1).find((x) => Number.isFinite(x.bal))?.bal ?? endBal;
     const est = Number.isFinite(r.bal) && next != null ? +(next - r.bal).toFixed(2) : 0;
     const real = byTk.get(r.ticket);
-    return { side: r.side, pnl: real != null ? +real.toFixed(2) : est, swing: r.comment.startsWith("auto SW"), manual: !r.comment.startsWith("auto"), entry: entryReason(r.comment), exits: [...new Set(r.exits)] };
+    return { side: r.side, pnl: real != null ? +real.toFixed(2) : est, swing: r.comment.startsWith("auto SW"), manual: !(r.comment.startsWith("auto") || r.comment.startsWith("brain")), entry: entryReason(r.comment), exits: [...new Set(r.exits)] };
   });
   // Positions opened directly in MT5 (no queued command) count as manual.
   const known = new Set(rows.map((r) => r.ticket));
@@ -59,7 +59,6 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
   const sign = (n: number) => `${n >= 0 ? "🟢 +" : "🔴 "}${n.toFixed(2)}$`;
   const net = startBal != null && endBal != null ? +(endBal - startBal).toFixed(2) : null;
   const pct = net != null && startBal ? ` (${((net / startBal) * 100).toFixed(2)}%)` : "";
-  const turbo = bot.filter((t) => !t.swing), swing = bot.filter((t) => t.swing);
   const best = bot.length ? bot.reduce((a, b) => (b.pnl > a.pnl ? b : a)) : null;
   const worst = bot.length ? bot.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null;
   const manual = trades.length - bot.length;
@@ -79,8 +78,7 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
     `❌ خاسرة: ${losses.length}`,
     `🎯 نسبة النجاح: ${rate}%`,
     "━━━━━━━━━━━━━━",
-    `⚡ تيربو: ${turbo.length} صفقة ${sign(sum(turbo))}`,
-    `🌊 سوينغ: ${swing.length} صفقة ${sign(sum(swing))}`,
+    `🧠 MT5 X DIAB: ${bot.length} صفقة ${sign(sum(bot))}`,
     manual ? `✋ صفقات يدوية: ${manual} (خارج التقييم)` : "",
     best ? "━━━━━━━━━━━━━━" : "",
     best ? `🏆 أفضل صفقة: ${sign(best.pnl)}` : "",
@@ -90,8 +88,8 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
     "━━━━━━━━━━━━━━",
     !bot.length ? "😴 ما في صفقات تلقائية اليوم — السوق ما أعطى إشارة مكتملة." :
       rate >= 55 ? "💡 يوم جيد: البوت التزم بالاتجاه والإدارة حمت الأرباح." :
-      losses.length >= 3 ? "💡 يوم متذبذب: خسائر متكررة — قاطع الخسائر والتعلّم الذاتي شدّدوا الشروط." :
-      "💡 يوم متوسط: النتائج ضمن الطبيعي للسكالب، نكمل جمع الصفقات للتقييم.",
+      losses.length >= 3 ? "💡 يوم متذبذب: خسائر متكررة — حدود الخسارة اليومية بتحمي الحساب." :
+      "💡 يوم متوسط: النتائج ضمن الطبيعي، نكمل جمع الصفقات للتقييم.",
   ];
   return lines.filter(Boolean).join("\n");
 }
