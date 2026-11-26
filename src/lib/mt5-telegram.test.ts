@@ -32,6 +32,11 @@ describe("Telegram controls (gold only)", () => {
     await mt5Action("buy"); await mt5Action("sell");
     expect(state.commands).toHaveLength(0);
   });
+  it.each(["details", "positions", "settings"])("opening %s never queues trades or changes control", async (view) => {
+    await mt5Action(view);
+    expect(state.commands).toHaveLength(0);
+    expect(state.writes).toHaveLength(0);
+  });
   it("rejects invalid switch values without writes", async () => {
     expect(parseGoldSwitch("gold:yes")).toBeNull();
     await mt5Action("gold:yes");

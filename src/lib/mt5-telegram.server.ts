@@ -24,66 +24,82 @@ async function control() {
 const TYPE_AR: Record<string, string> = { fvg: "🕳️ FVG", ob: "🧱 Order Block" };
 const dam = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Damascus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
+const sign = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}$`;
+const goldPositions = (p: any): any[] => (Array.isArray(p.positions) ? p.positions : []).filter((x: any) => String(x.symbol ?? "").toUpperCase().startsWith("XAU"));
+
 export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }> {
-  const d = await db();
-  const session = await tradingState(d);
+  const d = await db(), session = await tradingState(d);
+  const c = session.c, p = session.p;
   const day0 = new Date(); day0.setUTCHours(0, 0, 0, 0);
-  const start = session.started ?? new Date().toISOString();
-  const [c, { data: st }, { data: today }, { data: last }] = await Promise.all([
-    control(),
-    d.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
-    d.from("brain_signals").select("id").eq("symbol", "XAUUSD").gte("created_at", new Date(Math.max(day0.getTime(), Date.parse(start))).toISOString()).eq("execution_mode", session.c.brain_mode),
-    d.from("brain_signals").select("side,type,entry,stop,target,outcome,created_at").eq("symbol", "XAUUSD").in("type", ["fvg", "ob"]).gte("created_at", start).eq("execution_mode", session.c.brain_mode).order("created_at", { ascending: false }).limit(1),
-  ]);
-  const p = st?.payload ?? {};
-  const pos: any[] = (Array.isArray(p.positions) ? p.positions : []).filter((x: any) => String(x.symbol ?? "").toUpperCase().startsWith("XAU"));
-  const posLines = pos.slice(0, 6).map((x) => `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ┃ 📦 ${x.volume} ┃ ${Number(x.profit) >= 0 ? "💚 +" : "🔻 "}${Number(x.profit).toFixed(2)}$\n   🎯 ${x.price_open}${Number(x.sl) > 0 ? ` ┃ 🛑 ${x.sl}` : ""}${Number(x.tp) > 0 ? ` ┃ 🏁 ${x.tp}` : ""}\n   🎫 ${x.ticket}`).join("\n\n") || "   لا توجد صفقات مفتوحة";
-  const dayPl = session.risk.todayPnl;
-  const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
-  const online = age != null && age < 60 && p.connected !== false;
-  const candles = !!p.candles_at && Date.now() - Number(p.candles_at) < 180_000;
-  const bal = Number(p.balance) || 0, bm = c.brain_mode, on = c.gold_enabled !== false && !c.emergency_stop;
-  const sign = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}$`;
-  const sig = last?.[0];
-  const sigLine = sig ? `${sig.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${TYPE_AR[sig.type] ?? sig.type} ┃ ${sig.entry}\n   🛑 ${sig.stop} ┃ 🏁 ${sig.target} ┃ ${sig.outcome === "win" ? "✅ هدف" : sig.outcome === "loss" ? "❌ ستوب" : sig.outcome ? "انسكرت" : "⏳ مفتوحة"}\n   🕒 ${dam(sig.created_at)}` : "   لسا ما في إشارات";
+  const start = new Date(Math.max(day0.getTime(), Date.parse(session.started ?? new Date().toISOString()))).toISOString();
+  const { count, error } = await d.from("mt5_commands").select("id", { count: "exact", head: true })
+    .eq("symbol", "XAUUSD").in("action", ["BUY", "SELL"]).eq("status", "executed").gte("created_at", start);
+  if (error) throw new Error("تعذّر قراءة صفقات اليوم المؤكدة");
+  const pos = goldPositions(p);
+  const mode = c.emergency_stop ? "⏸ متوقف" : c.brain_mode === "live" ? "🟢 تداول حي" : c.brain_mode === "off" ? "⏸ مطفي" : "👁 مراقبة";
+  const age = session.st?.updated_at ? Date.now() - Date.parse(session.st.updated_at) : Infinity;
+  const online = age < 60_000 && p.connected !== false;
+  const bal = p.balance == null ? "—" : `${Number(p.balance).toFixed(2)}$`;
+  const floating = pos.reduce((n: number, x: any) => n + Number(x.profit ?? 0), 0);
   const text = [
-    "◈ MT5 X DIAB ┃ مركز قيادة الذهب",
-    "SMC + ICT · CONFLUENCE ENGINE",
-    `${c.emergency_stop ? "⏸️ متوقف" : bm === "live" ? "🟢 تداول حي" : bm === "off" ? "⏸️ مطفي" : "👁️ مراقبة بس"} ┃ ${online ? "📡 متصل" : "🟠 غير متصل"} ┃ ${candles ? "🕯️ شموع ✅" : "🕯️ شموع ⚠️"}`,
+    "◈ MT5 X DIAB",
+    "الذهب XAUUSD · SMC + ICT",
+    `${mode}  ·  ${online ? "MT5 متصل" : "MT5 غير متصل"}`,
     LINE,
-    "📡 حالة التنفيذ",
-    session.blockers.length ? `⛔ ${session.blockers.join("\n⛔ ")}` : `🟢 ${session.statusText}`,
-    session.analysisAt ? `🕒 آخر تحليل: ${dam(session.analysisAt)}` : "🕒 بانتظار أول فحص",
+    session.blockers.length ? `⛔ سبب التوقف\n${session.blockers.map((x: string) => `• ${x}`).join("\n")}` : `◷ ${session.statusText}`,
+    session.analysisAt ? `آخر فحص: ${dam(session.analysisAt)} · دمشق` : "بانتظار أول فحص",
     LINE,
-    `🏦 الرصيد: ${p.balance != null ? bal.toFixed(2) + "$" : "—"}`,
-    `📈 الإيكويتي: ${p.equity != null ? Number(p.equity).toFixed(2) + "$" : "—"}`,
-    `🏁 رصيد البداية: ${Number(session.c.starting_balance ?? 0).toFixed(2)}$`,
-    `📊 صافي المرحلة: ${sign(session.risk.totalPnl)} ┃ MT5 مؤكد`,
-    `📆 الأسبوع: ${sign(session.risk.weekPnl)} ┃ حماية 6%`,
-    `📅 اليوم: ${dayPl > 0 ? "🟢" : dayPl < 0 ? "🔴" : "⚪"} ${sign(dayPl)} ┃ حد الخسارة −${(bal * HTF.dailyLossPct).toFixed(0)}$`,
-    LINE,
-    `${on ? "🟢" : "🔴"} ${GOLD_LABEL} ┃ سبريد ${typeof p.spread === "number" ? p.spread.toFixed(2) : "—"}`,
-    `   📐 اتجاه 4H / 1H ┃ SMC: FVG / OB`,
-    `   🪤 ICT: سحب سيولة آسيا / أمس + MSS`,
-    `   📦 مخاطرة ${HTF.riskPct * 100}% ┃ 🎯 ≥${HTF.minRR}R`,
-    `   🏄 +1R: سكّر 50% + تعادل ┃ +1.5R: ملاحقة قمم/قيعان 1H`,
-    `   📅 صفقة اليوم: ${Math.min(today?.length ?? 0, HTF.maxPerDay)}/${HTF.maxPerDay}`,
-    LINE,
-    "⚡ آخر إشارة",
-    sigLine,
-    LINE,
-    "📂 الصفقات المفتوحة",
-    posLines,
-    note ? `${LINE}\n💬 ${note}` : "",
+    `الرصيد: ${bal}`,
+    `ربح اليوم المؤكد: ${sign(session.risk.todayPnl)}`,
+    `الصفقات المنفّذة اليوم: ${count ?? 0} · الحد الأقصى ${HTF.maxPerDay}`,
+    pos.length ? `المفتوحة: ${pos.length} · عائم ${sign(floating)}` : "المفتوحة: لا يوجد",
+    note ? `${LINE}\n${note}` : "",
   ].filter(Boolean).join("\n");
   const kb: Kb = [
-    [{ text: `${on ? "🟢" : "🔴"} ${GOLD_LABEL}`, style: on ? "success" : "danger", callback_data: `mt5:gold:${c.gold_enabled !== false ? "0" : "1"}` }],
-    [{ text: bm === "live" ? "👁️ تحويل لمراقبة" : "🚀 تشغيل التداول الحي", style: bm === "live" ? "primary" : "success", callback_data: `mt5:brain:${bm === "live" ? "shadow" : "live"}` }],
-    [{ text: "📂 إدارة الصفقات", callback_data: "mt5:positions" }],
-    [{ text: "🧾 السجل", callback_data: "mt5:history" }, { text: "📡 الفحص", callback_data: "mt5:health" }],
-    [{ text: c.emergency_stop ? "▶️ تشغيل عام" : "⛔ إيقاف طوارئ", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "🔃 تحديث", callback_data: "mt5" }],
+    [{ text: "🔃 تحديث", callback_data: "mt5" }, { text: "📂 الصفقات", callback_data: "mt5:positions" }],
+    [{ text: "🧾 السجل", callback_data: "mt5:history" }, { text: "📐 التفاصيل", callback_data: "mt5:details" }, { text: "📡 الفحص", callback_data: "mt5:health" }],
+    [{ text: c.emergency_stop ? "▶ تشغيل" : "⏸ إيقاف", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "⚙ الإعدادات", callback_data: "mt5:settings" }],
   ];
   return { text, kb };
+}
+
+async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
+  const d = await db(), s = await tradingState(d);
+  const { data: last, error } = await d.from("brain_signals").select("side,type,entry,stop,target,why,created_at")
+    .eq("symbol", "XAUUSD").gte("created_at", s.started ?? new Date().toISOString()).eq("execution_mode", s.c.brain_mode).order("created_at", { ascending: false }).limit(1);
+  if (error) throw new Error("تعذّر قراءة آخر تحليل");
+  const sig = last?.[0];
+  return {
+    text: [
+      "◈ MT5 X DIAB ┃ تفاصيل الذهب", LINE,
+      `رصيد البداية: ${Number(s.c.starting_balance ?? 0).toFixed(2)}$`,
+      `صافي المرحلة: ${sign(s.risk.totalPnl)}`,
+      `صافي الأسبوع: ${sign(s.risk.weekPnl)}`,
+      "نتائج مغلقة مؤكدة من MT5 فقط", LINE,
+      "الاتجاه: 4H / 1H · الدخول: SMC + ICT",
+      "FVG / Order Block · سحب سيولة + MSS",
+      `المخاطرة: ${HTF.riskPct * 100}% · الهدف: ≥${HTF.minRR}R`,
+      `حماية الخسارة: ${HTF.dailyLossPct * 100}% يومياً / ${HTF.weeklyLossPct * 100}% أسبوعياً`,
+      "+1R: إغلاق 50% إذا سمح اللوت + تعادل",
+      "+1.5R: ملاحقة قمم / قيعان 1H", LINE,
+      "آخر إشارة",
+      sig ? `${sig.side === "long" ? "شراء" : "بيع"} · ${TYPE_AR[sig.type] ?? sig.type}\nدخول ${sig.entry} · وقف ${sig.stop} · هدف ${sig.target}\n${sig.why}\n${dam(sig.created_at)} · دمشق` : "لا توجد إشارة جديدة منذ تصفير المرحلة",
+    ].join("\n"),
+    kb: [[{ text: "🔃 تحديث", callback_data: "mt5:details" }, ...back]],
+  };
+}
+
+async function positionsPanel(): Promise<{ text: string; kb: Kb }> {
+  const s = await tradingState(await db()), pos = goldPositions(s.p);
+  const lines = pos.map((x: any) => [
+    `${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} · لوت ${x.volume} · عائم ${sign(Number(x.profit ?? 0))}`,
+    `دخول ${x.price_open} · وقف ${Number(x.sl) || "—"} · هدف ${Number(x.tp) || "—"}`,
+    `تذكرة ${x.ticket}`,
+  ].join("\n")).join("\n\n");
+  return { text: `◈ MT5 X DIAB ┃ صفقات الذهب\n${LINE}\n${lines || "لا توجد صفقات مفتوحة"}`, kb: [
+    ...(pos.length ? [[{ text: "✕ إغلاق الذهب", style: "danger" as const, callback_data: "mt5:closeall" }, { text: "🛡 تعادل الذهب", callback_data: "mt5:be" }]] : []),
+    [{ text: "🔃 تحديث", callback_data: "mt5:positions" }, ...back],
+  ] };
 }
 
 export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
@@ -115,7 +131,16 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
     if (error || data?.gold_enabled !== enabled) throw new Error("ما انحفظ تغيير الذهب");
     return mt5Panel(`${GOLD_LABEL} ${enabled ? "✅ تم تفعيله" : "⏸️ تم إيقاف دخوله"}`);
   }
-  if (k === "positions") return { text: (await mt5Panel()).text, kb: [[{ text: "✕ إغلاق الذهب", style: "danger", callback_data: "mt5:closeall" }, { text: "🛡 تعادل الذهب", callback_data: "mt5:be" }], back] };
+  if (k === "positions") return positionsPanel();
+  if (k === "details") return detailsPanel();
+  if (k === "settings") {
+    const c = await control();
+    return { text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`, kb: [
+      [{ text: c.gold_enabled ? "⏸ إيقاف الذهب" : "▶ تفعيل الذهب", callback_data: `mt5:gold:${c.gold_enabled ? "0" : "1"}` }],
+      [{ text: c.brain_mode === "live" ? "👁 تحويل لمراقبة" : "▶ تداول حي", callback_data: `mt5:brain:${c.brain_mode === "live" ? "shadow" : "live"}` }],
+      back,
+    ] };
+  }
   if (k === "history") return historyPanel();
   if (k && ["risk", "lot", "tp", "sl", "max", "buy", "sell"].includes(k)) return mt5Panel("هذه الخيارات القديمة متقاعدة — التنفيذ التلقائي حصراً من SMC + ICT");
   if (k === "stop") {
