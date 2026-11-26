@@ -1,0 +1,1 @@
+ALTER TABLE public.mt5_control ADD COLUMN resume_pending boolean NOT NULL DEFAULT false;

@@ -162,6 +162,13 @@
       "when": 1795652037524,
       "tag": "0022_deduplicate_gold_broker_results_and_partials",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795652163271,
+      "tag": "0023_safe_resume_after_gold_deploy",
+      "breakpoints": true
     }
   ]
 }

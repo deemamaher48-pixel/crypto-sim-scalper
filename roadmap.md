@@ -2,7 +2,7 @@
 - [x] Reset trading memory safely, isolate old results, cancel stale commands, and verify fresh risk accounting
 - [x] Refresh Telegram panel for the new gold-only trading start
 - [x] Verify actual trading blockers and show them in website and Telegram panels without removing safety rules
-- [ ] Resume live gold after verification with today's counter reset; no forced entry
+- [ ] Verify published corrected runner consumed the live-resume request — waits on deployment; today's counter is reset, no forced entry
 - [x] Remove TURBO/SWING/scalp engines and DAX
 - [x] SMC+ICT confluence on 4H trend / 1H BOS + FVG/OB retest, up to 3 trades/day, 1.5% risk
 - [x] Clean code to gold only (XAUUSD): remove NASDAQ/DAX from brain, EA, dashboard, Telegram; refresh Telegram panel for SMC

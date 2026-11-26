@@ -23,6 +23,12 @@ function pnlOf(s: any) {
 export async function brainShadowTick(db: any) {
   const state = await tradingState(db);
   const ctl = state.c;
+  // Only this corrected runner consumes the explicitly requested deployment-time resume.
+  if (ctl.resume_pending && state.started && ctl.brain_mode === "live" && ctl.gold_enabled && !entryDataBlock(state.st, Date.now())) {
+    const { data: resumed, error } = await db.from("mt5_control").update({ emergency_stop: false, resume_pending: false, updated_at: new Date().toISOString() }).eq("id", 1).eq("resume_pending", true).eq("trading_started_at", state.started).select("id");
+    if (error) throw error;
+    if (resumed?.length) ctl.emergency_stop = false;
+  }
   const status = async (text: string) => { const { error } = await db.from("mt5_control").update({ analysis_status: text, analysis_at: new Date().toISOString() }).eq("id", 1); if (error) throw error; };
   await status("جاهز — انتظار تحليل إغلاق الساعة");
   const mode = ctl?.brain_mode ?? "shadow";

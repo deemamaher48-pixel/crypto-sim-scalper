@@ -23,3 +23,4 @@
 - Trading resets use a durable mt5_control session boundary and starting balance; live risk and all panels share the server-only session ledger of broker-confirmed gold tickets, excluding legacy/shadow results and deposits.
 - Reserve each hourly signal before queuing its command and enforce a unique execution-mode/hour index; this prevents concurrent ticks from opening duplicate entries.
 - Persist analysis status and its timestamp in mt5_control; panels show fresh account/candle/control/risk blockers separately from normal signal waiting.
+- A deployment-time resume request is consumed only by the corrected runner after fresh MT5 data; explicit owner emergency-stop actions clear it so deployment cannot override a later stop.

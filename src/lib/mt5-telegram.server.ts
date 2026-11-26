@@ -122,7 +122,7 @@ export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
     const c = await control();
     if (v && v !== "0" && v !== "1") return mt5Panel("⚠️ زر غير صالح");
     const stop = v ? v === "1" : !c.emergency_stop;
-    const { error } = await d.from("mt5_control").update({ emergency_stop: stop, updated_at: now }).eq("id", 1);
+    const { error } = await d.from("mt5_control").update({ emergency_stop: stop, resume_pending: false, updated_at: now }).eq("id", 1);
     if (error) throw new Error("ما انحفظ الإيقاف العام");
     return mt5Panel(stop ? "⏸️ تم إيقاف الدخول التلقائي (الإغلاق ما زال متاح)" : "▶️ رجع التشغيل");
   }

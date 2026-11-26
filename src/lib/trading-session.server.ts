@@ -37,6 +37,7 @@ export async function tradingState(db: any) {
   const balance = Number(p.balance);
   const risk = sessionBrake(balance, rows ?? [], lastTwoLossAt, now);
   const blockers: string[] = [];
+  if (c.resume_pending) blockers.push("استئناف التداول ينتظر وصول النسخة المصححة المنشورة");
   if (!started) blockers.push("بداية التداول الجديدة غير مثبتة");
   if (c.emergency_stop) blockers.push("إيقاف الطوارئ مفعّل");
   if (c.brain_mode !== "live") blockers.push(c.brain_mode === "off" ? "التداول مطفي" : "وضع مراقبة — لا أوامر فعلية");

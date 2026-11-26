@@ -15,7 +15,7 @@ export const setEmergencyStop = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ stop: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await assertAdmin(context);
-    const { error } = await db.from("mt5_control").update({ emergency_stop: data.stop, updated_by: context.userId, updated_at: new Date().toISOString() }).eq("id", 1);
+    const { error } = await db.from("mt5_control").update({ emergency_stop: data.stop, resume_pending: false, updated_by: context.userId, updated_at: new Date().toISOString() }).eq("id", 1);
     if (error) throw new Error("Update failed");
     return { emergency_stop: data.stop };
   });

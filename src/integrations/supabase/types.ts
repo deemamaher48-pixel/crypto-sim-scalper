@@ -238,6 +238,7 @@ export type Database = {
           max_per_day: number
           nas_enabled: boolean
           nas_lot: number
+          resume_pending: boolean
           sl_points: number
           starting_balance: number | null
           strategy: string
@@ -262,6 +263,7 @@ export type Database = {
           max_per_day?: number
           nas_enabled?: boolean
           nas_lot?: number
+          resume_pending?: boolean
           sl_points?: number
           starting_balance?: number | null
           strategy?: string
@@ -286,6 +288,7 @@ export type Database = {
           max_per_day?: number
           nas_enabled?: boolean
           nas_lot?: number
+          resume_pending?: boolean
           sl_points?: number
           starting_balance?: number | null
           strategy?: string

@@ -42,9 +42,11 @@ describe("Telegram controls (gold only)", () => {
     await expect(mt5Action("gold:0")).rejects.toThrow("ما انحفظ");
   });
   it("explicit global stop is idempotent and leaves gold setting alone", async () => {
+    state.control.resume_pending = true;
     await mt5Action("stop:1"); await mt5Action("stop:1");
     expect(state.control.emergency_stop).toBe(true);
     expect(state.control.gold_enabled).toBe(true);
+    expect(state.control.resume_pending).toBe(false);
   });
   it.each([["closeall", "CLOSE"], ["be", "BREAKEVEN"]])("%s queues exactly one gold request", async (button, action) => {
     await mt5Action(button);
