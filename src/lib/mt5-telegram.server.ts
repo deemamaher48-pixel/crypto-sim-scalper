@@ -5,6 +5,7 @@ import { HTF } from "@/lib/brain/htf";
 import { tradingState } from "@/lib/trading-session.server";
 
 type Kb = { text: string; callback_data: string; style?: "success" | "danger" | "primary" }[][];
+type Panel = { text: string; kb: Kb; parse_mode?: "HTML" };
 async function db() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as unknown as { from: (t: string) => any };
@@ -25,9 +26,10 @@ const TYPE_AR: Record<string, string> = { fvg: "🕳️ FVG", ob: "🧱 Order Bl
 const dam = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Damascus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 const sign = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}$`;
+const html = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const goldPositions = (p: any): any[] => (Array.isArray(p.positions) ? p.positions : []).filter((x: any) => String(x.symbol ?? "").toUpperCase().startsWith("XAU"));
 
-export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }> {
+export async function mt5Panel(note?: string): Promise<Panel> {
   const d = await db(), session = await tradingState(d);
   const c = session.c, p = session.p;
   const day0 = new Date(); day0.setUTCHours(0, 0, 0, 0);
@@ -42,25 +44,31 @@ export async function mt5Panel(note?: string): Promise<{ text: string; kb: Kb }>
   const bal = p.balance == null ? "—" : `${Number(p.balance).toFixed(2)}$`;
   const floating = pos.reduce((n: number, x: any) => n + Number(x.profit ?? 0), 0);
   const text = [
-    "◈ MT5 X DIAB",
-    "الذهب XAUUSD · SMC + ICT",
-    `${mode}  ·  ${online ? "MT5 متصل" : "MT5 غير متصل"}`,
+    "🧠 <b>MT5 X DIAB</b>",
+    "🥇 <b>الذهب</b> · <code>XAUUSD</code> · SMC + ICT",
     LINE,
-    session.blockers.length ? `⛔ سبب التوقف\n${session.blockers.map((x: string) => `• ${x}`).join("\n")}` : `◷ ${session.statusText}`,
-    session.analysisAt ? `آخر فحص: ${dam(session.analysisAt)} · دمشق` : "بانتظار أول فحص",
+    "📡 <b>حالة التشغيل</b>",
+    `<b>${mode}</b>  ┃  ${online ? "🟢 متصل" : "🔴 غير متصل"}`,
+    session.blockers.length ? `⛔ <b>سبب التوقف</b>\n${session.blockers.map((x: string) => `• ${html(x)}`).join("\n")}` : `⏳ ${html(session.statusText)}`,
+    session.analysisAt ? `<i>🕒 ${dam(session.analysisAt)} · دمشق</i>` : "<i>بانتظار أول فحص</i>",
+    "",
+    "💼 <b>الحساب</b>",
+    `الرصيد  <b>${bal}</b>`,
+    `صافي اليوم  <b>${sign(session.risk.todayPnl)}</b> · مغلق ومؤكد`,
+    "",
+    "📊 <b>تداول اليوم</b>",
+    `✅ المنفّذة <b>${count ?? 0}</b>  ┃  الحد الأقصى <b>${HTF.maxPerDay}</b>`,
+    pos.length ? `📂 المفتوحة <b>${pos.length}</b> · عائم <b>${sign(floating)}</b>` : "📂 لا توجد صفقات مفتوحة",
     LINE,
-    `الرصيد: ${bal}`,
-    `ربح اليوم المؤكد: ${sign(session.risk.todayPnl)}`,
-    `الصفقات المنفّذة اليوم: ${count ?? 0} · الحد الأقصى ${HTF.maxPerDay}`,
-    pos.length ? `المفتوحة: ${pos.length} · عائم ${sign(floating)}` : "المفتوحة: لا يوجد",
-    note ? `${LINE}\n${note}` : "",
-  ].filter(Boolean).join("\n");
+    note ? `💬 ${html(note)}` : "<i>4H اتجاه · 1H دخول · إدارة موجة</i>",
+  ].join("\n");
   const kb: Kb = [
-    [{ text: "🔃 تحديث", callback_data: "mt5" }, { text: "📂 الصفقات", callback_data: "mt5:positions" }],
-    [{ text: "🧾 السجل", callback_data: "mt5:history" }, { text: "📐 التفاصيل", callback_data: "mt5:details" }, { text: "📡 الفحص", callback_data: "mt5:health" }],
-    [{ text: c.emergency_stop ? "▶ تشغيل" : "⏸ إيقاف", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }, { text: "⚙ الإعدادات", callback_data: "mt5:settings" }],
+    [{ text: "🔄 تحديث الحالة", style: "primary", callback_data: "mt5" }, { text: "📡 فحص النظام", callback_data: "mt5:health" }],
+    [{ text: "📂 الصفقات المفتوحة", callback_data: "mt5:positions" }, { text: "🧾 سجل التنفيذ", callback_data: "mt5:history" }],
+    [{ text: "🧠 تفاصيل الاستراتيجية", callback_data: "mt5:details" }, { text: "⚙️ إعدادات التشغيل", callback_data: "mt5:settings" }],
+    [{ text: c.emergency_stop ? "▶️ استئناف التداول" : "⏸️ إيقاف التداول", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }],
   ];
-  return { text, kb };
+  return { text, kb, parse_mode: "HTML" };
 }
 
 async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
@@ -120,7 +128,7 @@ export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
 }
 
 /** Returns a note, or a full view for sub-panels. */
-export async function mt5Action(a: string): Promise<{ text: string; kb: Kb }> {
+export async function mt5Action(a: string): Promise<Panel> {
   const d = await db();
   const now = new Date().toISOString();
   const [k, v] = a.split(":");

@@ -38,12 +38,13 @@ async function handle(u: any) {
   }
 
   const M = await import('@/lib/mt5-telegram.server');
-  const show = async (v: { text: string; kb: any }) => {
+  const show = async (v: { text: string; kb: any; parse_mode?: 'HTML' }) => {
+    const format = v.parse_mode ? { parse_mode: v.parse_mode } : {};
     if (cb) {
-      const r = await T.tg('editMessageText', { chat_id: chatId, message_id: cb.message.message_id, text: v.text, reply_markup: { inline_keyboard: v.kb } });
+      const r = await T.tg('editMessageText', { chat_id: chatId, message_id: cb.message.message_id, text: v.text, ...format, reply_markup: { inline_keyboard: v.kb } });
       if (r.ok || String(r.description ?? '').includes('not modified')) return;
     }
-    await T.tg('sendMessage', { chat_id: chatId, text: v.text, reply_markup: { inline_keyboard: v.kb } });
+    await T.tg('sendMessage', { chat_id: chatId, text: v.text, ...format, reply_markup: { inline_keyboard: v.kb } });
   };
 
   const raw: string = (msg?.text ?? '').trim().replace(/[٠-٩]/g, (c: string) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
