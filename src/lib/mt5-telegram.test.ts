@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({ control: {} as any, writes: [] as any[], comma
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from(table: string) {
   let patch: any;
   const q: any = {
-    select() { return q; }, eq() { return q; }, in() { return q; }, like() { return q; }, gte() { return q; }, order() { return q; }, limit() { return q; },
+    select() { return q; }, eq() { return q; }, in() { return q; }, like() { return q; }, not() { return q; }, gte() { return q; }, order() { return q; }, limit() { return q; },
     update(value: any) { patch = value; state.writes.push(value); return q; },
     insert(value: any) { state.commands.push(...(Array.isArray(value) ? value : [value])); return q; },
     async single() { if (patch && !state.fail) Object.assign(state.control, patch); return { data: state.control, error: state.fail ? { message: "write failed" } : null }; },
@@ -26,6 +26,10 @@ describe("Telegram controls (gold only)", () => {
     expect(Object.keys(state.writes[0]).sort()).toEqual(["gold_enabled", "updated_at"]);
     await mt5Action("gold:1");
     expect(state.control.gold_enabled).toBe(true);
+    expect(state.commands).toHaveLength(0);
+  });
+  it("retired manual entry buttons never queue trades", async () => {
+    await mt5Action("buy"); await mt5Action("sell");
     expect(state.commands).toHaveLength(0);
   });
   it("rejects invalid switch values without writes", async () => {

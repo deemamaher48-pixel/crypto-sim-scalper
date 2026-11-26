@@ -1,0 +1,3 @@
+ALTER TABLE public.mt5_control DROP CONSTRAINT mt5_control_strategy_check;
+ALTER TABLE public.mt5_control ADD CONSTRAINT mt5_control_strategy_check CHECK (strategy IN ('TURBO_SCALP_1M','SNIPER_1M','SMC_ICT_GOLD'));
+COMMENT ON COLUMN public.mt5_control.strategy IS 'Legacy strategy selector; SMC_ICT_GOLD is the active gold confluence system. Legacy values are retained only for deployment compatibility.';

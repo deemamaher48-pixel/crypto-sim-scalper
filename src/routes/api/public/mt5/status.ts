@@ -31,6 +31,8 @@ export const Route = createFileRoute("/api/public/mt5/status")({
         if (next["candles"] && typeof next["candles"] === "object") next["candles_at"] = Date.now();
         else if (pp.candles) { next["candles"] = pp.candles; next["candles_at"] = pp.candles_at; }
         await db.from("mt5_status").upsert({ id: 1, payload: next as any, updated_at: new Date().toISOString() });
+        const { recordSessionDeals } = await import("@/lib/trading-session.server");
+        await recordSessionDeals(db, next);
         if (parsed.data.connected !== false && Array.isArray(parsed.data.positions)) {
           const msgs = closedTrades(prev?.payload as any, parsed.data as any);
           for (const m of msgs) { try { await notifyOwners(m); } catch (e) { console.error("close notify", e); } }

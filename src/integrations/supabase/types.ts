@@ -103,11 +103,15 @@ export type Database = {
       }
       brain_signals: {
         Row: {
+          broker_ticket: number | null
+          command_id: string | null
           created_at: string
           entry: number
+          execution_mode: string
           id: string
           lot: number
           outcome: string | null
+          realized_pnl: number | null
           regime: string
           resolved_at: string | null
           score: number
@@ -120,11 +124,15 @@ export type Database = {
           why: string
         }
         Insert: {
+          broker_ticket?: number | null
+          command_id?: string | null
           created_at?: string
           entry: number
+          execution_mode?: string
           id?: string
           lot: number
           outcome?: string | null
+          realized_pnl?: number | null
           regime: string
           resolved_at?: string | null
           score: number
@@ -137,11 +145,15 @@ export type Database = {
           why?: string
         }
         Update: {
+          broker_ticket?: number | null
+          command_id?: string | null
           created_at?: string
           entry?: number
+          execution_mode?: string
           id?: string
           lot?: number
           outcome?: string | null
+          realized_pnl?: number | null
           regime?: string
           resolved_at?: string | null
           score?: number
@@ -212,6 +224,8 @@ export type Database = {
       mt5_control: {
         Row: {
           allowed_symbols: string[]
+          analysis_at: string | null
+          analysis_status: string | null
           auto_manage: boolean
           brain_mode: string
           dax_enabled: boolean
@@ -225,13 +239,17 @@ export type Database = {
           nas_enabled: boolean
           nas_lot: number
           sl_points: number
+          starting_balance: number | null
           strategy: string
           tp_points: number
+          trading_started_at: string | null
           updated_at: string
           updated_by: string | null
         }
         Insert: {
           allowed_symbols?: string[]
+          analysis_at?: string | null
+          analysis_status?: string | null
           auto_manage?: boolean
           brain_mode?: string
           dax_enabled?: boolean
@@ -245,13 +263,17 @@ export type Database = {
           nas_enabled?: boolean
           nas_lot?: number
           sl_points?: number
+          starting_balance?: number | null
           strategy?: string
           tp_points?: number
+          trading_started_at?: string | null
           updated_at?: string
           updated_by?: string | null
         }
         Update: {
           allowed_symbols?: string[]
+          analysis_at?: string | null
+          analysis_status?: string | null
           auto_manage?: boolean
           brain_mode?: string
           dax_enabled?: boolean
@@ -265,8 +287,10 @@ export type Database = {
           nas_enabled?: boolean
           nas_lot?: number
           sl_points?: number
+          starting_balance?: number | null
           strategy?: string
           tp_points?: number
+          trading_started_at?: string | null
           updated_at?: string
           updated_by?: string | null
         }
@@ -304,6 +328,30 @@ export type Database = {
         Update: {
           id?: number
           payload?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      mt5_trade_pnl: {
+        Row: {
+          day: string
+          profit: number
+          session_started_at: string
+          ticket: number
+          updated_at: string
+        }
+        Insert: {
+          day: string
+          profit: number
+          session_started_at: string
+          ticket: number
+          updated_at?: string
+        }
+        Update: {
+          day?: string
+          profit?: number
+          session_started_at?: string
+          ticket?: number
           updated_at?: string
         }
         Relationships: []

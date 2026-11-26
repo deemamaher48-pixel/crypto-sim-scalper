@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX mt5_trade_pnl_one_result_per_ticket ON public.mt5_trade_pnl (session_started_at,ticket);
+CREATE UNIQUE INDEX mt5_commands_one_brain_partial ON public.mt5_commands (ticket,comment) WHERE action='CLOSE_PARTIAL' AND comment LIKE 'brain partial %';

@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX brain_signals_hourly_execution ON public.brain_signals (symbol, execution_mode, (date_trunc('hour', created_at AT TIME ZONE 'UTC'))) WHERE execution_mode IN ('live','shadow');

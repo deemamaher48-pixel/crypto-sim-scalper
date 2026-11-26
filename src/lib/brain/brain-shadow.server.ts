@@ -1,9 +1,10 @@
 // MT5 X DIAB SMC runner (gold only): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
-import { htfBreakEven, htfPartialLot, htfTrail, riskBrake, shadowOutcome, HTF } from "@/lib/brain/htf";
+import { htfBreakEven, htfPartialLot, htfTrail, shadowOutcome, HTF } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { symbolOf } from "@/lib/symbol-config";
+import { recordSessionDeals, tradingState } from "@/lib/trading-session.server";
 
 const SYMS = ["XAUUSD"] as const;
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب" };
@@ -11,7 +12,7 @@ const TYPE_AR: Record<string, string> = { fvg: "🧠 SMC+ICT (FVG)", ob: "🧠 S
 const BRAKE_AR: Record<string, string> = { daily_loss: "وصلنا حد الخسارة اليومي 3%", weekly_loss: "وصلنا حد الخسارة الأسبوعي 6%", two_losses_wait_4h: "خسارتين ورا بعض — منستنى شمعة 4H جديدة" };
 const t = (x: string) => TYPE_AR[x] ?? x;
 
-/** Realised USD of a resolved signal (win = target distance, loss = stop distance). */
+/** Hypothetical USD for shadow-mode messages only; never used by live risk brakes. */
 function pnlOf(s: any) {
   const v = HTF.valuePerLotPt, lot = Number(s.lot) || 0;
   if (s.outcome === "win") return Math.abs(Number(s.target) - Number(s.entry)) * lot * v;
@@ -20,20 +21,29 @@ function pnlOf(s: any) {
 }
 
 export async function brainShadowTick(db: any) {
-  const { data: ctl } = await db.from("mt5_control").select("brain_mode,emergency_stop,gold_enabled").eq("id", 1).maybeSingle();
+  const state = await tradingState(db);
+  const ctl = state.c;
+  const status = async (text: string) => { const { error } = await db.from("mt5_control").update({ analysis_status: text, analysis_at: new Date().toISOString() }).eq("id", 1); if (error) throw error; };
+  await status("جاهز — انتظار تحليل إغلاق الساعة");
   const mode = ctl?.brain_mode ?? "shadow";
-  if (mode === "off") return;
+  if (mode === "off") { await status("التداول مطفي"); return; }
+  if (!state.started) { await status("بداية التداول غير مثبتة"); return; }
   const live = mode === "live";
   const { loadGoldKlines } = await import("@/functions/gold.functions");
   const { notifyOwners } = await import("@/lib/mt5-telegram.server");
   const { data: st } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   const p = st?.payload ?? {};
   const positions: any[] = Array.isArray(p.positions) ? p.positions : [];
-  const balance = typeof p.balance === "number" ? p.balance : 500;
+  const balance = Number(p.balance);
+  if (!Number.isFinite(balance) || balance <= 0) { await status("رصيد MT5 غير صالح"); return; }
+  if (live) {
+    const block = entryDataBlock(st, Date.now());
+    if (block) { await status(block === "mt5_candles_stale" ? "الشموع قديمة أو غير واصلة" : "بيانات MT5 غير جاهزة"); return; }
+    await recordSessionDeals(db, p);
+  }
   const nowSec = Math.floor(Date.now() / 1000);
   const now = new Date();
   const dayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const weekStart = dayStart - ((now.getUTCDay() + 6) % 7) * 86400_000;
   for (const sym of SYMS) {
     let dataOk = false; // candle outages are reported once by the candles watchdog, not per tick
     try {
@@ -42,14 +52,31 @@ export async function brainShadowTick(db: any) {
       dataOk = true;
       const h1 = h1raw.slice(0, -1), h4 = h4raw.slice(0, -1); // closed bars only
       const symPos = positions.filter((x) => symbolOf(x.symbol) === sym), brokerOpen = symPos.length > 0;
-      // Resolve open signals from broker candles; live ones only once the broker position is gone.
-      const { data: open } = await db.from("brain_signals").select("id,symbol,side,type,entry,stop,target,sl_pts,lot,created_at").eq("symbol", sym).is("outcome", null);
+      // Live outcomes require ticket-confirmed broker P&L; only shadow outcomes use candles.
+      const { data: open } = await db.from("brain_signals").select("id,symbol,side,type,entry,stop,target,sl_pts,lot,created_at,command_id").eq("symbol", sym).eq("execution_mode", mode).gte("created_at", state.started).is("outcome", null);
       for (const s of open ?? []) {
-        const after = m15.filter((b) => b.time * 1000 > new Date(s.created_at).getTime());
-        let o: string | null = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
+        let o: string | null = null;
         if (live) {
-          if (brokerOpen) continue;
-          if (!o && Date.now() - new Date(s.created_at).getTime() > 3 * 60_000) o = "closed";
+          const { data: cmd } = await db.from("mt5_commands").select("status,result,ticket").eq("id", s.command_id).maybeSingle();
+          if (!cmd) {
+            if (Date.now() - Date.parse(s.created_at) > 180_000) await db.from("brain_signals").update({ outcome: "rejected", resolved_at: new Date().toISOString() }).eq("id", s.id);
+            continue;
+          }
+          if (["pending", "leased", "unknown"].includes(cmd.status)) continue;
+          if (cmd.status !== "executed") {
+            await db.from("brain_signals").update({ outcome: "rejected", resolved_at: new Date().toISOString() }).eq("id", s.id);
+            continue;
+          }
+          const ticket = Number(cmd.result?.ticket ?? cmd.ticket);
+          if (!ticket) continue;
+          const { data: pnlRows } = await db.from("mt5_trade_pnl").select("profit").eq("session_started_at", state.started).eq("ticket", ticket);
+          if (positions.some((x) => Number(x.ticket) === ticket) || !pnlRows?.length) continue;
+          const profit = +pnlRows.reduce((n: number, x: any) => n + Number(x.profit), 0).toFixed(2);
+          await db.from("brain_signals").update({ broker_ticket: ticket, realized_pnl: profit }).eq("id", s.id);
+          o = profit > 0 ? "win" : profit < 0 ? "loss" : "closed";
+        } else {
+          const after = m15.filter((b) => b.time * 1000 > new Date(s.created_at).getTime());
+          o = shadowOutcome({ side: s.side, stop: Number(s.stop), target: Number(s.target) }, after);
         }
         if (!o) continue;
         const { data: upd } = await db.from("brain_signals").update({ outcome: o, resolved_at: new Date().toISOString() }).eq("id", s.id).is("outcome", null).select("id");
@@ -59,8 +86,13 @@ export async function brainShadowTick(db: any) {
       }
       // Ride the Wave: at +1R close 50% (lot steps permitting) and secure entry; from +1.5R trail 1H structure, tighten only.
       if (live && brokerOpen && open?.length) {
-        const sig = open[0], px = m15.at(-1)!.close;
+        const sig = open[0], lastBar = m15.at(-1);
+        if (!sig || !lastBar) continue;
+        const px = lastBar.close;
+        const { data: entryCmd } = await db.from("mt5_commands").select("status,result,ticket").eq("id", sig.command_id).maybeSingle();
+        const ownTicket = entryCmd?.status === "executed" ? Number(entryCmd.result?.ticket ?? entryCmd.ticket) : 0;
         for (const pos of symPos) {
+          if (!ownTicket || Number(pos.ticket) !== ownTicket) continue;
           const base = { side: sig.side, entry: Number(pos.price_open) || Number(sig.entry), slPts: Number(sig.sl_pts), price: px, curSl: Number(pos.sl) || 0 };
           const be = htfBreakEven(base), nsl = htfTrail({ ...base, h1 }) ?? be;
           const partial = htfPartialLot({ ...base, volume: Number(pos.volume) || 0 });
@@ -87,47 +119,60 @@ export async function brainShadowTick(db: any) {
         }
       }
       // New entries: one per symbol, at most 2 open overall, only right after an hourly close.
-      const { data: still } = await db.from("brain_signals").select("id,symbol").is("outcome", null);
-      if (brokerOpen || (still ?? []).some((x: any) => x.symbol === sym)) continue;
+      const { data: still } = await db.from("brain_signals").select("id,symbol").eq("execution_mode", mode).gte("created_at", state.started).is("outcome", null);
+      if (brokerOpen || (still ?? []).some((x: any) => x.symbol === sym)) { await status(brokerOpen ? "إدارة صفقة الذهب المفتوحة — لا دخول إضافي" : "انتظار تأكيد أمر MT5 أو نتيجة إغلاقه"); continue; }
       if ((still?.length ?? 0) >= HTF.maxOpen || positions.length >= HTF.maxOpen) continue;
       const lastClose = (h1.at(-1)?.time ?? 0) + 3600;
-      if (nowSec - lastClose > HTF.entryWindowSec || nowSec < lastClose) continue;
-      const { data: dup } = await db.from("brain_signals").select("id").eq("symbol", sym).gte("created_at", new Date(lastClose * 1000).toISOString()).limit(1);
-      if (dup?.length) continue;
+      if (nowSec - lastClose > HTF.entryWindowSec || nowSec < lastClose) { await status("جاهز — انتظار إغلاق شمعة 1H التالية"); continue; }
+      const { data: dup } = await db.from("brain_signals").select("id").eq("symbol", sym).eq("execution_mode", mode).gte("created_at", new Date(Math.max(lastClose * 1000, Date.parse(state.started))).toISOString()).limit(1);
+      if (dup?.length) { await status("تم تحليل إغلاق الساعة الحالي — انتظار الساعة التالية"); continue; }
       if (live && (ctl?.emergency_stop || ctl?.gold_enabled === false)) continue;
-      // Strict brakes from realised results.
-      const { data: done } = await db.from("brain_signals").select("symbol,outcome,entry,stop,target,lot,resolved_at").not("outcome", "is", null).gte("resolved_at", new Date(weekStart).toISOString()).order("resolved_at", { ascending: true });
-      const res = (done ?? []).filter((s: any) => s.outcome === "win" || s.outcome === "loss");
-      const todayPnl = res.filter((s: any) => Date.parse(s.resolved_at) >= dayStart).reduce((a: number, s: any) => a + pnlOf(s), 0);
-      const weekPnl = res.reduce((a: number, s: any) => a + pnlOf(s), 0);
-      const mine = res.filter((s: any) => s.symbol === sym).slice(-2);
-      const lastTwoLossAt = mine.length === 2 && mine.every((s: any) => s.outcome === "loss") ? Math.floor(Date.parse(mine[1].resolved_at) / 1000) : null;
-      const brake = riskBrake({ balance, todayPnl, weekPnl, lastTwoLossAt, nowSec });
-      if (brake) {
-        const { data: ok } = await db.rpc("mt5_rate_hit", { p_bucket: `alert:brake:${sym}:${brake}`, p_max: 1, p_window_sec: 4 * 3600 });
-        if (ok === true) await notifyOwners(`⏸️ MT5 X DIAB ┃ وقف حماية\n━━━━━━━━━━━━━━\n${AR[sym]} — ${BRAKE_AR[brake]}`).catch(() => {});
+      // Real broker profit only; shadow/legacy outcomes never activate live brakes.
+      const current = await tradingState(db);
+      const { todayPnl, weekPnl, brake } = current.risk;
+      const { data: done, error: de } = await db.from("brain_signals").select("symbol,outcome,entry,stop,target,lot,resolved_at").eq("symbol", sym).eq("execution_mode", mode).gte("created_at", state.started).not("outcome", "is", null);
+      if (de) throw de;
+      if (live && brake) {
+        await status(current.statusText);
+        const { data: ok } = await db.rpc("mt5_rate_hit", { p_bucket: `alert:brake:${state.started}:${sym}:${brake}`, p_max: 1, p_window_sec: 4 * 3600 });
+        if (ok === true) await notifyOwners(`⏸️ MT5 X DIAB ┃ وقف حماية\n━━━━━━━━━━━━━━\n${AR[sym]} — ${BRAKE_AR[brake]}\n📉 اليوم ${todayPnl.toFixed(2)}$ ┃ الأسبوع ${weekPnl.toFixed(2)}$\n✅ نتائج MT5 المؤكدة منذ البداية الجديدة`).catch(() => {});
         continue;
       }
-      const { count: tradesToday } = await db.from("brain_signals").select("id", { count: "exact", head: true }).eq("symbol", sym).gte("created_at", new Date(dayStart).toISOString());
+      const { count: tradesToday, error: te } = await db.from("brain_signals").select("id", { count: "exact", head: true }).eq("symbol", sym).eq("execution_mode", mode).gte("created_at", new Date(Math.max(dayStart, Date.parse(state.started))).toISOString());
+      if (te) throw te;
       const stopped = (done ?? []).filter((x: any) => x.outcome === "loss" && Date.parse(x.resolved_at) >= dayStart).map((x: any) => ({ side: (Number(x.target) > Number(x.entry) ? "long" : "short") as "long" | "short", entry: Number(x.entry), stop: Number(x.stop) }));
       const d = decideConfluence({ h4, h1, m15: m15.slice(0, -1), nowSec, balance, tradesToday: tradesToday ?? 0, stopped });
-      if (!d.signal) { console.log("htf", sym, d.reason); continue; }
+      if (!d.signal) { await status(`انتظار فرصة: ${d.reason}`); console.log("htf", sym, d.reason); continue; }
       const s = d.signal;
+      const commandId = live ? crypto.randomUUID() : null;
       if (live) {
+        const { data: latestCtl } = await db.from("mt5_control").select("trading_started_at,emergency_stop,gold_enabled,brain_mode").eq("id", 1).single();
+        if (!latestCtl || latestCtl.trading_started_at !== state.started || latestCtl.emergency_stop || !latestCtl.gold_enabled || latestCtl.brain_mode !== "live") continue;
         const { data: latest, error: lErr } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
         const block = lErr ? "mt5_snapshot_stale" : entryDataBlock(latest, Date.now());
-        if (block) { console.log("brain blocked", sym, block); continue; }
-        const { error } = await db.from("mt5_commands").insert({
+        if (block) { await status("توقّف الإرسال: بيانات MT5 غير حديثة"); continue; }
+      }
+      // Reserve the hourly signal before queuing. A unique index prevents concurrent ticks from sending duplicates.
+      const signalId = crypto.randomUUID();
+      const { error: signalError } = await db.from("brain_signals").insert({ id: signalId, command_id: commandId, execution_mode: mode, symbol: sym, side: s.side, type: s.type, regime: s.side === "long" ? "trend_up" : "trend_down", entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: s.score, lot: s.lot, why: s.why.join(" | ") });
+      if (signalError?.code === "23505") continue;
+      if (signalError) throw signalError;
+      if (live) {
+        const { error } = await db.from("mt5_commands").insert({ id: commandId,
           action: s.side === "long" ? "BUY" : "SELL", symbol: sym, lot: s.lot, sl: s.stop, tp: s.target, status: "pending",
           comment: `brain ${s.type} ${ptsTag(s.entry, { stop: s.stop, target: s.target })}`, expires_at: new Date(Date.now() + 60_000).toISOString(),
         });
-        if (error) throw error;
+        if (error) {
+          await db.from("brain_signals").update({ outcome: "rejected", resolved_at: new Date().toISOString() }).eq("id", signalId);
+          throw error;
+        }
       }
-      await db.from("brain_signals").insert({ symbol: sym, side: s.side, type: s.type, regime: s.side === "long" ? "trend_up" : "trend_down", entry: s.entry, stop: s.stop, target: s.target, sl_pts: s.slPts, score: (s as any).score ?? 0, lot: s.lot, why: s.why.join(" | ") });
+      await status(live ? "إشارة معتمدة — بانتظار تأكيد التنفيذ من MT5" : "إشارة مراقبة مسجلة بلا تداول فعلي");
       const rr = (Math.abs(s.target - s.entry) / s.slPts).toFixed(1);
       await notifyOwners(`${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`);
     } catch (e) {
       console.error("brain", sym, e);
+      await status("تعذّر التحليل أو التحقق من البيانات — لا دخول حتى تصحيح السبب");
       if (live && dataOk && (await db.rpc("mt5_rate_hit", { p_bucket: `alert:brain_err:${sym}`, p_max: 1, p_window_sec: 1800 }).then((r: any) => r.data === true, () => false))) {
         await notifyOwners(`🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`).catch(() => {});
       }

@@ -1,0 +1,1 @@
+ALTER TABLE public.mt5_control ADD COLUMN analysis_status text, ADD COLUMN analysis_at timestamptz;

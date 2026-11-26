@@ -1,30 +1,24 @@
 // Pure nightly Telegram summary of today's MT5 trades (bot vs manual, wins/losses, net, best/worst reasons).
 export type ReportTrade = { side: "long" | "short"; pnl: number; swing: boolean; manual: boolean; entry?: string; exits?: string[] };
 
-const ENTRY: Record<string, string> = {
-  aiREV: "انعكاس زخم قوي", aiTT: "تيربو مع الترند", aiSW: "سوينغ مع ترند الساعة", SW: "سوينغ مع ترند الساعة",
-};
-const EXIT: Record<string, string> = {
-  take_half: "جني نصف الربح", momentum_flip_cut: "انقلاب الزخم", ema21_break_grace: "كسر EMA21 ضدنا",
-  reversal_lock_profit: "قفل الربح عند انعكاس", trend_flipped_cut_loss: "انقلاب الترند", tp_weak_take: "جني قبل الهدف لضعف الزخم",
-  BREAKEVEN: "تأمين الدخول",
-};
+const ENTRY: Record<string, string> = { fvg: "SMC + ICT · FVG", ob: "SMC + ICT · Order Block" };
+const EXIT: Record<string, string> = { BREAKEVEN: "وقف التعادل", CLOSE_PARTIAL: "إغلاق جزئي +1R" };
 
 export function entryReason(comment: string): string {
   const tag = comment.split(" ")[1] ?? "";
-  return ENTRY[tag] ?? (tag && !tag.startsWith("pts:") ? tag : "إشارة تيربو");
+  return ENTRY[tag] ?? (tag && !tag.startsWith("pts:") ? tag : "SMC + ICT");
 }
 
 export function tradeReason(t: ReportTrade): string {
   const exits = (t.exits ?? []).map((e) => EXIT[e] ?? e);
   const end = exits.length ? exits.join(" + ") : t.pnl > 0 ? "جني أرباح" : "وقف خسارة";
-  return `${t.side === "long" ? "شراء" : "بيع"} — ${t.entry ?? "إشارة تيربو"} ← ${end}`;
+  return `${t.side === "long" ? "شراء" : "بيع"} — ${t.entry ?? "SMC + ICT"} ← ${end}`;
 }
 
 export type ReportCmd = { action: string; comment: string | null; ticket?: number | null };
 export type BrokerDeal = { ticket: number; profit: number };
 
-/** Builds report trades: real broker profit per ticket when the EA reports deals, else balance-diff estimate. */
+/** Closed, ticket-confirmed broker results only; missing results and deposits never become profit. */
 export function buildReportTrades(cmds: ReportCmd[], deals: BrokerDeal[] | null, endBal: number | null): { trades: ReportTrade[]; start: number | null; exact: boolean } {
   const byTk = new Map((deals ?? []).map((d) => [Number(d.ticket), Number(d.profit)]));
   const rows: { side: "long" | "short"; comment: string; bal: number; ticket: number; exits: string[] }[] = [];
@@ -37,17 +31,12 @@ export function buildReportTrades(cmds: ReportCmd[], deals: BrokerDeal[] | null,
     const own = rows.find((x) => x.ticket > 0 && x.ticket === Number(tk)) ?? rows[rows.length - 1];
     own?.exits.push(tag);
   }
-  const exact = byTk.size > 0;
-  const trades: ReportTrade[] = rows.map((r, i) => {
-    const next = rows.slice(i + 1).find((x) => Number.isFinite(x.bal))?.bal ?? endBal;
-    const est = Number.isFinite(r.bal) && next != null ? +(next - r.bal).toFixed(2) : 0;
-    const real = byTk.get(r.ticket);
-    return { side: r.side, pnl: real != null ? +real.toFixed(2) : est, swing: r.comment.startsWith("auto SW"), manual: !(r.comment.startsWith("auto") || r.comment.startsWith("brain")), entry: entryReason(r.comment), exits: [...new Set(r.exits)] };
-  });
-  // Positions opened directly in MT5 (no queued command) count as manual.
-  const known = new Set(rows.map((r) => r.ticket));
-  for (const [tk, p] of byTk) if (!known.has(tk)) trades.push({ side: "long", pnl: +p.toFixed(2), swing: false, manual: true });
-  const start = rows.find((r) => Number.isFinite(r.bal))?.bal ?? endBal;
+  const exact = deals != null;
+  const trades: ReportTrade[] = rows.filter((r) => byTk.has(r.ticket)).map((r) => ({
+    side: r.side, pnl: +(byTk.get(r.ticket) ?? 0).toFixed(2), swing: false,
+    manual: !r.comment.startsWith("brain"), entry: entryReason(r.comment), exits: [...new Set(r.exits)],
+  }));
+  const start = null;
   return { trades, start, exact };
 }
 
@@ -57,13 +46,13 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
   const rate = bot.length ? Math.round((wins.length / bot.length) * 100) : 0;
   const sum = (a: ReportTrade[]) => +a.reduce((s, t) => s + t.pnl, 0).toFixed(2);
   const sign = (n: number) => `${n >= 0 ? "🟢 +" : "🔴 "}${n.toFixed(2)}$`;
-  const net = startBal != null && endBal != null ? +(endBal - startBal).toFixed(2) : null;
+  const net = sum(trades);
   const pct = net != null && startBal ? ` (${((net / startBal) * 100).toFixed(2)}%)` : "";
   const best = bot.length ? bot.reduce((a, b) => (b.pnl > a.pnl ? b : a)) : null;
   const worst = bot.length ? bot.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null;
   const manual = trades.length - bot.length;
   const lines = [
-    "📊 تقرير اليوم — ذهب MT5",
+    "◈ MT5 X DIAB ┃ حصيلة الذهب اليومية",
     "━━━━━━━━━━━━━━",
     startBal != null ? `🏦 رصيد البداية: ${startBal.toFixed(2)}$` : "🏦 الرصيد غير متوفر",
     endBal != null ? `🏁 رصيد النهاية: ${endBal.toFixed(2)}$` : "",
@@ -71,7 +60,7 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
     `🟢 إجمالي الربح: +${sum(wins).toFixed(2)}$`,
     `🔴 إجمالي الخسارة: ${sum(losses).toFixed(2)}$`,
     `💰 صافي البوت: ${sign(sum(bot))}`,
-    net != null ? `💼 صافي الحساب: ${sign(net)}${pct}` : "",
+    net != null ? `💼 صافي الصفقات المؤكدة: ${sign(net)}${pct}` : "",
     "━━━━━━━━━━━━━━",
     `🤖 صفقات البوت: ${bot.length}`,
     `✅ رابحة: ${wins.length}`,
@@ -87,9 +76,9 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
     worst ? `📝 السبب: ${tradeReason(worst)}` : "",
     "━━━━━━━━━━━━━━",
     !bot.length ? "😴 ما في صفقات تلقائية اليوم — السوق ما أعطى إشارة مكتملة." :
-      rate >= 55 ? "💡 يوم جيد: البوت التزم بالاتجاه والإدارة حمت الأرباح." :
+      rate >= 55 ? "✅ حصيلة نتائج MT5 المؤكدة؛ الأداء السابق لا يضمن النتائج المقبلة." :
       losses.length >= 3 ? "💡 يوم متذبذب: خسائر متكررة — حدود الخسارة اليومية بتحمي الحساب." :
-      "💡 يوم متوسط: النتائج ضمن الطبيعي، نكمل جمع الصفقات للتقييم.",
+      "📊 نقيّم النتائج الفعلية بدون تقديرات.",
   ];
   return lines.filter(Boolean).join("\n");
 }

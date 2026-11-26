@@ -27,15 +27,19 @@ export const getMt5Overview = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const db = await assertAdmin(context);
+    const { tradingState } = await import("@/lib/trading-session.server");
+    const session = await tradingState(db);
+    const start = session.started ?? new Date().toISOString();
     const [{ data: st }, { data: c }, { data: cmds }, { data: sigs }] = await Promise.all([
       db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
       db.from("mt5_control").select("emergency_stop,brain_mode,gold_enabled").eq("id", 1).maybeSingle(),
-      db.from("mt5_commands").select("id,action,symbol,status,lot,created_at,comment").eq("symbol", "XAUUSD").in("action", ["BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN"]).order("created_at", { ascending: false }).limit(15),
-      db.from("brain_signals").select("id,side,type,entry,stop,target,lot,outcome,created_at").eq("symbol", "XAUUSD").in("type", ["fvg", "ob"]).order("created_at", { ascending: false }).limit(10),
+      db.from("mt5_commands").select("id,action,symbol,status,lot,created_at,comment").eq("symbol", "XAUUSD").in("action", ["BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN"]).gte("created_at", start).order("created_at", { ascending: false }).limit(15),
+      db.from("brain_signals").select("id,side,type,entry,stop,target,lot,outcome,created_at").eq("symbol", "XAUUSD").in("type", ["fvg", "ob"]).gte("created_at", start).eq("execution_mode", session.c.brain_mode).order("created_at", { ascending: false }).limit(10),
     ]);
     const p = (st?.payload ?? {}) as { balance?: number; equity?: number; connected?: boolean; positions?: Pos[]; spread?: number; candles_at?: number };
     const age = st?.updated_at ? Date.now() - Date.parse(st.updated_at) : Infinity;
     return {
+      trading: { blockers: session.blockers, status: session.statusText, analyzedAt: session.analysisAt, startedAt: session.started as string | null, startingBalance: Number(session.c.starting_balance) || 0, todayPnl: session.risk.todayPnl, weekPnl: session.risk.weekPnl, totalPnl: session.risk.totalPnl },
       connected: age < 90_000 && p.connected !== false,
       candlesOk: !!p.candles_at && Date.now() - p.candles_at < 180_000,
       balance: p.balance ?? null,

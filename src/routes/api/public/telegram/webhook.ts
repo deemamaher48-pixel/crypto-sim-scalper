@@ -68,12 +68,14 @@ const CHECK_BTN = '📡 فحص النظام';
 const L = '━━━━━━━━━━━━━━';
 
 async function healthText(db: any): Promise<string> {
+  const { tradingState } = await import('@/lib/trading-session.server');
+  const session = await tradingState(db);
   const day0 = new Date(); day0.setUTCHours(0, 0, 0, 0);
   const [{ data: st }, { data: c }, { data: sig }, { data: today }] = await Promise.all([
     db.from('mt5_status').select('updated_at,payload').eq('id', 1).maybeSingle(),
     db.from('mt5_control').select('emergency_stop,gold_enabled,brain_mode').eq('id', 1).maybeSingle(),
-    db.from('brain_signals').select('side,type,created_at').eq('symbol', 'XAUUSD').in('type', ['fvg', 'ob']).order('created_at', { ascending: false }).limit(1),
-    db.from('brain_signals').select('id').eq('symbol', 'XAUUSD').gte('created_at', day0.toISOString()),
+    db.from('brain_signals').select('side,type,created_at').eq('symbol', 'XAUUSD').in('type', ['fvg', 'ob']).gte('created_at', session.started ?? new Date().toISOString()).order('created_at', { ascending: false }).limit(1),
+    db.from('brain_signals').select('id').eq('symbol', 'XAUUSD').gte('created_at', new Date(Math.max(day0.getTime(), Date.parse(session.started ?? new Date().toISOString()))).toISOString()),
   ]);
   const p = (st?.payload ?? {}) as any;
   const age = st?.updated_at ? Math.round((Date.now() - Date.parse(st.updated_at)) / 1000) : null;
@@ -86,7 +88,9 @@ async function healthText(db: any): Promise<string> {
   const lastLine = last ? `${last.side === 'long' ? '🟢 شراء' : '🔴 بيع'} ┃ ${last.type === 'fvg' ? '🕳️ FVG' : '🧱 Order Block'} ┃ قبل ${Math.round((Date.now() - Date.parse(last.created_at)) / 60000)} د` : 'لسا ما في إشارات';
   const spread = typeof p.spread === 'number' ? p.spread : null;
   return [
-    '📡 MT5 X DIAB ┃ فحص النظام', L,
+    '📡 MT5 X DIAB ┃ تشخيص التشغيل', L,
+    session.blockers.length ? `⛔ ${session.blockers.join('\n⛔ ')}` : `🟢 ${session.statusText}`,
+    L,
     live ? `🟢 الميتاتريدر متصل ┃ قبل ${age} ث` : `🚨 الميتاتريدر فاصل${age != null ? ` ┃ آخر نبض قبل ${age} ث` : ''}`,
     cAge != null && cAge < 180 ? `🕯️ الشموع واصلة ┃ قبل ${cAge} ث` : '⚠️ الشموع ما عم توصل',
     `📊 الفريمات: ${frames}`,
@@ -96,7 +100,7 @@ async function healthText(db: any): Promise<string> {
     `📅 صفقة اليوم: ${Math.min(today?.length ?? 0, HTF.maxPerDay)}/${HTF.maxPerDay} ┃ 📂 مفتوح: ${pos}`,
     `💰 الرصيد: ${p.balance != null ? Number(p.balance).toFixed(2) + '$' : '—'}`,
     L,
-    '🧭 SMC: اتجاه 4H ← كسر هيكل 1H ← إعادة اختبار FVG / OB',
+    '🧭 SMC + ICT: اتجاه الفريم الكبير · مناطق FVG / OB · سحب سيولة + MSS',
     `⚡ آخر إشارة: ${lastLine}`,
   ].join('\n');
 }

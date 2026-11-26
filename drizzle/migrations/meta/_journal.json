@@ -127,6 +127,41 @@
       "when": 1795645126435,
       "tag": "0017_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795651604310,
+      "tag": "0018_gold_trading_session_and_broker_pnl",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795651633044,
+      "tag": "0019_gold_analysis_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795651724790,
+      "tag": "0020_prevent_duplicate_hourly_gold_signals",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795651886425,
+      "tag": "0021_allow_gold_smc_ict_strategy",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795652037524,
+      "tag": "0022_deduplicate_gold_broker_results_and_partials",
+      "breakpoints": true
     }
   ]
 }

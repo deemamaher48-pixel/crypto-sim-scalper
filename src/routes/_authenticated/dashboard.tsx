@@ -65,6 +65,19 @@ function Dashboard() {
         </div>
       )}
 
+      <section className="border-y py-4 text-sm" aria-label="حالة البوت">
+        <h2 className="mb-2 font-semibold">حالة محرك SMC + ICT</h2>
+        {data.trading.blockers.length ? <ul className="space-y-1 text-destructive">{data.trading.blockers.map((reason) => <li key={reason}>⛔ {reason}</li>)}</ul> : <p className="text-primary">🟢 {data.trading.status}</p>}
+        <p className="mt-2 text-muted-foreground">آخر فحص: {data.trading.analyzedAt ? new Date(data.trading.analyzedAt).toLocaleString("ar") : "بانتظار أول فحص"}</p>
+        <div className="mt-3 flex flex-wrap gap-4">
+          <span>رصيد البداية: {money(data.trading.startingBalance)}</span>
+          <span>صافي المرحلة: {money(data.trading.totalPnl)}</span>
+          <span>اليوم: {money(data.trading.todayPnl)}</span>
+          <span>الأسبوع: {money(data.trading.weekPnl)}</span>
+        </div>
+        <p className="mt-1 text-muted-foreground">النتائج من صفقات MT5 المؤكدة منذ البداية الجديدة؛ الإيداعات والصفقات القديمة خارج الحسبة.</p>
+      </section>
+
       <section className="rounded-lg border bg-card p-3 text-sm">
         <h2 className="mb-2 font-semibold">قواعد الاستراتيجية</h2>
         <ul className="grid gap-1 text-muted-foreground md:grid-cols-2">

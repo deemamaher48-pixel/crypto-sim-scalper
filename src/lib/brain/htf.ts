@@ -82,9 +82,10 @@ export function fvgZones(h1: Bar[], side: Side) {
 }
 
 export function goldLot(balance: number, slPts: number) {
+  if (!Number.isFinite(balance) || !Number.isFinite(slPts) || balance <= 0 || slPts <= 0) return 0;
   const raw = (balance * HTF.riskPct) / (slPts * HTF.valuePerLotPt);
   const lot = Math.floor(raw * 100) / 100;
-  return lot >= 0.01 ? lot : raw * 1.5 >= 0.01 ? 0.01 : 0; // 0.01 allowed up to 1.5% risk, else skip
+  return lot >= 0.01 ? lot : 0; // never round up beyond the approved 1.5% budget
 }
 
 /** Account brakes from realised results (USD, negative = loss). */
