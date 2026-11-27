@@ -1,3 +1,4 @@
+import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
@@ -53,12 +54,11 @@ export async function momentumTick(db: any) {
   if (live) await recordSessionDeals(db, p);
   const { notifyOwners } = await import("@/lib/mt5-telegram.server");
   const d0 = new Date(now),
-    dayStart = new Date(
-      Math.max(
-        Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()),
-        Date.parse(started),
-      ),
-    ).toISOString();
+    dayStart = quotaStart(
+      c,
+      Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()),
+      started,
+    );
   const moms = () =>
     db
       .from("brain_signals")
@@ -227,7 +227,9 @@ export async function momentumTick(db: any) {
     const tradesToday = (today ?? []).filter(
       (x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed",
     ).length;
-    const lossesToday = (today ?? []).filter((x: any) => x.symbol === sym && x.outcome === "loss").length;
+    const lossesToday = (today ?? []).filter(
+      (x: any) => x.symbol === sym && x.outcome === "loss",
+    ).length;
     const d = decideMomentum({
       m15: fr.m15,
       h4: fr.h4,
@@ -306,9 +308,10 @@ export async function momentumTick(db: any) {
       }
     }
     notes.push(`${tag}: ${live ? "إشارة انفجار — بانتظار تأكيد MT5" : "إشارة انفجار مراقبة"}`);
-    if (!live) await notifyOwners(
-      `🚀 MT5 X DIAB ┃ انفجار ${live ? "" : "(مراقبة)"}\n━━━━━━━━━━━━━━\n${tag} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ لوت ${s.lot}\n🎯 دخول ${s.entry}\n🛑 ستوب ${s.stop} ┃ ✅ هدف ${s.target}\n💵 مخاطرة ${s.riskUsd}$ ┃ 1:${MOMENTUM.minRR}\n━━━━━━━━━━━━━━\n${s.why.join("\n")}${live ? "\n⏳ بانتظار تأكيد MT5" : ""}`,
-    ).catch(() => {});
+    if (!live)
+      await notifyOwners(
+        `🚀 MT5 X DIAB ┃ انفجار ${live ? "" : "(مراقبة)"}\n━━━━━━━━━━━━━━\n${tag} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ لوت ${s.lot}\n🎯 دخول ${s.entry}\n🛑 ستوب ${s.stop} ┃ ✅ هدف ${s.target}\n💵 مخاطرة ${s.riskUsd}$ ┃ 1:${MOMENTUM.minRR}\n━━━━━━━━━━━━━━\n${s.why.join("\n")}${live ? "\n⏳ بانتظار تأكيد MT5" : ""}`,
+      ).catch(() => {});
   }
   await status(notes.join("\n") || "🚀 الانفجارات جاهزة");
 }

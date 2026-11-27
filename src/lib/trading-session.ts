@@ -20,8 +20,17 @@ export function sessionPnl(rows: RealizedRow[], now: number) {
 export type StrategyRow = RealizedRow & { strategy?: string | null };
 /** Day/week/total P&L of all bot strategies (broker-confirmed), plus a per-strategy breakdown. */
 export function botPnl(rows: StrategyRow[], now: number) {
-  const of = (k: string) => sessionPnl(rows.filter((r) => (r.strategy ?? "swing") === k), now);
-  return { all: sessionPnl(rows, now), swing: of("swing"), scalp: of("scalp"), momentum: of("momentum") };
+  const of = (k: string) =>
+    sessionPnl(
+      rows.filter((r) => (r.strategy ?? "swing") === k),
+      now,
+    );
+  return {
+    all: sessionPnl(rows, now),
+    swing: of("swing"),
+    scalp: of("scalp"),
+    momentum: of("momentum"),
+  };
 }
 export function confirmedDeals(deals: unknown, tickets: number[]) {
   const allowed = new Set(tickets);
@@ -52,4 +61,20 @@ export function sessionBrake(
     dailyLimit: balance * HTF.dailyLossPct,
     weeklyLimit: balance * HTF.weeklyLossPct,
   };
+}
+
+/** Owner "reset counters": stored as "reset:<ISO>" in the retired mt5_control.strategy column.
+ * Daily entry quotas and per-day loss stops count only from max(UTC day, session start, reset); P&L is untouched. */
+export function quotaStart(
+  c: { strategy?: string | null },
+  dayStartMs: number,
+  started: string,
+): string {
+  const r =
+    typeof c.strategy === "string" && c.strategy.startsWith("reset:")
+      ? Date.parse(c.strategy.slice(6))
+      : NaN;
+  return new Date(
+    Math.max(dayStartMs, Date.parse(started), Number.isFinite(r) ? r : 0),
+  ).toISOString();
 }

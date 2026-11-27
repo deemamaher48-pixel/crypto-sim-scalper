@@ -1,4 +1,5 @@
 # MT5 bot rules
+
 - Metals only (XAUUSD/XAGUSD): symbol-config.ts maps explicit broker aliases; unrelated instruments are ignored. Silver swing uses fixed 0.01 lot (scalp/momentum may use 0.02; EA accepts 0.01–0.02) within the existing risk budget, using broker tick values rather than assumed gold contract values.
 - MT5 VPS bridge: VPS polls /api/public/mt5/poll, posts /report (bearer key); commands queue in server-only mt5_commands — no inbound port.
 - MT5 entries carry SL/TP distances ("pts:SL/TP" in comment, parsed by /pending) and the EA re-anchors them on the broker fill; broker price is the only truth for execution.

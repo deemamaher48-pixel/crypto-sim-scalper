@@ -1,3 +1,4 @@
+import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB SMC runner (metals): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
@@ -338,7 +339,7 @@ export async function brainShadowTick(db: any) {
         .eq("execution_mode", mode)
         .eq("strategy", "swing")
         .or("outcome.is.null,outcome.in.(win,loss)")
-        .gte("created_at", new Date(Math.max(dayStart, Date.parse(state.started))).toISOString());
+        .gte("created_at", quotaStart(state.c, dayStart, state.started));
       if (te) throw te;
       const stopped = (done ?? [])
         .filter((x: any) => x.outcome === "loss" && Date.parse(x.resolved_at) >= dayStart)
@@ -456,9 +457,10 @@ export async function brainShadowTick(db: any) {
         live ? "إشارة معتمدة — بانتظار تأكيد التنفيذ من MT5" : "إشارة مراقبة مسجلة بلا تداول فعلي",
       );
       const rr = (Math.abs(s.target - s.entry) / s.slPts).toFixed(1);
-      if (!live) await notifyOwners(
-        `${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
-      );
+      if (!live)
+        await notifyOwners(
+          `${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
+        );
     } catch (e) {
       console.error("brain", sym, e);
       await status("تعذّر التحليل أو التحقق من البيانات — لا دخول حتى تصحيح السبب");
