@@ -1,0 +1,1 @@
+DO $$ DECLARE c text; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid='public.mt5_control'::regclass AND contype='c' AND pg_get_constraintdef(oid) ILIKE '%strategy%' LOOP EXECUTE format('ALTER TABLE public.mt5_control DROP CONSTRAINT %I', c); END LOOP; END $$;

@@ -211,6 +211,13 @@
       "when": 1795787370017,
       "tag": "0029_mt5_set_tp_action",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795788563840,
+      "tag": "0030_drop_mt5_control_strategy_check",
+      "breakpoints": true
     }
   ]
 }
