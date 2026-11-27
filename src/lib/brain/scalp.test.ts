@@ -71,7 +71,7 @@ describe("MT5 X DIAB scalp rules", () => {
     const d = decideScalp(base());
     expect(d.reason).toBe("ok");
     expect(d.signal?.side).toBe("long");
-    expect([0.01, 0.02]).toContain(d.signal?.lot);
+    expect(d.signal?.lot).toBe(0.02);
   });
   it("aims at least 2R and never risks more than 2% of the balance", () => {
     const s = decideScalp(base()).signal!;
@@ -100,9 +100,9 @@ describe("MT5 X DIAB scalp rules", () => {
 
 import { fitLot as _fitLot } from "./scalp";
 describe("fitLot (max 0.02)", () => {
-  it("uses 0.02 when the stop fits the budget, else 0.01, else 0", () => {
+  it("always 0.02, never a 0.01 fallback", () => {
     expect(_fitLot(3, 100, 9)).toBe(0.02);
-    expect(_fitLot(5, 100, 9)).toBe(0.01);
+    expect(_fitLot(5, 100, 9)).toBe(0);
     expect(_fitLot(10, 100, 9)).toBe(0);
   });
 });

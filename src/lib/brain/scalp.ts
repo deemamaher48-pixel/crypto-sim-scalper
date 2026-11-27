@@ -7,7 +7,7 @@ import { keyLevels } from "./confluence";
 
 export const SCALP = {
   lot: 0.01,
-  maxLot: 0.02, // 0.02 when the 2% budget allows it, so 0.01 can close at +1R (TP1)
+  maxLot: 0.02, // always 0.02 (skip if it breaks the 4% budget), so 0.01 can close at +1R (TP1)
   riskPct: 0.04, // max loss per scalp: 4% of balance (owner choice)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
@@ -48,9 +48,8 @@ function h1Bias(h1: Bar[]): Side | null {
 
 /** Largest lot (0.01 steps, ≤ maxLot) whose stop loss fits the risk budget; 0 when even 0.01 does not fit. */
 export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02): number {
-  for (let u = Math.round(maxLot * 100); u >= 1; u--)
-    if (slPts * (u / 100) * v <= budget + 1e-9) return u / 100;
-  return 0;
+  // Always the full lot (two targets: TP1 closes half at +1R, the rest is secured); never a smaller fallback.
+  return slPts * maxLot * v <= budget + 1e-9 ? maxLot : 0;
 }
 
 /** Account-currency value of a 1.00 price move for one lot; broker data first, gold fallback only for gold. */
