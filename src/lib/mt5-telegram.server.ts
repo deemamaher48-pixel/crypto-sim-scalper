@@ -472,9 +472,46 @@ export async function mt5Action(a: string): Promise<Panel> {
             callback_data: `mt5:brain:${c.brain_mode === "live" ? "shadow" : "live"}`,
           },
         ],
+        [{ text: "♻️ تصفير العدادات", style: "danger", callback_data: "mt5:resetask" }],
         back,
       ],
     };
+  }
+  if (k === "resetask") {
+    return {
+      text: `♻️ <b>تصفير العدادات</b>\n${LINE}\nبيبدأ مرحلة جديدة من الرصيد الحالي:\n• عدادات صفقات اليوم ترجع 0\n• خسارات اليوم/الأسبوع والتوقفات تنمسح\n• أرباح اللوحة تبدأ من 0\n\nالنظام بيضل شغّال بنفس الإعدادات. ما بيصير إذا في صفقة بوت مفتوحة.`,
+      parse_mode: "HTML",
+      kb: [[{ text: "✅ أكيد صفّر", style: "danger", callback_data: "mt5:resetrun" }, ...back]],
+    };
+  }
+  if (k === "resetrun") {
+    const s = await tradingState(d);
+    const tickets = metalPositions(s.p)
+      .map((x: any) => Number(x.ticket))
+      .filter((t) => t > 0);
+    const { data: botOpen, error: be } = tickets.length
+      ? await d
+          .from("mt5_commands")
+          .select("id")
+          .in("ticket", tickets)
+          .like("comment", "brain%")
+          .in("action", ["BUY", "SELL"])
+          .limit(1)
+      : { data: [], error: null };
+    if (be) throw new Error("تعذّر فحص الصفقات المفتوحة");
+    if ((botOpen ?? []).length) return mt5Panel("⛔ ما صفّرت — في صفقة بوت مفتوحة، استني تتسكر");
+    const age = s.st?.updated_at ? Date.now() - Date.parse(s.st.updated_at) : Infinity;
+    const bal = Number(s.p.balance);
+    if (age > 60_000 || !Number.isFinite(bal) || bal <= 0)
+      return mt5Panel("⛔ ما صفّرت — ما في رصيد حديث من MT5");
+    const { data, error } = await d
+      .from("mt5_control")
+      .update({ trading_started_at: now, starting_balance: bal, updated_at: now })
+      .eq("id", 1)
+      .select("trading_started_at")
+      .single();
+    if (error || !data?.trading_started_at) throw new Error("ما انحفظ التصفير");
+    return mt5Panel(`♻️ تم التصفير — مرحلة جديدة من ${bal.toFixed(2)}$ والنظام مكمّل شغل`);
   }
   if (k === "history") return historyPanel();
   if (k === "vps") return vpsPanel();
