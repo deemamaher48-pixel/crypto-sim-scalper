@@ -1,12 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { shadowOutcome, goldLot, riskBrake, trend4h, fvgZones, htfTrail, htfBreakEven, htfPartialLot, findBos, decide1h, HTF, type Bar } from "./htf";
+import {
+  shadowOutcome,
+  goldLot,
+  riskBrake,
+  trend4h,
+  fvgZones,
+  htfTrail,
+  htfBreakEven,
+  htfPartialLot,
+  findBos,
+  decide1h,
+  HTF,
+  type Bar,
+} from "./htf";
 
-const bar = (t: number, o: number, h: number, l: number, c: number): Bar => ({ time: t, open: o, high: h, low: l, close: c, volume: 1 });
+const bar = (t: number, o: number, h: number, l: number, c: number): Bar => ({
+  time: t,
+  open: o,
+  high: h,
+  low: l,
+  close: c,
+  volume: 1,
+});
 
 describe("MT5 X DIAB v2 rules", () => {
-  it("gold risks 1.5% (1000$, 5 pts -> 0.03)", () => { expect(HTF.riskPct).toBe(0.015); expect(goldLot(1000, 5)).toBe(0.03); });
-  it("gold skips when even 0.01 risks over 1.5%", () => { expect(goldLot(300, 40)).toBe(0); });
-  it("does not round 550.21 dollars up to a 10 dollar minimum-lot risk", () => { expect(goldLot(550.21, 10)).toBe(0); });
+  it("gold risks 1.5% (1000$, 5 pts -> 0.03)", () => {
+    expect(HTF.riskPct).toBe(0.015);
+    expect(goldLot(1000, 5)).toBe(0.03);
+  });
+  it("gold skips when even 0.01 risks over 1.5%", () => {
+    expect(goldLot(300, 40)).toBe(0);
+  });
+  it("does not round 550.21 dollars up to a 10 dollar minimum-lot risk", () => {
+    expect(goldLot(550.21, 10)).toBe(0);
+  });
   it("daily loss brake at 3%, weekly at 6%", () => {
     const base = { balance: 1000, lastTwoLossAt: null, nowSec: 0 };
     expect(riskBrake({ ...base, todayPnl: -30, weekPnl: -30 })).toBe("daily_loss");
@@ -18,12 +45,19 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(riskBrake({ ...b, nowSec: 14400 + 3000 })).toBe("two_losses_wait_4h");
     expect(riskBrake({ ...b, nowSec: 28800 })).toBeNull();
   });
-  it("min reward 2R", () => { expect(HTF.minRR).toBe(2); });
+  it("min reward 2R", () => {
+    expect(HTF.minRR).toBe(2);
+  });
   it("no 4H trend on flat market", () => {
     expect(trend4h(Array.from({ length: 60 }, (_, i) => bar(i, 100, 101, 99, 100)))).toBeNull();
   });
   it("finds an unfilled bullish FVG", () => {
-    const b = [bar(0, 100, 101, 99, 100.5), bar(1, 100.5, 104, 100.4, 103.8), bar(2, 103.8, 105, 102, 104.5), bar(3, 104.5, 105, 103, 104)];
+    const b = [
+      bar(0, 100, 101, 99, 100.5),
+      bar(1, 100.5, 104, 100.4, 103.8),
+      bar(2, 103.8, 105, 102, 104.5),
+      bar(3, 104.5, 105, 103, 104),
+    ];
     expect(fvgZones(b, "long")).toEqual([{ bottom: 101, top: 102 }]);
   });
   it("no trailing before +1.5R", () => {
@@ -39,7 +73,10 @@ describe("MT5 X DIAB v2 rules", () => {
   it("detects a bearish break of structure below the last swing low", () => {
     const p = [100, 99, 97, 99, 100, 101, 100, 99, 98, 96];
     const h1 = p.map((c, i) => bar(i, c + 0.5, c + 1, c - 0.5, c));
-    expect(findBos(h1.concat([bar(10, 96, 96.5, 95, 95.5)]), "short")).toMatchObject({ i: 9, level: 96.5 });
+    expect(findBos(h1.concat([bar(10, 96, 96.5, 95, 95.5)]), "short")).toMatchObject({
+      i: 9,
+      level: 96.5,
+    });
   });
   it("stop moves to break-even at +1R, only once", () => {
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 96, curSl: 105 })).toBeNull();
@@ -47,16 +84,33 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(htfBreakEven({ side: "short", entry: 100, slPts: 5, price: 94, curSl: 100 })).toBeNull();
   });
   it("closes half at +1R, never before it", () => {
-    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 104.99, volume: 0.04 })).toBeNull();
-    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.04 })).toBe(0.02);
-    expect(htfPartialLot({ side: "short", entry: 100, slPts: 5, price: 95, volume: 0.03 })).toBe(0.01);
+    expect(
+      htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 104.99, volume: 0.04 }),
+    ).toBeNull();
+    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.04 })).toBe(
+      0.02,
+    );
+    expect(htfPartialLot({ side: "short", entry: 100, slPts: 5, price: 95, volume: 0.03 })).toBe(
+      0.01,
+    );
   });
   it("keeps at least 0.01 lot running after the partial", () => {
-    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.01 })).toBeNull();
-    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.02 })).toBe(0.01);
+    expect(
+      htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.01 }),
+    ).toBeNull();
+    expect(htfPartialLot({ side: "long", entry: 100, slPts: 5, price: 105, volume: 0.02 })).toBe(
+      0.01,
+    );
   });
   it("watch result: stop wins ties, target counts as win", () => {
-    expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [bar(0, 100, 106, 97, 100)])).toBe("loss");
-    expect(shadowOutcome({ side: "long", stop: 98, target: 105 }, [bar(0, 100, 101, 99, 100), bar(1, 100, 106, 99, 100)])).toBe("win");
+    expect(
+      shadowOutcome({ side: "long", stop: 98, target: 105 }, [bar(0, 100, 106, 97, 100)]),
+    ).toBe("loss");
+    expect(
+      shadowOutcome({ side: "long", stop: 98, target: 105 }, [
+        bar(0, 100, 101, 99, 100),
+        bar(1, 100, 106, 99, 100),
+      ]),
+    ).toBe("win");
   });
 });

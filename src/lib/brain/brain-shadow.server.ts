@@ -223,17 +223,15 @@ export async function brainShadowTick(db: any) {
               .eq("comment", comment)
               .limit(1);
             if (!existing?.length) {
-              const { error: pErr } = await db
-                .from("mt5_commands")
-                .insert({
-                  action: "CLOSE_PARTIAL",
-                  symbol: sym,
-                  ticket: pos.ticket,
-                  lot: partial,
-                  status: "pending",
-                  comment,
-                  expires_at: new Date(Date.now() + 30_000).toISOString(),
-                });
+              const { error: pErr } = await db.from("mt5_commands").insert({
+                action: "CLOSE_PARTIAL",
+                symbol: sym,
+                ticket: pos.ticket,
+                lot: partial,
+                status: "pending",
+                comment,
+                expires_at: new Date(Date.now() + 30_000).toISOString(),
+              });
               if (pErr) throw pErr;
               jobs.push(`✂️ طلب سكّر ${partial} لوت (50% تقريباً)`);
             }
@@ -247,17 +245,15 @@ export async function brainShadowTick(db: any) {
               .gte("created_at", new Date(Date.now() - 300_000).toISOString())
               .limit(1);
             if (!recent?.length) {
-              const { error: mErr } = await db
-                .from("mt5_commands")
-                .insert({
-                  action: "BREAKEVEN",
-                  symbol: sym,
-                  ticket: pos.ticket,
-                  sl: nsl,
-                  status: "pending",
-                  comment: `brain trail ${pos.ticket}`,
-                  expires_at: new Date(Date.now() + 30_000).toISOString(),
-                });
+              const { error: mErr } = await db.from("mt5_commands").insert({
+                action: "BREAKEVEN",
+                symbol: sym,
+                ticket: pos.ticket,
+                sl: nsl,
+                status: "pending",
+                comment: `brain trail ${pos.ticket}`,
+                expires_at: new Date(Date.now() + 30_000).toISOString(),
+              });
               if (mErr) throw mErr;
               jobs.push(
                 `${be != null && nsl === be ? "🛡️ طلب نقل الوقف للتعادل" : "🔐 طلب ملاحقة الستوب خلف هيكل 1H"}: ${nsl}`,
@@ -416,40 +412,36 @@ export async function brainShadowTick(db: any) {
       }
       // Reserve the hourly signal before queuing. A unique index prevents concurrent ticks from sending duplicates.
       const signalId = crypto.randomUUID();
-      const { error: signalError } = await db
-        .from("brain_signals")
-        .insert({
-          id: signalId,
-          command_id: commandId,
-          execution_mode: mode,
-          symbol: sym,
-          side: s.side,
-          type: s.type,
-          regime: s.side === "long" ? "trend_up" : "trend_down",
-          entry: s.entry,
-          stop: s.stop,
-          target: s.target,
-          sl_pts: s.slPts,
-          score: s.score,
-          lot: s.lot,
-          why: s.why.join(" | "),
-        });
+      const { error: signalError } = await db.from("brain_signals").insert({
+        id: signalId,
+        command_id: commandId,
+        execution_mode: mode,
+        symbol: sym,
+        side: s.side,
+        type: s.type,
+        regime: s.side === "long" ? "trend_up" : "trend_down",
+        entry: s.entry,
+        stop: s.stop,
+        target: s.target,
+        sl_pts: s.slPts,
+        score: s.score,
+        lot: s.lot,
+        why: s.why.join(" | "),
+      });
       if (signalError?.code === "23505") continue;
       if (signalError) throw signalError;
       if (live) {
-        const { error } = await db
-          .from("mt5_commands")
-          .insert({
-            id: commandId,
-            action: s.side === "long" ? "BUY" : "SELL",
-            symbol: sym,
-            lot: s.lot,
-            sl: s.stop,
-            tp: s.target,
-            status: "pending",
-            comment: `brain ${s.type} ${ptsTag(s.entry, { stop: s.stop, target: s.target }, sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2)}`,
-            expires_at: new Date(Date.now() + 60_000).toISOString(),
-          });
+        const { error } = await db.from("mt5_commands").insert({
+          id: commandId,
+          action: s.side === "long" ? "BUY" : "SELL",
+          symbol: sym,
+          lot: s.lot,
+          sl: s.stop,
+          tp: s.target,
+          status: "pending",
+          comment: `brain ${s.type} ${ptsTag(s.entry, { stop: s.stop, target: s.target }, sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2)}`,
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+        });
         if (error) {
           await db
             .from("brain_signals")

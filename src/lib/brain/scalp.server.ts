@@ -13,7 +13,10 @@ const FRESH = 60_000;
 
 function frames(payload: unknown, sym: BotSymbol, now: number) {
   const f = (i: string) => parseBrokerCandles(payload, i, now, FRESH, sym);
-  const m5 = f("5m"), m15 = f("15m"), h1 = f("1h"), h4 = f("4h");
+  const m5 = f("5m"),
+    m15 = f("15m"),
+    h1 = f("1h"),
+    h4 = f("4h");
   if (!m5 || !m15 || !h1 || !h4) return null;
   return { m5: m5.slice(0, -1), m15: m15.slice(0, -1), h1: h1.slice(0, -1), h4: h4.slice(0, -1) };
 }
@@ -35,7 +38,11 @@ export async function scalpTick(db: any) {
   if (mode === "off") return status("التداول مطفي");
   if (!started) return status("بداية التداول غير مثبتة");
   const live = mode === "live";
-  const { data: st } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+  const { data: st } = await db
+    .from("mt5_status")
+    .select("payload,updated_at")
+    .eq("id", 1)
+    .maybeSingle();
   const p = st?.payload ?? {},
     now = Date.now(),
     nowSec = Math.floor(now / 1000);
@@ -47,12 +54,17 @@ export async function scalpTick(db: any) {
   const { notifyOwners } = await import("@/lib/mt5-telegram.server");
   const d0 = new Date(now),
     dayStart = new Date(
-      Math.max(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()), Date.parse(started)),
+      Math.max(
+        Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()),
+        Date.parse(started),
+      ),
     ).toISOString();
   const scalps = () =>
     db
       .from("brain_signals")
-      .select("id,symbol,side,entry,stop,target,sl_pts,lot,created_at,command_id,outcome,resolved_at")
+      .select(
+        "id,symbol,side,entry,stop,target,sl_pts,lot,created_at,command_id,outcome,resolved_at",
+      )
       .eq("strategy", "scalp")
       .eq("execution_mode", mode)
       .gte("created_at", started);
@@ -117,7 +129,9 @@ export async function scalpTick(db: any) {
         .eq("id", sig.command_id)
         .maybeSingle();
       const own = cmd?.status === "executed" ? Number(cmd.result?.ticket ?? cmd.ticket) : 0;
-      const pos = positions.find((x) => own && Number(x.ticket) === own && symbolOf(x.symbol) === sym);
+      const pos = positions.find(
+        (x) => own && Number(x.ticket) === own && symbolOf(x.symbol) === sym,
+      );
       const px = fr.m5.at(-1)?.close;
       if (pos && px) {
         const be = htfBreakEven({
@@ -129,14 +143,36 @@ export async function scalpTick(db: any) {
           digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
         });
         // TP1: close half (0.01 of 0.02) once at +1R; the rest runs to the broker TP.
-        const partial = htfPartialLot({ side: sig.side, entry: Number(pos.price_open) || Number(sig.entry), slPts: Number(sig.sl_pts), price: px, volume: Number(pos.volume) || 0 });
+        const partial = htfPartialLot({
+          side: sig.side,
+          entry: Number(pos.price_open) || Number(sig.entry),
+          slPts: Number(sig.sl_pts),
+          price: px,
+          volume: Number(pos.volume) || 0,
+        });
         if (partial != null) {
           const pc = `brain scalp partial ${sig.id}`;
-          const { data: done } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "CLOSE_PARTIAL").eq("comment", pc).limit(1);
+          const { data: done } = await db
+            .from("mt5_commands")
+            .select("id")
+            .eq("ticket", pos.ticket)
+            .eq("action", "CLOSE_PARTIAL")
+            .eq("comment", pc)
+            .limit(1);
           if (!done?.length) {
-            const { error } = await db.from("mt5_commands").insert({ action: "CLOSE_PARTIAL", symbol: sym, ticket: pos.ticket, lot: partial, status: "pending", comment: pc, expires_at: new Date(now + 30_000).toISOString() });
+            const { error } = await db.from("mt5_commands").insert({
+              action: "CLOSE_PARTIAL",
+              symbol: sym,
+              ticket: pos.ticket,
+              lot: partial,
+              status: "pending",
+              comment: pc,
+              expires_at: new Date(now + 30_000).toISOString(),
+            });
             if (error) throw error;
-            await notifyOwners(`🎯 MT5 X DIAB ┃ سكالب\n━━━━━━━━━━━━━━\n${tag} ┃ 🎫 ${pos.ticket}\n✂️ الهدف الأول (+1R): طلب سكّر ${partial} لوت\n⏳ بانتظار تأكيد MT5`).catch(() => {});
+            await notifyOwners(
+              `🎯 MT5 X DIAB ┃ سكالب\n━━━━━━━━━━━━━━\n${tag} ┃ 🎫 ${pos.ticket}\n✂️ الهدف الأول (+1R): طلب سكّر ${partial} لوت\n⏳ بانتظار تأكيد MT5`,
+            ).catch(() => {});
           }
         }
         if (be != null) {
@@ -190,7 +226,9 @@ export async function scalpTick(db: any) {
     }
     const { data: today, error: te } = await scalps().gte("created_at", dayStart);
     if (te) throw te;
-    const tradesToday = (today ?? []).filter((x: any) => x.symbol === sym && x.outcome !== "rejected").length;
+    const tradesToday = (today ?? []).filter(
+      (x: any) => x.symbol === sym && x.outcome !== "rejected",
+    ).length;
     const lossesToday = (today ?? []).filter((x: any) => x.outcome === "loss").length;
     const d = decideScalp({
       ...fr,

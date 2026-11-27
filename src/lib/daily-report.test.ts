@@ -8,7 +8,9 @@ describe("confirmed trading report", () => {
     expect(buildReportTrades(cmds, null, 1000).trades).toEqual([]);
   });
   it("uses the ticket's actual 1.24 dollar result regardless of balance changes", () => {
-    expect(buildReportTrades(cmds, [{ ticket: 12, profit: 1.24 }], 1000).trades.map((x) => x.pnl)).toEqual([1.24]);
+    expect(
+      buildReportTrades(cmds, [{ ticket: 12, profit: 1.24 }], 1000).trades.map((x) => x.pnl),
+    ).toEqual([1.24]);
   });
   it("excludes broker tickets that have no matching new-session command", () => {
     expect(buildReportTrades(cmds, [{ ticket: 11, profit: -70.35 }], 550.21).trades).toEqual([]);

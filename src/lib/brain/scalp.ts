@@ -1,5 +1,5 @@
-// MT5 X DIAB Scalp (pure, metals): M5 entries inside London/NY killzones, always with the 4H (or 1H) bias.
-// Fully isolated from the swing engine: own lot (0.01), own risk budget, own daily limits.
+// MT5 X DIAB Scalp (pure, metals): M5 entries inside continuous 07-17 UTC hours, always with the 4H (or 1H) bias.
+// Fully isolated from the swing engine: own lot (0.02 when ≤2% risk fits, else 0.01), own risk budget, own daily limits.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "./htf";
@@ -48,7 +48,8 @@ function h1Bias(h1: Bar[]): Side | null {
 
 /** Largest lot (0.01 steps, ≤ maxLot) whose stop loss fits the risk budget; 0 when even 0.01 does not fit. */
 export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02): number {
-  for (let u = Math.round(maxLot * 100); u >= 1; u--) if (slPts * (u / 100) * v <= budget + 1e-9) return u / 100;
+  for (let u = Math.round(maxLot * 100); u >= 1; u--)
+    if (slPts * (u / 100) * v <= budget + 1e-9) return u / 100;
   return 0;
 }
 
@@ -74,7 +75,7 @@ export function decideScalp(a: {
   if (a.lossesToday >= SCALP.maxLossesPerDay) return no("خسارة سكالب اليوم — السكالب متوقف لبكرا");
   if (a.tradesToday >= SCALP.maxPerDay) return no("وصلنا عدد صفقات السكالب اليوم");
   const kz = killzone(a.nowSec);
-  if (!kz) return no("خارج أوقات السكالب (لندن 10–13 / نيويورك 15–18 دمشق)");
+  if (!kz) return no("خارج أوقات السكالب (10:00–20:00 دمشق)");
   if (a.m5.length < 60 || a.h1.length < 60) return no("شموع 5د أو الساعة ما بتكفي");
   const t4 = trend4h(a.h4),
     hb = h1Bias(a.h1),
@@ -144,7 +145,9 @@ export function decideScalp(a: {
           : null;
     if (
       g &&
-      (side === "long" ? k.low <= g.top && k.close > g.bottom : k.high >= g.bottom && k.close < g.top)
+      (side === "long"
+        ? k.low <= g.top && k.close > g.bottom
+        : k.high >= g.bottom && k.close < g.top)
     )
       fvg = true;
   }
@@ -163,22 +166,24 @@ export function decideScalp(a: {
   if (score < SCALP.minScore) return no(`تقييم السكالب ${score}/${SCALP.minScore} ما بيكفي`, score);
   if ((k.close - k.open) * d <= 0) return no("شمعة 5د الأخيرة عكس الاتجاه", score);
   const silver = a.symbol === "XAGUSD";
-  if (silver && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5", score);
+  if (silver && !validInstrument(a.instrument))
+    return no("مواصفات عقد الفضة غير واصلة من MT5", score);
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
     tick = validInstrument(a.instrument) ? a.instrument.tick_size : 0.01,
     round = (x: number) => +x.toFixed(digits);
   const ext =
-    side === "long" ? Math.min(...recent.map((x) => x.low)) : Math.max(...recent.map((x) => x.high));
+    side === "long"
+      ? Math.min(...recent.map((x) => x.low))
+      : Math.max(...recent.map((x) => x.high));
   const entry = k.close;
   let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
   if (slPts > SCALP.slAtrMax * atr) return no("ستوب السكالب أبعد من اللازم", score);
   const stop = round(
-    (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) * tick,
+    (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
+      tick,
   );
   slPts = Math.abs(entry - stop);
-  const target = round(
-    entry + d * Math.ceil((SCALP.minRR * slPts) / tick) * tick,
-  );
+  const target = round(entry + d * Math.ceil((SCALP.minRR * slPts) / tick) * tick);
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;

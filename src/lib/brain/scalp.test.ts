@@ -11,7 +11,13 @@ function zigzagUp(n: number, step: number, end: number, base: number): Bar[] {
   for (let i = 0; i < n; i++) {
     const wave = Math.sin(i / 2) * 3,
       mid = base + i * 0.4 + wave;
-    out.push({ time: end - (n - i) * step, open: mid - 0.3, high: mid + 1, low: mid - 1, close: mid + 0.3 });
+    out.push({
+      time: end - (n - i) * step,
+      open: mid - 0.3,
+      high: mid + 1,
+      low: mid - 1,
+      close: mid + 0.3,
+    });
   }
   return out;
 }
@@ -21,7 +27,13 @@ function m5Sweep(end: number): Bar[] {
   const bars: Bar[] = [];
   for (let i = 0; i < 70; i++) {
     const mid = 2000 + Math.sin(i / 1.5) * 0.5;
-    bars.push({ time: end - (75 - i) * 300, open: mid, high: mid + 1.2, low: mid - 1.2, close: mid + 0.1 });
+    bars.push({
+      time: end - (75 - i) * 300,
+      open: mid,
+      high: mid + 1.2,
+      low: mid - 1.2,
+      close: mid + 0.1,
+    });
   }
   const t = (j: number) => end - (5 - j) * 300;
   bars.push({ time: t(0), open: 2000, high: 2000.2, low: 1998.0, close: 1998.6 }); // sweep
@@ -68,7 +80,13 @@ describe("MT5 X DIAB scalp rules", () => {
     expect(decideScalp(base({ balance: 200 })).signal).toBeNull();
   });
   it("never trades against the bias: a mirrored bearish pattern under a rising H1 gives no short", () => {
-    const flip = m5Sweep(LONDON).map((b) => ({ ...b, open: 4000 - b.open, close: 4000 - b.close, high: 4000 - b.low, low: 4000 - b.high }));
+    const flip = m5Sweep(LONDON).map((b) => ({
+      ...b,
+      open: 4000 - b.open,
+      close: 4000 - b.close,
+      high: 4000 - b.low,
+      low: 4000 - b.high,
+    }));
     expect(decideScalp(base({ m5: flip })).signal).toBeNull();
   });
   it("one losing scalp stops scalping for the day; at most 2 scalps per symbol", () => {

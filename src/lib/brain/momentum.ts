@@ -1,11 +1,10 @@
 // MT5 X DIAB Momentum (pure, metals): catches explosive M15 breakouts the pullback engines skip by design.
-// Own silo: lot 0.01, ≤2% risk, 2 entries/day per symbol, one loss stops it for the day; never against a clear 4H trend.
+// Own silo: lot 0.02 when ≤2% risk fits (else 0.01), TP1 partial at +1R, 2 entries/day per symbol, one loss stops it for the day; never against a clear 4H trend.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
-import { killzone } from "./scalp";
-import { fitLot, valuePerLot } from "./scalp";
+import { fitLot, killzone, valuePerLot } from "./scalp";
 
 export const MOMENTUM = {
   lot: 0.01,
@@ -28,8 +27,16 @@ export const MOMENTUM = {
 };
 
 export type MomentumSignal = {
-  side: Side; entry: number; stop: number; target: number; slPts: number;
-  lot: number; riskUsd: number; score: number; barTime: number; why: string[];
+  side: Side;
+  entry: number;
+  stop: number;
+  target: number;
+  slPts: number;
+  lot: number;
+  riskUsd: number;
+  score: number;
+  barTime: number;
+  why: string[];
 };
 
 type MomArgs = {
@@ -61,16 +68,27 @@ function decideBreakout(a: MomArgs): Decision {
     wick = side === "long" ? (k.high - k.close) / r : (k.close - k.low) / r,
     mult = r / atr;
   if (mult < MOMENTUM.rangeAtr) return no(`ما في انفجار (${mult.toFixed(1)}× ATR)`);
-  if (bodyPct < MOMENTUM.minBody || wick > MOMENTUM.maxWick) return no("شمعة الانفجار فيها رفض/ذيل", 1);
+  if (bodyPct < MOMENTUM.minBody || wick > MOMENTUM.maxWick)
+    return no("شمعة الانفجار فيها رفض/ذيل", 1);
   const t4 = trend4h(a.h4);
   if (t4 && t4 !== side) return no("الانفجار عكس اتجاه 4H", 1);
   const lv = keyLevels(a.m15.slice(0, -1), a.nowSec),
     prior = a.m15.slice(-1 - MOMENTUM.rangeBars, -1);
   const levels: [string, number | undefined][] =
     side === "long"
-      ? [["قمة أمس", lv.prev?.hi], ["قمة آسيا", lv.asia?.hi], ["قمة النطاق", Math.max(...prior.map((x) => x.high))]]
-      : [["قاع أمس", lv.prev?.lo], ["قاع آسيا", lv.asia?.lo], ["قاع النطاق", Math.min(...prior.map((x) => x.low))]];
-  const broken = levels.find(([, l]) => l != null && (k.close - l) * d > 0 && (k.open - l) * d <= r * 0.5);
+      ? [
+          ["قمة أمس", lv.prev?.hi],
+          ["قمة آسيا", lv.asia?.hi],
+          ["قمة النطاق", Math.max(...prior.map((x) => x.high))],
+        ]
+      : [
+          ["قاع أمس", lv.prev?.lo],
+          ["قاع آسيا", lv.asia?.lo],
+          ["قاع النطاق", Math.min(...prior.map((x) => x.low))],
+        ];
+  const broken = levels.find(
+    ([, l]) => l != null && (k.close - l) * d > 0 && (k.open - l) * d <= r * 0.5,
+  );
   if (!broken) return no("الانفجار ما كسر مستوى سيولة", 2);
   const why = [
     `🚀 انفجار ${side === "long" ? "صاعد" : "هابط"} ${mult.toFixed(1)}× ATR`,
@@ -80,7 +98,8 @@ function decideBreakout(a: MomArgs): Decision {
     `🕐 ${ses === "london" ? "لندن" : "نيويورك"}`,
   ];
   const score = 3 + (t4 ? 1 : 0);
-  if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5", score);
+  if (a.symbol === "XAGUSD" && !validInstrument(a.instrument))
+    return no("مواصفات عقد الفضة غير واصلة من MT5", score);
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
     tick = validInstrument(a.instrument) ? a.instrument.tick_size : 0.01,
     round = (x: number) => +x.toFixed(digits);
@@ -88,7 +107,10 @@ function decideBreakout(a: MomArgs): Decision {
     mid = (k.open + k.close) / 2;
   let slPts = Math.max(Math.abs(entry - mid), MOMENTUM.slAtrMin * atr);
   if (slPts > MOMENTUM.slAtrMax * atr) return no("ستوب الانفجار أبعد من اللازم", score);
-  const stop = round((side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) * tick);
+  const stop = round(
+    (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
+      tick,
+  );
   slPts = Math.abs(entry - stop);
   const target = round(entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick);
   const v = valuePerLot(a.symbol, a.instrument);
@@ -99,14 +121,34 @@ function decideBreakout(a: MomArgs): Decision {
   return {
     reason: "ok",
     score,
-    signal: { side, entry, stop, target, slPts: round(slPts), lot, riskUsd: +riskUsd.toFixed(2), score, barTime: k.time, why },
+    signal: {
+      side,
+      entry,
+      stop,
+      target,
+      slPts: round(slPts),
+      lot,
+      riskUsd: +riskUsd.toFixed(2),
+      score,
+      barTime: k.time,
+      why,
+    },
   };
 }
 
 /** Shared sizing for the reversal and range models: same lot, ≤2% risk, ≥2R, broker tick rounding. */
-function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: number | null, score: number, why: string[]): Decision {
+function sized(
+  a: MomArgs,
+  side: Side,
+  slPts: number,
+  atr: number,
+  target: number | null,
+  score: number,
+  why: string[],
+): Decision {
   const no = (reason: string) => ({ signal: null, reason, score });
-  if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5");
+  if (a.symbol === "XAGUSD" && !validInstrument(a.instrument))
+    return no("مواصفات عقد الفضة غير واصلة من MT5");
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
     tick = validInstrument(a.instrument) ? a.instrument.tick_size : 0.01,
     round = (x: number) => +x.toFixed(digits),
@@ -114,7 +156,10 @@ function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: numbe
     entry = a.m15.at(-1)!.close;
   slPts = Math.max(slPts, MOMENTUM.slAtrMin * atr);
   if (slPts > MOMENTUM.slAtrMax * atr) return no("الستوب أبعد من اللازم");
-  const stop = round((side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) * tick);
+  const stop = round(
+    (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
+      tick,
+  );
   slPts = Math.abs(entry - stop);
   const minT = entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick;
   if (target != null && (target - minT) * d < 0) return no("الهدف أقل من 2R");
@@ -124,8 +169,20 @@ function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: numbe
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
   if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`);
   return {
-    reason: "ok", score,
-    signal: { side, entry, stop, target: round(target ?? minT), slPts: round(slPts), lot, riskUsd: +riskUsd.toFixed(2), score, barTime: a.m15.at(-1)!.time, why },
+    reason: "ok",
+    score,
+    signal: {
+      side,
+      entry,
+      stop,
+      target: round(target ?? minT),
+      slPts: round(slPts),
+      lot,
+      riskUsd: +riskUsd.toFixed(2),
+      score,
+      barTime: a.m15.at(-1)!.time,
+      why,
+    },
   };
 }
 
@@ -133,10 +190,12 @@ function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: numbe
 export function newsReversal(a: MomArgs): Decision | null {
   const t4 = trend4h(a.h4);
   if (!t4 || a.m15.length < 40) return null;
-  const p = a.m15.at(-2)!, k = a.m15.at(-1)!,
+  const p = a.m15.at(-2)!,
+    k = a.m15.at(-1)!,
     atr = atrSeries(a.m15.slice(0, -2)).at(-1)!,
     d = t4 === "long" ? 1 : -1;
-  if (!(atr > 0) || p.high - p.low < MOMENTUM.newsAtr * atr || (p.close - p.open) * d >= 0) return null;
+  if (!(atr > 0) || p.high - p.low < MOMENTUM.newsAtr * atr || (p.close - p.open) * d >= 0)
+    return null;
   const half = (p.open + p.close) / 2;
   if ((k.close - k.open) * d <= 0 || (k.close - half) * d <= 0) return null;
   const ext = t4 === "long" ? Math.min(p.low, k.low) : Math.max(p.high, k.high);
@@ -149,13 +208,17 @@ export function newsReversal(a: MomArgs): Decision | null {
 /** Range bounce: only when 4H has NO clear trend; fake break of a range edge that closes back inside. */
 export function rangeBounce(a: MomArgs): Decision | null {
   if (trend4h(a.h4) || a.m15.length < 40) return null;
-  const k = a.m15.at(-1)!, box = a.m15.slice(-1 - MOMENTUM.boxBars, -1),
+  const k = a.m15.at(-1)!,
+    box = a.m15.slice(-1 - MOMENTUM.boxBars, -1),
     atr = atrSeries(a.m15.slice(0, -1)).at(-1)!,
-    hi = Math.max(...box.map((x) => x.high)), lo = Math.min(...box.map((x) => x.low)), w = hi - lo;
+    hi = Math.max(...box.map((x) => x.high)),
+    lo = Math.min(...box.map((x) => x.low)),
+    w = hi - lo;
   if (!(atr > 0) || w < MOMENTUM.boxMinAtr * atr || w > MOMENTUM.boxMaxAtr * atr) return null;
   let side: Side | null = null;
   if (k.low < lo && k.close > lo && k.close > k.open && k.close < lo + w * 0.35) side = "long";
-  else if (k.high > hi && k.close < hi && k.close < k.open && k.close > hi - w * 0.35) side = "short";
+  else if (k.high > hi && k.close < hi && k.close < k.open && k.close > hi - w * 0.35)
+    side = "short";
   if (!side) return null;
   const ext = side === "long" ? k.low : k.high,
     target = side === "long" ? hi - 0.1 * atr : lo + 0.1 * atr;
@@ -168,7 +231,13 @@ export function rangeBounce(a: MomArgs): Decision | null {
 /** Momentum silo: breakout first, then news reversal (with 4H), then range bounce (4H neutral only). */
 export function decideMomentum(a: MomArgs): Decision {
   const b = decideBreakout(a);
-  if (b.signal || a.lossesToday >= MOMENTUM.maxLossesPerDay || a.tradesToday >= MOMENTUM.maxPerDay || !killzone(a.nowSec)) return b;
+  if (
+    b.signal ||
+    a.lossesToday >= MOMENTUM.maxLossesPerDay ||
+    a.tradesToday >= MOMENTUM.maxPerDay ||
+    !killzone(a.nowSec)
+  )
+    return b;
   for (const alt of [newsReversal(a), rangeBounce(a)]) if (alt?.signal) return alt;
   return b;
 }

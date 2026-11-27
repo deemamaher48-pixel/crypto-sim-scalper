@@ -9,8 +9,13 @@ export const VPS_TASK_AR: Record<VpsTask, string> = {
   UPDATE_RELAY: "🚀 تحديث الريلي",
 };
 /** Tasks that interrupt MT5 need a second confirmation tap. */
-export const VPS_NEEDS_CONFIRM: ReadonlySet<VpsTask> = new Set(["RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY"]);
-export const isVpsTask = (v: unknown): v is VpsTask => typeof v === "string" && (VPS_TASKS as readonly string[]).includes(v);
+export const VPS_NEEDS_CONFIRM: ReadonlySet<VpsTask> = new Set([
+  "RESTART_MT5",
+  "UPDATE_EA",
+  "UPDATE_RELAY",
+]);
+export const isVpsTask = (v: unknown): v is VpsTask =>
+  typeof v === "string" && (VPS_TASKS as readonly string[]).includes(v);
 
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export function vpsResultMessage(task: string, ok: boolean, output: string) {

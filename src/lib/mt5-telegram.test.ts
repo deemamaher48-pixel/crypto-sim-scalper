@@ -1,27 +1,95 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ control: {} as any, writes: [] as any[], commands: [] as any[], fail: false }));
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from(table: string) {
-  let patch: any;
-  const q: any = {
-    select() { return q; }, eq() { return q; }, in() { return q; }, like() { return q; }, not() { return q; }, gte() { return q; }, order() { return q; }, limit() { return q; },
-    update(value: any) { patch = value; state.writes.push(value); return q; },
-    insert(value: any) { state.commands.push(...(Array.isArray(value) ? value : [value])); return q; },
-    async single() { if (patch && !state.fail) Object.assign(state.control, patch); return { data: state.control, error: state.fail ? { message: "write failed" } : null }; },
-    async maybeSingle() { return { data: table === "mt5_status" ? { payload: { positions: [], balance: 500 }, updated_at: new Date().toISOString() } : null }; },
-    then(resolve: (value: unknown) => unknown) { if (patch && !state.fail) Object.assign(state.control, patch); return Promise.resolve({ data: [], count: 0, error: state.fail ? { message: "write failed" } : null }).then(resolve); },
-  }; return q;
-} } }));
+const state = vi.hoisted(() => ({
+  control: {} as any,
+  writes: [] as any[],
+  commands: [] as any[],
+  fail: false,
+}));
+vi.mock("@/integrations/supabase/client.server", () => ({
+  supabaseAdmin: {
+    from(table: string) {
+      let patch: any;
+      const q: any = {
+        select() {
+          return q;
+        },
+        eq() {
+          return q;
+        },
+        in() {
+          return q;
+        },
+        like() {
+          return q;
+        },
+        not() {
+          return q;
+        },
+        gte() {
+          return q;
+        },
+        order() {
+          return q;
+        },
+        limit() {
+          return q;
+        },
+        update(value: any) {
+          patch = value;
+          state.writes.push(value);
+          return q;
+        },
+        insert(value: any) {
+          state.commands.push(...(Array.isArray(value) ? value : [value]));
+          return q;
+        },
+        async single() {
+          if (patch && !state.fail) Object.assign(state.control, patch);
+          return { data: state.control, error: state.fail ? { message: "write failed" } : null };
+        },
+        async maybeSingle() {
+          return {
+            data:
+              table === "mt5_status"
+                ? { payload: { positions: [], balance: 500 }, updated_at: new Date().toISOString() }
+                : null,
+          };
+        },
+        then(resolve: (value: unknown) => unknown) {
+          if (patch && !state.fail) Object.assign(state.control, patch);
+          return Promise.resolve({
+            data: [],
+            count: 0,
+            error: state.fail ? { message: "write failed" } : null,
+          }).then(resolve);
+        },
+      };
+      return q;
+    },
+  },
+}));
 import { mt5Action } from "@/lib/mt5-telegram.server";
 import { parseGoldSwitch } from "@/lib/mt5-telegram-controls";
 
 describe("Telegram controls (gold only)", () => {
   beforeEach(() => {
-    state.control = { gold_enabled: true, emergency_stop: false, brain_mode: "shadow", lot: 0.02, tp_points: 6, sl_points: 3, max_per_day: 10 };
-    state.writes = []; state.commands = []; state.fail = false;
+    state.control = {
+      gold_enabled: true,
+      emergency_stop: false,
+      brain_mode: "shadow",
+      lot: 0.02,
+      tp_points: 6,
+      sl_points: 3,
+      max_per_day: 10,
+    };
+    state.writes = [];
+    state.commands = [];
+    state.fail = false;
   });
   it("gold switch sets the desired state and replay keeps it", async () => {
-    await mt5Action("gold:0"); await mt5Action("gold:0");
+    await mt5Action("gold:0");
+    await mt5Action("gold:0");
     expect(state.control.gold_enabled).toBe(false);
     expect(Object.keys(state.writes[0]).sort()).toEqual(["gold_enabled", "updated_at"]);
     await mt5Action("gold:1");
@@ -29,7 +97,8 @@ describe("Telegram controls (gold only)", () => {
     expect(state.commands).toHaveLength(0);
   });
   it("silver desired state is independent of gold and never opens a trade", async () => {
-    await mt5Action("silver:0"); await mt5Action("silver:0");
+    await mt5Action("silver:0");
+    await mt5Action("silver:0");
     expect(state.control.silver_enabled).toBe(false);
     expect(state.control.gold_enabled).toBe(true);
     await mt5Action("silver:1");
@@ -42,7 +111,8 @@ describe("Telegram controls (gold only)", () => {
     expect(state.commands[0]?.action).toBe("CLOSE");
   });
   it("retired manual entry buttons never queue trades", async () => {
-    await mt5Action("buy"); await mt5Action("sell");
+    await mt5Action("buy");
+    await mt5Action("sell");
     expect(state.commands).toHaveLength(0);
   });
   it("relay update confirmation does not queue until owner confirms", async () => {
@@ -52,11 +122,14 @@ describe("Telegram controls (gold only)", () => {
     expect(state.commands).toHaveLength(1);
     expect(state.commands[0].task).toBe("UPDATE_RELAY");
   });
-  it.each(["details", "positions", "settings"])("opening %s never queues trades or changes control", async (view) => {
-    await mt5Action(view);
-    expect(state.commands).toHaveLength(0);
-    expect(state.writes).toHaveLength(0);
-  });
+  it.each(["details", "positions", "settings"])(
+    "opening %s never queues trades or changes control",
+    async (view) => {
+      await mt5Action(view);
+      expect(state.commands).toHaveLength(0);
+      expect(state.writes).toHaveLength(0);
+    },
+  );
   it("rejects invalid switch values without writes", async () => {
     expect(parseGoldSwitch("gold:yes")).toBeNull();
     await mt5Action("gold:yes");
@@ -68,15 +141,21 @@ describe("Telegram controls (gold only)", () => {
   });
   it("explicit global stop is idempotent and leaves gold setting alone", async () => {
     state.control.resume_pending = true;
-    await mt5Action("stop:1"); await mt5Action("stop:1");
+    await mt5Action("stop:1");
+    await mt5Action("stop:1");
     expect(state.control.emergency_stop).toBe(true);
     expect(state.control.gold_enabled).toBe(true);
     expect(state.control.resume_pending).toBe(false);
   });
-  it.each([["closeall", "CLOSE"], ["be", "BREAKEVEN"]])("%s queues exactly one gold request", async (button, action) => {
+  it.each([
+    ["closeall", "CLOSE"],
+    ["be", "BREAKEVEN"],
+  ])("%s queues exactly one gold request", async (button, action) => {
     await mt5Action(button);
     expect(state.commands.map((c) => c.symbol)).toEqual(["XAUUSD"]);
-    expect(state.commands.every((c) => c.action === action && c.ticket === 0 && c.status === "pending")).toBe(true);
+    expect(
+      state.commands.every((c) => c.action === action && c.ticket === 0 && c.status === "pending"),
+    ).toBe(true);
   });
 });
 

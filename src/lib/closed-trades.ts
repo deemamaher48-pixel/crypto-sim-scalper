@@ -1,9 +1,20 @@
 // Pure: detect positions that disappeared between two broker snapshots and build the Telegram text.
-type Pos = { ticket?: unknown; type?: unknown; symbol?: unknown; volume?: unknown; price_open?: unknown; tp?: unknown; profit?: unknown };
+type Pos = {
+  ticket?: unknown;
+  type?: unknown;
+  symbol?: unknown;
+  volume?: unknown;
+  price_open?: unknown;
+  tp?: unknown;
+  profit?: unknown;
+};
 type Snap = { balance?: number; positions?: Pos[] } | null | undefined;
 
 import { symbolOf, SYMBOL_LABEL } from "./symbol-config";
-const NAME = (s: unknown) => { const sym = symbolOf(s); return sym ? SYMBOL_LABEL[sym] : String(s ?? ""); };
+const NAME = (s: unknown) => {
+  const sym = symbolOf(s);
+  return sym ? SYMBOL_LABEL[sym] : String(s ?? "");
+};
 
 /** Realized profit: balance delta only when it plausibly matches the last floating P&L (a deposit/account switch must never count as profit). */
 export function realizedProfit(floating: number, delta: number | null, single: boolean): number {
@@ -14,10 +25,15 @@ export function realizedProfit(floating: number, delta: number | null, single: b
 
 export function closedTrades(prev: Snap, next: Snap): string[] {
   const before = Array.isArray(prev?.positions) ? prev!.positions : [];
-  const now = new Set((Array.isArray(next?.positions) ? next!.positions : []).map((p) => Number(p.ticket)));
+  const now = new Set(
+    (Array.isArray(next?.positions) ? next!.positions : []).map((p) => Number(p.ticket)),
+  );
   const gone = before.filter((p) => Number(p.ticket) > 0 && !now.has(Number(p.ticket)));
   if (!gone.length) return [];
-  const delta = typeof prev?.balance === "number" && typeof next?.balance === "number" ? next.balance - prev.balance : null;
+  const delta =
+    typeof prev?.balance === "number" && typeof next?.balance === "number"
+      ? next.balance - prev.balance
+      : null;
   return gone.map((p) => {
     const profit = realizedProfit(Number(p.profit ?? 0), delta, gone.length === 1);
     const win = profit >= 0;

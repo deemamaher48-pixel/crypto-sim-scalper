@@ -1,6 +1,11 @@
 // Telegram owner panel (metals, SMC): queues commands into mt5_commands; the brain manages its own lot and stops.
 import { SYMBOL_LABEL, BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
-import { parseGoldSwitch, parseMomentumSwitch, parseScalpSwitch, parseSilverSwitch } from "@/lib/mt5-telegram-controls";
+import {
+  parseGoldSwitch,
+  parseMomentumSwitch,
+  parseScalpSwitch,
+  parseSilverSwitch,
+} from "@/lib/mt5-telegram-controls";
 import { SCALP } from "@/lib/brain/scalp";
 import { MOMENTUM } from "@/lib/brain/momentum";
 import { HTF } from "@/lib/brain/htf";
@@ -101,8 +106,12 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     .like("comment", "brain mom%")
     .gte("created_at", start);
   if (moErr) throw new Error("تعذّر قراءة صفقات الانفجار المؤكدة");
-  const momLine = (c.momentum_analysis_status ?? "بانتظار أول فحص").split("\n").map((x: string) => html(x));
-  const scalpLine = (c.scalp_analysis_status ?? "بانتظار أول فحص").split("\n").map((x: string) => html(x));
+  const momLine = (c.momentum_analysis_status ?? "بانتظار أول فحص")
+    .split("\n")
+    .map((x: string) => html(x));
+  const scalpLine = (c.scalp_analysis_status ?? "بانتظار أول فحص")
+    .split("\n")
+    .map((x: string) => html(x));
   if (counts.some((r) => r.error)) throw new Error("تعذّر قراءة صفقات اليوم المؤكدة");
   const goldCount = counts[0]?.count ?? 0,
     silverCount = counts[1]?.count ?? 0;
@@ -215,13 +224,13 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
       "⚡ السكالب M5 (مستقل تماماً)",
       "متواصل 10:00–20:00 (دمشق) · لندن + نيويورك",
       `سحب سيولة / كسر هيكل 5د · مع اتجاه 4H/1H (أو 15د إذا محايدين)`,
-      `مخاطرة ≤${SCALP.riskPct * 100}% · هدف ${SCALP.minRR}R · تعادل عند +1R`,
+      `مخاطرة ≤${SCALP.riskPct * 100}% · هدف ${SCALP.minRR}R · +1R: سكّر 0.01 وتعادل`,
       `حد ${SCALP.maxPerDay} لكل رمز يومياً · خسارة وحدة توقفه لليوم`,
       LINE,
       "🚀 الانفجارات M15 (مستقلة تماماً)",
       `شمعة ≥${MOMENTUM.rangeAtr}× ATR بجسم ≥${MOMENTUM.minBody * 100}% تكسر قمة/قاع أمس أو آسيا أو النطاق`,
       "متواصل 10:00–20:00 (دمشق) · ما بتعاكس اتجاه 4H الواضح",
-      `ستوب نص جسم الشمعة · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف ${MOMENTUM.minRR}R · تعادل عند +1R`,
+      `ستوب نص جسم الشمعة · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف ${MOMENTUM.minRR}R · +1R: سكّر 0.01 وتعادل`,
       "📰 ارتداد الأخبار: شمعة خبر عكس 4H وارتدت ← دخول مع 4H",
       "📦 النطاق العرضي: كسر كاذب لحد النطاق ← بس إذا 4H محايد",
       `حد ${MOMENTUM.maxPerDay} لكل رمز يومياً (للتلاتة سوا) · خسارة وحدة توقفها لليوم`,
@@ -313,7 +322,11 @@ export async function mt5Action(a: string): Promise<Panel> {
       .select("momentum_enabled")
       .single();
     if (error || data?.momentum_enabled !== enabled) throw new Error("ما انحفظ تغيير الانفجارات");
-    return mt5Panel(enabled ? "🚀 الانفجارات ✅ تم تفعيلها (مستقلة)" : "🚀 الانفجارات ⏸️ تم إيقافها — باقي الأنظمة ما تأثرت");
+    return mt5Panel(
+      enabled
+        ? "🚀 الانفجارات ✅ تم تفعيلها (مستقلة)"
+        : "🚀 الانفجارات ⏸️ تم إيقافها — باقي الأنظمة ما تأثرت",
+    );
   }
   if (k === "scalp") {
     const enabled = parseScalpSwitch(a);
@@ -325,7 +338,11 @@ export async function mt5Action(a: string): Promise<Panel> {
       .select("scalp_enabled")
       .single();
     if (error || data?.scalp_enabled !== enabled) throw new Error("ما انحفظ تغيير السكالب");
-    return mt5Panel(enabled ? "⚡ السكالب ✅ تم تفعيله (مستقل عن السوينغ)" : "⚡ السكالب ⏸️ تم إيقافه — السوينغ ما تأثر");
+    return mt5Panel(
+      enabled
+        ? "⚡ السكالب ✅ تم تفعيله (مستقل عن السوينغ)"
+        : "⚡ السكالب ⏸️ تم إيقافه — السوينغ ما تأثر",
+    );
   }
   if (k === "gold" || k === "silver") {
     const symbol = k === "gold" ? "XAUUSD" : "XAGUSD";
@@ -420,16 +437,14 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "closeall" || k === "be" || k === "silverclose" || k === "silverbe") {
     // ticket 0 = every XAUUSD position inside MT5 (EA loops them), so it works even without known tickets.
     const exp = new Date(Date.now() + 60_000).toISOString();
-    const { error } = await d
-      .from("mt5_commands")
-      .insert({
-        action: k === "be" || k === "silverbe" ? "BREAKEVEN" : "CLOSE",
-        symbol: k.startsWith("silver") ? "XAGUSD" : "XAUUSD",
-        ticket: 0,
-        status: "pending",
-        comment: `telegram ${k}`,
-        expires_at: exp,
-      });
+    const { error } = await d.from("mt5_commands").insert({
+      action: k === "be" || k === "silverbe" ? "BREAKEVEN" : "CLOSE",
+      symbol: k.startsWith("silver") ? "XAGUSD" : "XAUUSD",
+      ticket: 0,
+      status: "pending",
+      comment: `telegram ${k}`,
+      expires_at: exp,
+    });
     if (error) return mt5Panel(`⚠️ ما انبعت الأمر: ${error.message}`);
     return mt5Panel(
       k.startsWith("silver")

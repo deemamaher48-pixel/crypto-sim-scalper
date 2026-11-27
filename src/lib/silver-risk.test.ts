@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { SILVER_LOT, silverSizing } from "./silver-risk";
 import { symbolOf } from "./symbol-config";
-const spec = { tick_size: 0.001, tick_value_loss: 5, volume_min: 0.01, volume_step: 0.01, digits: 3 };
+const spec = {
+  tick_size: 0.001,
+  tick_value_loss: 5,
+  volume_min: 0.01,
+  volume_step: 0.01,
+  digits: 3,
+};
 describe("silver broker risk", () => {
   it("uses exactly the agreed 0.01 lot, not 0.04", () => {
     expect(SILVER_LOT).toBe(0.01);

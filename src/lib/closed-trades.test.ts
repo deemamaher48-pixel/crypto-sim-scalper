@@ -8,7 +8,10 @@ describe("realizedProfit", () => {
     expect(realizedProfit(-4.5, -4.62, true)).toBe(-4.62);
   });
   it("message shows real result, not the jump", () => {
-    const [m] = closedTrades({ balance: 473.55, positions: [{ ticket: 1, type: "SELL", volume: 0.01, profit: 2 }] }, { balance: 1000, positions: [] });
+    const [m] = closedTrades(
+      { balance: 473.55, positions: [{ ticket: 1, type: "SELL", volume: 0.01, profit: 2 }] },
+      { balance: 1000, positions: [] },
+    );
     expect(m).toContain("+2.00$");
   });
 });

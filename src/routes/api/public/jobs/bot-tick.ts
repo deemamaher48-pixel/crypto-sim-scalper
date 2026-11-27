@@ -21,16 +21,35 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         ]);
         // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
         try {
-          const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
+          const { data: st } = await supabaseAdmin
+            .from("mt5_status")
+            .select("updated_at,payload")
+            .eq("id", 1)
+            .maybeSingle();
           const age = st ? Date.now() - new Date(st.updated_at).getTime() : Infinity;
-          const rawDown = age > 3 * 60_000 || (st?.payload as { connected?: boolean } | null)?.connected === false;
-          const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:mt5_down").maybeSingle();
+          const rawDown =
+            age > 3 * 60_000 ||
+            (st?.payload as { connected?: boolean } | null)?.connected === false;
+          const { data: flag } = await supabaseAdmin
+            .from("mt5_rate_limits")
+            .select("hits")
+            .eq("bucket", "alert:mt5_down")
+            .maybeSingle();
           const wasDown = (flag?.hits ?? 0) > 0;
           // Wine causes short freezes: only alert after the outage lasts 2+ consecutive ticks (~2 min).
-          const { data: sus } = await supabaseAdmin.from("mt5_rate_limits").select("window_start").eq("bucket", "alert:mt5_suspect").maybeSingle();
+          const { data: sus } = await supabaseAdmin
+            .from("mt5_rate_limits")
+            .select("window_start")
+            .eq("bucket", "alert:mt5_suspect")
+            .maybeSingle();
           let down = wasDown ? rawDown : false;
           if (rawDown && !wasDown) {
-            if (!sus) await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:mt5_suspect", hits: 1, window_start: new Date().toISOString() });
+            if (!sus)
+              await supabaseAdmin.from("mt5_rate_limits").insert({
+                bucket: "alert:mt5_suspect",
+                hits: 1,
+                window_start: new Date().toISOString(),
+              });
             else if (Date.now() - new Date(sus.window_start).getTime() >= 100_000) down = true;
           } else if (!rawDown && sus) {
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_suspect");
@@ -38,25 +57,54 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
           if (down !== wasDown) {
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_suspect");
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:mt5_down");
-            await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:mt5_down", hits: down ? 1 : 0, window_start: new Date().toISOString() });
+            await supabaseAdmin.from("mt5_rate_limits").insert({
+              bucket: "alert:mt5_down",
+              hits: down ? 1 : 0,
+              window_start: new Date().toISOString(),
+            });
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-            await notifyOwners(down ? "🚨 MT5 X DIAB ┃ انقطاع\n━━━━━━━━━━━━━━\nالسيرفر أو الميتاتريدر فاصل.\n⏸️ ما في صفقات لحتى يرجع الاتصال." : "✅ MT5 X DIAB ┃ رجع الاتصال\n━━━━━━━━━━━━━━\nالميتاتريدر متصل والعقل شغّال طبيعي.");
+            await notifyOwners(
+              down
+                ? "🚨 MT5 X DIAB ┃ انقطاع\n━━━━━━━━━━━━━━\nالسيرفر أو الميتاتريدر فاصل.\n⏸️ ما في صفقات لحتى يرجع الاتصال."
+                : "✅ MT5 X DIAB ┃ رجع الاتصال\n━━━━━━━━━━━━━━\nالميتاتريدر متصل والعقل شغّال طبيعي.",
+            );
           }
-        } catch (e) { console.error("mt5 watchdog", e); }
+        } catch (e) {
+          console.error("mt5 watchdog", e);
+        }
         // Broker candles watchdog: MT5 connected but Inzo candles stale => bot can't analyse; alert once + on recovery.
         try {
-          const { data: st } = await supabaseAdmin.from("mt5_status").select("payload").eq("id", 1).maybeSingle();
+          const { data: st } = await supabaseAdmin
+            .from("mt5_status")
+            .select("payload")
+            .eq("id", 1)
+            .maybeSingle();
           const p = (st?.payload ?? {}) as { connected?: boolean; candles_at?: number };
-          const stale = p.connected !== false && (!p.candles_at || Date.now() - p.candles_at > 3 * 60_000);
-          const { data: flag } = await supabaseAdmin.from("mt5_rate_limits").select("hits").eq("bucket", "alert:candles").maybeSingle();
+          const stale =
+            p.connected !== false && (!p.candles_at || Date.now() - p.candles_at > 3 * 60_000);
+          const { data: flag } = await supabaseAdmin
+            .from("mt5_rate_limits")
+            .select("hits")
+            .eq("bucket", "alert:candles")
+            .maybeSingle();
           const was = (flag?.hits ?? 0) > 0;
           if (stale !== was) {
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:candles");
-            await supabaseAdmin.from("mt5_rate_limits").insert({ bucket: "alert:candles", hits: stale ? 1 : 0, window_start: new Date().toISOString() });
+            await supabaseAdmin.from("mt5_rate_limits").insert({
+              bucket: "alert:candles",
+              hits: stale ? 1 : 0,
+              window_start: new Date().toISOString(),
+            });
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-            await notifyOwners(stale ? "⚠️ MT5 X DIAB ┃ الشموع واقفة\n━━━━━━━━━━━━━━\nشموع إنزو ما عم توصل.\n⏸️ الدخول موقّف لحتى ترجع — تأكدي إن SimpleBridge شغّال." : "✅ MT5 X DIAB ┃ الشموع رجعت\n━━━━━━━━━━━━━━\nالعقل رجع يحلل طبيعي.");
+            await notifyOwners(
+              stale
+                ? "⚠️ MT5 X DIAB ┃ الشموع واقفة\n━━━━━━━━━━━━━━\nشموع إنزو ما عم توصل.\n⏸️ الدخول موقّف لحتى ترجع — تأكدي إن SimpleBridge شغّال."
+                : "✅ MT5 X DIAB ┃ الشموع رجعت\n━━━━━━━━━━━━━━\nالعقل رجع يحلل طبيعي.",
+            );
           }
-        } catch (e) { console.error("candles watchdog", e); }
+        } catch (e) {
+          console.error("candles watchdog", e);
+        }
         const failed = results.filter((r) => r.status === "rejected").length;
         return Response.json({ ok: true, failed });
       },
