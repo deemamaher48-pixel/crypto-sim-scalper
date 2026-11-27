@@ -41,7 +41,7 @@ export const Route = createFileRoute("/api/public/mt5/status")({
           if (prevTickets.length) {
             const { data: cmds } = await db.from("mt5_commands").select("ticket,result")
               .eq("status", "executed").in("action", ["BUY", "SELL"]).like("comment", "brain%");
-            botTickets = new Set((cmds ?? []).map((c: any) => Number(c.result?.ticket ?? c.ticket)).filter((t) => t > 0 && prevTickets.includes(t)));
+            botTickets = new Set((cmds ?? []).map((c: any) => Number(c.result?.ticket ?? c.ticket)).filter((t: number) => t > 0 && prevTickets.includes(t)));
           }
           const botPrev = { ...prevPayload, positions: (prevPayload.positions ?? []).filter((x) => botTickets.has(Number(x.ticket))) };
           const msgs = closedTrades(botPrev as any, parsed.data as any);
