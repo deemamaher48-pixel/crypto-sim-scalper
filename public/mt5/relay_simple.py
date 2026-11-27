@@ -64,6 +64,7 @@ MAX_LOT = 1.50  # indices (US100/GER30) need 1.0 lot minimum at INZO
 SNAPSHOT = FILES / "snapshot.json"
 CANDLES = FILES / "candles.json"
 STALE_SEC = 90  # only a real freeze (90s+) counts as disconnected
+STATUS_INTERVAL_SEC = 1.0  # at most 60 status posts/minute; matches the server limit
 
 def ea_alive():
     try: return time.time() - SNAPSHOT.stat().st_mtime < STALE_SEC
@@ -231,12 +232,12 @@ def vps_loop():
 def main():
     FILES.mkdir(parents=True, exist_ok=True)
     done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {})
-    log.info("relay_simple start dry_run=%s files=%s", DRY, FILES)
+    log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, STATUS_INTERVAL_SEC)
     if not DRY: threading.Thread(target=vps_loop, daemon=True).start()  # maintenance never blocks trading loop
-    last_snap = 0; last_candles = 0
+    last_snap = time.monotonic() - STATUS_INTERVAL_SEC; last_candles = 0
     while True:
         try:
-            if time.time() - last_snap >= 3:  # live balance/positions; stale file = MT5 disconnected
+            if time.monotonic() - last_snap >= STATUS_INTERVAL_SEC:  # live balance/positions; stale file = MT5 disconnected
                 snap = jload(SNAPSHOT, None) if SNAPSHOT.exists() else None
                 if not ea_alive() or not isinstance(snap, dict):
                     snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
@@ -249,7 +250,7 @@ def main():
                     except OSError: pass
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
-                last_snap = time.time()
+                last_snap = time.monotonic()
             for cid, body in list(outbox.items()):  # retry unsent results
                 st, _ = api("POST", "/result", body)
                 if st in (200, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox); log.info("result %s -> %s", cid, st)

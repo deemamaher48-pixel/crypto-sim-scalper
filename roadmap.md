@@ -16,4 +16,6 @@
 - [x] VPS maintenance via relay: whitelisted health/logs/restart MT5/update EA from a Telegram server panel, with confirmation and no restart while a bot trade is open
 - [x] Owner installs the maintenance relay on the VPS — confirmed health task results
 - [x] Fix EA download 403 — two regression tests pass; corrected request downloads valid EA source with HTTP 200
-- [ ] Owner installs the corrected relay on the VPS and confirms Telegram EA update succeeds
+- [x] Owner installs the corrected relay on the VPS and confirms Telegram EA update succeeds
+- [x] Speed up relay account snapshots to one second without changing strategy, risk or EA timing; regression-test cadence and duplicate-command protection
+- [ ] Owner publishes and installs the one-second relay on the VPS; confirm fresh status cadence there
