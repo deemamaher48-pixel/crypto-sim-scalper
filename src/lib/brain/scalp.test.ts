@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { decideScalp, killzone, SCALP } from "./scalp";
+import type { Bar } from "./htf";
+
+const DAY = 20000 * 86400; // a UTC midnight
+const LONDON = DAY + 8 * 3600; // 08:00 UTC
+
+/** Rising zigzag (higher highs and higher lows) ending at `end`. */
+function zigzagUp(n: number, step: number, end: number, base: number): Bar[] {
+  const out: Bar[] = [];
+  for (let i = 0; i < n; i++) {
+    const wave = Math.sin(i / 2) * 3,
+      mid = base + i * 0.4 + wave;
+    out.push({ time: end - (n - i) * step, open: mid - 0.3, high: mid + 1, low: mid - 1, close: mid + 0.3 });
+  }
+  return out;
+}
+
+/** M5: range around 2000, then a sweep below the range low and a strong bullish close above structure. */
+function m5Sweep(end: number): Bar[] {
+  const bars: Bar[] = [];
+  for (let i = 0; i < 70; i++) {
+    const mid = 2000 + Math.sin(i / 1.5) * 0.5;
+    bars.push({ time: end - (75 - i) * 300, open: mid, high: mid + 1.2, low: mid - 1.2, close: mid + 0.1 });
+  }
+  const t = (j: number) => end - (5 - j) * 300;
+  bars.push({ time: t(0), open: 2000, high: 2000.2, low: 1998.0, close: 1998.6 }); // sweep
+  bars.push({ time: t(1), open: 1998, high: 1999.2, low: 1998.3, close: 1998.9 });
+  bars.push({ time: t(2), open: 1998.9, high: 1999.5, low: 1998.6, close: 1999.2 });
+  bars.push({ time: t(3), open: 1999.2, high: 2000, low: 1999, close: 1999.6 });
+  bars.push({ time: t(4), open: 1999.6, high: 2002.0, low: 1999.5, close: 2001.9 }); // MSS
+  return bars;
+}
+
+const base = (over: Partial<Parameters<typeof decideScalp>[0]> = {}) => ({
+  m5: m5Sweep(LONDON),
+  m15: [] as Bar[],
+  h1: zigzagUp(120, 3600, LONDON, 1900),
+  h4: [] as Bar[],
+  nowSec: LONDON,
+  balance: 1000,
+  tradesToday: 0,
+  lossesToday: 0,
+  symbol: "XAUUSD" as const,
+  ...over,
+});
+
+describe("MT5 X DIAB scalp rules", () => {
+  it("trades only in the London 07-10 and New York 12-15 UTC killzones", () => {
+    expect(killzone(DAY + 7 * 3600)).toBe("london");
+    expect(killzone(DAY + 10 * 3600)).toBeNull();
+    expect(killzone(DAY + 14 * 3600 + 3599)).toBe("ny");
+    expect(killzone(DAY + 15 * 3600)).toBeNull();
+    expect(decideScalp(base({ nowSec: DAY + 11 * 3600 })).signal).toBeNull();
+  });
+  it("takes a flexible long after a sweep and M5 structure break with the bias", () => {
+    const d = decideScalp(base());
+    expect(d.reason).toBe("ok");
+    expect(d.signal?.side).toBe("long");
+    expect(d.signal?.lot).toBe(0.01);
+  });
+  it("aims at least 2R and never risks more than 0.5% of the balance", () => {
+    const s = decideScalp(base()).signal!;
+    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
+    expect(s.riskUsd).toBeLessThanOrEqual(1000 * SCALP.riskPct);
+    expect(decideScalp(base({ balance: 200 })).signal).toBeNull();
+  });
+  it("never trades against the bias: a mirrored bearish pattern under a rising H1 gives no short", () => {
+    const flip = m5Sweep(LONDON).map((b) => ({ ...b, open: 4000 - b.open, close: 4000 - b.close, high: 4000 - b.low, low: 4000 - b.high }));
+    expect(decideScalp(base({ m5: flip })).signal).toBeNull();
+  });
+  it("one losing scalp stops scalping for the day; at most 2 scalps per symbol", () => {
+    expect(decideScalp(base({ lossesToday: 1 })).signal).toBeNull();
+    expect(decideScalp(base({ tradesToday: 2 })).signal).toBeNull();
+  });
+  it("silver needs broker contract data", () => {
+    expect(decideScalp(base({ symbol: "XAGUSD" })).signal).toBeNull();
+  });
+});

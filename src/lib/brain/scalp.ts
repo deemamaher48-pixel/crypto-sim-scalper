@@ -1,0 +1,194 @@
+// MT5 X DIAB Scalp (pure, metals): M5 entries inside London/NY killzones, always with the 4H (or 1H) bias.
+// Fully isolated from the swing engine: own lot (0.01), own risk budget, own daily limits.
+import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
+import type { BotSymbol } from "@/lib/symbol-config";
+import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "./htf";
+import { keyLevels } from "./confluence";
+
+export const SCALP = {
+  lot: 0.01,
+  riskPct: 0.005, // max loss per scalp: 0.5% of balance
+  maxPerDay: 2, // per symbol per UTC day
+  maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
+  minScore: 5,
+  minRR: 2,
+  slAtrMin: 0.6,
+  slAtrMax: 2,
+  entryWindowSec: 120, // act only in the first 2 min after an M5 close
+  sweepBars: 6,
+};
+
+export type ScalpSignal = {
+  side: Side;
+  entry: number;
+  stop: number;
+  target: number;
+  slPts: number;
+  lot: number;
+  riskUsd: number;
+  score: number;
+  barTime: number;
+  why: string[];
+};
+
+/** Scalp killzones (UTC): London 07-10, New York 12-15. */
+export function killzone(sec: number): "london" | "ny" | null {
+  const h = new Date(sec * 1000).getUTCHours();
+  return h >= 7 && h < 10 ? "london" : h >= 12 && h < 15 ? "ny" : null;
+}
+
+function h1Bias(h1: Bar[]): Side | null {
+  const { hi, lo } = swings(h1.slice(-60));
+  if (hi.length < 2 || lo.length < 2) return null;
+  const [a, b] = hi.slice(-2) as [number, number],
+    [c, d] = lo.slice(-2) as [number, number];
+  return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
+}
+
+/** Account-currency value of a 1.00 price move for one lot; broker data first, gold fallback only for gold. */
+export function valuePerLot(symbol: BotSymbol, instrument?: unknown): number | null {
+  if (validInstrument(instrument)) return instrument.tick_value_loss / instrument.tick_size;
+  return symbol === "XAUUSD" ? HTF.valuePerLotPt : null;
+}
+
+export function decideScalp(a: {
+  m5: Bar[]; // closed bars only
+  m15: Bar[];
+  h1: Bar[];
+  h4: Bar[];
+  nowSec: number;
+  balance: number;
+  tradesToday: number; // this symbol's scalp entries today
+  lossesToday: number; // all scalp losses today (both metals)
+  symbol: BotSymbol;
+  instrument?: BrokerInstrument;
+}): { signal: ScalpSignal | null; reason: string; score: number } {
+  const no = (reason: string, score = 0) => ({ signal: null, reason, score });
+  if (a.lossesToday >= SCALP.maxLossesPerDay) return no("خسارة سكالب اليوم — السكالب متوقف لبكرا");
+  if (a.tradesToday >= SCALP.maxPerDay) return no("وصلنا عدد صفقات السكالب اليوم");
+  const kz = killzone(a.nowSec);
+  if (!kz) return no("خارج أوقات السكالب (لندن 10–13 / نيويورك 15–18 دمشق)");
+  if (a.m5.length < 60 || a.h1.length < 60) return no("شموع 5د أو الساعة ما بتكفي");
+  const t4 = trend4h(a.h4),
+    hb = h1Bias(a.h1),
+    side = t4 ?? hb;
+  if (!side) return no("ما في اتجاه واضح على 4H أو 1H");
+  const d = side === "long" ? 1 : -1,
+    k = a.m5.at(-1)!,
+    atr = atrSeries(a.m5).at(-1)!,
+    why: string[] = [];
+  if (!(atr > 0)) return no("ATR غير صالح");
+  let score = 0;
+  if (t4) {
+    score += 2;
+    why.push(`📐 اتجاه 4H ${side === "long" ? "صاعد" : "هابط"} (+2)`);
+  } else {
+    score += 1;
+    why.push("📐 هيكل 1H بنفس الاتجاه (+1)");
+  }
+  // Liquidity: Asia / previous day (from M15) and the local M5 range before the sweep window.
+  const lv = keyLevels(a.m15, a.nowSec),
+    recent = a.m5.slice(-SCALP.sweepBars),
+    before = a.m5.slice(-36, -SCALP.sweepBars);
+  const levels: [string, number | undefined][] =
+    side === "long"
+      ? [
+          ["قاع آسيا", lv.asia?.lo],
+          ["قاع أمس", lv.prev?.lo],
+          ["قاع 5د", before.length ? Math.min(...before.map((x) => x.low)) : undefined],
+        ]
+      : [
+          ["قمة آسيا", lv.asia?.hi],
+          ["قمة أمس", lv.prev?.hi],
+          ["قمة 5د", before.length ? Math.max(...before.map((x) => x.high)) : undefined],
+        ];
+  const sweep = levels.find(
+    ([, l]) =>
+      l != null &&
+      (side === "long"
+        ? recent.some((b) => b.low < l) && k.close > l
+        : recent.some((b) => b.high > l) && k.close < l),
+  );
+  if (sweep) {
+    score += 3;
+    why.push(`🪤 سحب سيولة ${sweep[0]} (+3)`);
+  }
+  const sp = swingPts(a.m5.slice(-30, -1));
+  const ref = side === "long" ? sp.hi.at(-1) : sp.lo.at(-1);
+  const mss = !!ref && (k.close - ref.p) * d > 0;
+  if (mss) {
+    score += 2;
+    why.push(`💥 كسر هيكل 5د عند ${ref!.p} (+2)`);
+  }
+  let fvg = false;
+  for (let i = a.m5.length - 9; i < a.m5.length - 1 && i >= 2; i++) {
+    const x = a.m5[i - 2]!,
+      z = a.m5[i]!;
+    const g =
+      side === "long"
+        ? x.high < z.low
+          ? { bottom: x.high, top: z.low }
+          : null
+        : x.low > z.high
+          ? { bottom: z.high, top: x.low }
+          : null;
+    if (
+      g &&
+      (side === "long" ? k.low <= g.top && k.close > g.bottom : k.high >= g.bottom && k.close < g.top)
+    )
+      fvg = true;
+  }
+  if (fvg) {
+    score += 2;
+    why.push("🕳️ اختبار FVG على 5د (+2)");
+  }
+  const r = k.high - k.low,
+    firm = r > 0 && Math.abs(k.close - k.open) / r >= HTF.firmBody && (k.close - k.open) * d > 0;
+  if (firm) {
+    score += 1;
+    why.push("🕯️ شمعة 5د قوية (+1)");
+  }
+  why.push(`🕐 ${kz === "london" ? "لندن" : "نيويورك"}`);
+  if (!sweep && !mss) return no("ما في سحب سيولة ولا كسر هيكل على 5د", score);
+  if (score < SCALP.minScore) return no(`تقييم السكالب ${score}/${SCALP.minScore} ما بيكفي`, score);
+  if ((k.close - k.open) * d <= 0) return no("شمعة 5د الأخيرة عكس الاتجاه", score);
+  const silver = a.symbol === "XAGUSD";
+  if (silver && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5", score);
+  const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
+    tick = validInstrument(a.instrument) ? a.instrument.tick_size : 0.01,
+    round = (x: number) => +x.toFixed(digits);
+  const ext =
+    side === "long" ? Math.min(...recent.map((x) => x.low)) : Math.max(...recent.map((x) => x.high));
+  const entry = k.close;
+  let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
+  if (slPts > SCALP.slAtrMax * atr) return no("ستوب السكالب أبعد من اللازم", score);
+  const stop = round(
+    (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) * tick,
+  );
+  slPts = Math.abs(entry - stop);
+  const target = round(
+    entry + d * Math.ceil((SCALP.minRR * slPts) / tick) * tick,
+  );
+  const v = valuePerLot(a.symbol, a.instrument);
+  const riskUsd = v ? slPts * SCALP.lot * v : NaN;
+  if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
+  if (riskUsd > a.balance * SCALP.riskPct + 1e-9)
+    return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 0.5% من الرصيد`, score);
+  why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore})`);
+  return {
+    reason: "ok",
+    score,
+    signal: {
+      side,
+      entry,
+      stop,
+      target,
+      slPts: round(slPts),
+      lot: SCALP.lot,
+      riskUsd: +riskUsd.toFixed(2),
+      score,
+      barTime: k.time,
+      why,
+    },
+  };
+}

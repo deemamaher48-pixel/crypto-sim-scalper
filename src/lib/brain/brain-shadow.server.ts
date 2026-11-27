@@ -123,6 +123,7 @@ export async function brainShadowTick(db: any) {
         .select("id,symbol,side,type,entry,stop,target,sl_pts,lot,created_at,command_id")
         .eq("symbol", sym)
         .eq("execution_mode", mode)
+        .eq("strategy", "swing")
         .gte("created_at", state.started)
         .is("outcome", null);
       for (const s of open ?? []) {
@@ -274,6 +275,7 @@ export async function brainShadowTick(db: any) {
         .from("brain_signals")
         .select("id,symbol")
         .eq("execution_mode", mode)
+        .eq("strategy", "swing")
         .gte("created_at", state.started)
         .is("outcome", null);
       // Manual positions are ignored: only the bot's own unresolved signals block a new entry.
@@ -296,6 +298,7 @@ export async function brainShadowTick(db: any) {
         .select("id")
         .eq("symbol", sym)
         .eq("execution_mode", mode)
+        .eq("strategy", "swing")
         .gte(
           "created_at",
           new Date(Math.max(lastClose * 1000, Date.parse(state.started))).toISOString(),
@@ -314,6 +317,7 @@ export async function brainShadowTick(db: any) {
         .select("symbol,outcome,entry,stop,target,lot,resolved_at")
         .eq("symbol", sym)
         .eq("execution_mode", mode)
+        .eq("strategy", "swing")
         .gte("created_at", state.started)
         .not("outcome", "is", null);
       if (de) throw de;
@@ -335,6 +339,7 @@ export async function brainShadowTick(db: any) {
         .select("id", { count: "exact", head: true })
         .eq("symbol", sym)
         .eq("execution_mode", mode)
+        .eq("strategy", "swing")
         .gte("created_at", new Date(Math.max(dayStart, Date.parse(state.started))).toISOString());
       if (te) throw te;
       const stopped = (done ?? [])

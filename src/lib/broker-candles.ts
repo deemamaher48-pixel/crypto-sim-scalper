@@ -8,7 +8,7 @@ export type Kline = {
   volume: number;
 };
 
-const KEY: Record<string, string> = { "1m": "m1", "15m": "m15", "1h": "h1", "4h": "h4" };
+const KEY: Record<string, string> = { "1m": "m1", "5m": "m5", "15m": "m15", "1h": "h1", "4h": "h4" };
 
 export function parseBrokerCandles(
   payload: unknown,

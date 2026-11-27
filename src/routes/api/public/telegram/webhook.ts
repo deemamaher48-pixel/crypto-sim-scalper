@@ -162,10 +162,10 @@ async function healthText(db: any): Promise<string> {
           .startsWith("XAU"),
       ).length
     : 0;
-  const frames = (["15m", "1h", "4h"] as const)
+  const frames = (["5m", "15m", "1h", "4h"] as const)
     .map(
       (f) =>
-        `${f === "4h" ? "4H" : f === "1h" ? "1H" : "15M"} ${parseBrokerCandles(p, f, Date.now(), 180_000) ? "✅" : "⚠️"}`,
+        `${f === "4h" ? "4H" : f === "1h" ? "1H" : f === "5m" ? "5M" : "15M"} ${parseBrokerCandles(p, f, Date.now(), 180_000) ? "✅" : "⚠️"}`,
     )
     .join(" ┃ ");
   const mode = c?.emergency_stop

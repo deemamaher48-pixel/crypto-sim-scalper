@@ -103,6 +103,7 @@ export type Database = {
       }
       brain_signals: {
         Row: {
+          bar_time: number | null
           broker_ticket: number | null
           command_id: string | null
           created_at: string
@@ -118,12 +119,14 @@ export type Database = {
           side: string
           sl_pts: number
           stop: number
+          strategy: string
           symbol: string
           target: number
           type: string
           why: string
         }
         Insert: {
+          bar_time?: number | null
           broker_ticket?: number | null
           command_id?: string | null
           created_at?: string
@@ -139,12 +142,14 @@ export type Database = {
           side: string
           sl_pts: number
           stop: number
+          strategy?: string
           symbol: string
           target: number
           type: string
           why?: string
         }
         Update: {
+          bar_time?: number | null
           broker_ticket?: number | null
           command_id?: string | null
           created_at?: string
@@ -160,6 +165,7 @@ export type Database = {
           side?: string
           sl_pts?: number
           stop?: number
+          strategy?: string
           symbol?: string
           target?: number
           type?: string
@@ -239,6 +245,9 @@ export type Database = {
           nas_enabled: boolean
           nas_lot: number
           resume_pending: boolean
+          scalp_analysis_at: string | null
+          scalp_analysis_status: string | null
+          scalp_enabled: boolean
           silver_analysis_at: string | null
           silver_analysis_status: string | null
           silver_enabled: boolean
@@ -267,6 +276,9 @@ export type Database = {
           nas_enabled?: boolean
           nas_lot?: number
           resume_pending?: boolean
+          scalp_analysis_at?: string | null
+          scalp_analysis_status?: string | null
+          scalp_enabled?: boolean
           silver_analysis_at?: string | null
           silver_analysis_status?: string | null
           silver_enabled?: boolean
@@ -295,6 +307,9 @@ export type Database = {
           nas_enabled?: boolean
           nas_lot?: number
           resume_pending?: boolean
+          scalp_analysis_at?: string | null
+          scalp_analysis_status?: string | null
+          scalp_enabled?: boolean
           silver_analysis_at?: string | null
           silver_analysis_status?: string | null
           silver_enabled?: boolean
@@ -349,6 +364,7 @@ export type Database = {
           day: string
           profit: number
           session_started_at: string
+          strategy: string
           ticket: number
           updated_at: string
         }
@@ -356,6 +372,7 @@ export type Database = {
           day: string
           profit: number
           session_started_at: string
+          strategy?: string
           ticket: number
           updated_at?: string
         }
@@ -363,6 +380,7 @@ export type Database = {
           day?: string
           profit?: number
           session_started_at?: string
+          strategy?: string
           ticket?: number
           updated_at?: string
         }

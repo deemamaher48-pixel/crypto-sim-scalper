@@ -79,3 +79,13 @@ describe("Telegram controls (gold only)", () => {
     expect(state.commands.every((c) => c.action === action && c.ticket === 0 && c.status === "pending")).toBe(true);
   });
 });
+
+import { parseScalpSwitch } from "./mt5-telegram-controls";
+describe("scalp switch", () => {
+  it("accepts only explicit scalp on/off states", () => {
+    expect(parseScalpSwitch("scalp:1")).toBe(true);
+    expect(parseScalpSwitch("scalp:0")).toBe(false);
+    expect(parseScalpSwitch("scalp")).toBeNull();
+    expect(parseScalpSwitch("gold:1")).toBeNull();
+  });
+});

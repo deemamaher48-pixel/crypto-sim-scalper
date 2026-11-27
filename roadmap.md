@@ -29,3 +29,5 @@
 - [x] Owner installs the corrected relay on the VPS and confirms Telegram EA update succeeds
 - [x] Speed up relay account snapshots to one second without changing strategy, risk or EA timing; regression-test cadence and duplicate-command protection
 - [x] Owner installs updated relay and confirms fresh VPS status
+- [x] Isolated M5 scalp engine (gold+silver) with own switch, limits, risk and Telegram panel; EA v10 sends M5 and counts positions per strategy
+- [ ] Live scalp trade verification — waits on publish + EA update from Telegram + owner enabling scalp

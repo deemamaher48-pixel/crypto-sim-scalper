@@ -1,4 +1,4 @@
-// SimpleBridge v9 (gold only, SMC 4H/1H brain, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v10 (metals, swing SMC 4H/1H + isolated M5 scalp, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -8,7 +8,7 @@ CTrade trade;
 input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string SilverSymbol = "XAGUSD.INZO";
-input int    MaxPositions = 1;   // SMC: one gold position at a time
+input int    MaxPositions = 1;   // per strategy and symbol: one swing + one scalp at most
 input double BeLockPts = 0.2;     // break-even locks this profit (price units)
 input double MaxSpreadPts = 0.4;  // skip new entries when spread is wider
 
@@ -62,10 +62,16 @@ void Reply(string id, bool ok, ulong ticket, double price, string err) {
    FileClose(h);
 }
 
-// Counts only bot positions (comment starts with "brain"); manual trades never block bot entries.
-int CountOn(string sym) {
+// Counts only bot positions of the same strategy: "brain scalp..." = scalp, other "brain..." = swing.
+// Manual trades never block bot entries, and swing/scalp never block each other.
+int CountOn(string sym, bool scalp) {
    int n = 0;
-   for (int i = PositionsTotal() - 1; i >= 0; i--) if (PositionGetSymbol(i) == sym && StringFind(PositionGetString(POSITION_COMMENT), "brain") == 0) n++;
+   for (int i = PositionsTotal() - 1; i >= 0; i--) {
+      if (PositionGetSymbol(i) != sym) continue;
+      string c = PositionGetString(POSITION_COMMENT);
+      if (StringFind(c, "brain") != 0) continue;
+      if ((StringFind(c, "brain scalp") == 0) == scalp) n++;
+   }
    return n;
 }
 
@@ -143,7 +149,7 @@ string CandleFrames(string sy, long off) {
    long stamp = 0;
    if (SymbolInfoTick(sy, quote) && quote.time > 0 && TimeTradeServer() - quote.time >= 0 && TimeTradeServer() - quote.time <= 60)
       stamp = (long)TimeGMT() * 1000;
-   return "{\"candles_at\":" + IntegerToString(stamp) + ",\"m1\":[" + RatesJson(sy, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(sy, PERIOD_M15, 200, off) +
+   return "{\"candles_at\":" + IntegerToString(stamp) + ",\"m1\":[" + RatesJson(sy, PERIOD_M1, 120, off) + "],\"m5\":[" + RatesJson(sy, PERIOD_M5, 150, off) + "],\"m15\":[" + RatesJson(sy, PERIOD_M15, 200, off) +
           "],\"h1\":[" + RatesJson(sy, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(sy, PERIOD_H4, 200, off) + "]}";
 }
 void WriteCandles() {
@@ -182,7 +188,7 @@ void Handle(string file) {
    if (act == "BUY" || act == "SELL") {
       if (sym == SilverSymbol && MathAbs(lot - 0.01) > 0.00000001) { Reply(id, false, 0, 0, "silver_lot_required_001"); return; }
       if (lot <= 0 || lot > MaxLot) { Reply(id, false, 0, 0, "risk_rules_lot"); return; }
-      if (CountOn(sym) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
+      if (CountOn(sym, StringFind(cmt, "brain scalp") == 0) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
       if (spr > MaxSpreadPts) { Reply(id, false, 0, 0, "spread_wide"); return; }

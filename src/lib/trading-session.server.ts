@@ -15,15 +15,19 @@ export async function recordSessionDeals(db: any, payload: any) {
   if (!c.trading_started_at) return;
   const { data: cmds, error: ce } = await db
     .from("mt5_commands")
-    .select("result,ticket")
+    .select("result,ticket,comment")
     .in("symbol", [...BOT_SYMBOLS])
     .eq("status", "executed")
     .in("action", ["BUY", "SELL"])
     .gte("created_at", c.trading_started_at);
   if (ce) throw ce;
-  const tickets = (cmds ?? [])
-    .map((x: any) => Number(x.result?.ticket ?? x.ticket))
-    .filter((x: number) => x > 0);
+  // Scalp tickets carry "brain scalp" comments; their P&L stays out of the swing brakes.
+  const strategyOf = new Map<number, "swing" | "scalp">();
+  for (const x of cmds ?? []) {
+    const t = Number(x.result?.ticket ?? x.ticket);
+    if (t > 0) strategyOf.set(t, String(x.comment ?? "").startsWith("brain scalp") ? "scalp" : "swing");
+  }
+  const tickets = [...strategyOf.keys()];
   const { data: prior, error: priorError } = await db
     .from("mt5_trade_pnl")
     .select("ticket,day")
@@ -35,6 +39,7 @@ export async function recordSessionDeals(db: any, payload: any) {
   // EA reports closed positions. Replayed snapshots across midnight must not count a ticket twice.
   const rows = confirmedDeals(payload.deals, tickets).map((x) => ({
     ...x,
+    strategy: strategyOf.get(x.ticket) ?? "swing",
     session_started_at: c.trading_started_at,
     day: days.get(x.ticket) ?? new Date().toISOString().slice(0, 10),
     updated_at: new Date().toISOString(),
@@ -58,12 +63,17 @@ export async function tradingState(db: any, symbol: BotSymbol = "XAUUSD") {
     now = Date.now();
   const [{ data: rows, error: re }, { data: done, error: de }] = started
     ? await Promise.all([
-        db.from("mt5_trade_pnl").select("day,profit").eq("session_started_at", started),
+        db
+          .from("mt5_trade_pnl")
+          .select("day,profit")
+          .eq("session_started_at", started)
+          .eq("strategy", "swing"),
         db
           .from("brain_signals")
           .select("realized_pnl,resolved_at")
           .eq("symbol", symbol)
           .eq("execution_mode", "live")
+          .eq("strategy", "swing")
           .gte("created_at", started)
           .not("resolved_at", "is", null)
           .not("realized_pnl", "is", null)
