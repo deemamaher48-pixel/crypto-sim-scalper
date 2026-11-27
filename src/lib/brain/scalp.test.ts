@@ -77,7 +77,7 @@ describe("MT5 X DIAB scalp rules", () => {
     const s = decideScalp(base()).signal!;
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
     expect(s.riskUsd).toBeLessThanOrEqual(1000 * SCALP.riskPct);
-    expect(decideScalp(base({ balance: 200 })).signal).toBeNull();
+    expect(decideScalp(base({ balance: 100 })).signal).toBeNull();
   });
   it("never trades against the bias: a mirrored bearish pattern under a rising H1 gives no short", () => {
     const flip = m5Sweep(LONDON).map((b) => ({

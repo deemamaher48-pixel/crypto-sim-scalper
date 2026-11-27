@@ -204,7 +204,7 @@ void Handle(string file) {
       if (sl <= 0) { Reply(id, false, 0, 0, "sl_required"); return; }
       if (sym == SilverSymbol) {
          double loss = 0;
-         if (!OrderCalcProfit(buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, sym, lot, px, sl, loss) || MathAbs(loss) > AccountInfoDouble(ACCOUNT_BALANCE) * 0.02) {
+         if (!OrderCalcProfit(buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, sym, lot, px, sl, loss) || MathAbs(loss) > AccountInfoDouble(ACCOUNT_BALANCE) * 0.04) {
             Reply(id, false, 0, 0, "silver_risk_over_budget"); return;
          }
       }

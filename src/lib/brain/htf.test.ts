@@ -114,3 +114,13 @@ describe("MT5 X DIAB v2 rules", () => {
     ).toBe("win");
   });
 });
+
+import { outcomeOfPnl as oop } from "./htf";
+describe("secured trades", () => {
+  it("a breakeven close is neither a loss nor a win", () => {
+    expect(oop(-0.4)).toBe("closed");
+    expect(oop(0.6)).toBe("closed");
+    expect(oop(-6.45)).toBe("loss");
+    expect(oop(9)).toBe("win");
+  });
+});

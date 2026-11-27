@@ -1,3 +1,4 @@
+import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB SMC runner (metals): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
 import { htfBreakEven, htfPartialLot, htfTrail, shadowOutcome, HTF } from "@/lib/brain/htf";
@@ -163,7 +164,7 @@ export async function brainShadowTick(db: any) {
             .from("brain_signals")
             .update({ broker_ticket: ticket, realized_pnl: profit })
             .eq("id", s.id);
-          o = profit > 0 ? "win" : profit < 0 ? "loss" : "closed";
+          o = outcomeOfPnl(profit);
         } else {
           const after = m15.filter((b) => b.time * 1000 > new Date(s.created_at).getTime());
           o = shadowOutcome(
@@ -336,6 +337,7 @@ export async function brainShadowTick(db: any) {
         .eq("symbol", sym)
         .eq("execution_mode", mode)
         .eq("strategy", "swing")
+        .or("outcome.is.null,outcome.in.(win,loss)")
         .gte("created_at", new Date(Math.max(dayStart, Date.parse(state.started))).toISOString());
       if (te) throw te;
       const stopped = (done ?? [])

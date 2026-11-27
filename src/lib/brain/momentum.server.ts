@@ -1,3 +1,4 @@
+import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
 import { decideMomentum, MOMENTUM } from "@/lib/brain/momentum";
@@ -98,7 +99,7 @@ export async function momentumTick(db: any) {
             .eq("ticket", ticket);
           if (!rows?.length) continue;
           pnl = +rows.reduce((n: number, x: any) => n + Number(x.profit), 0).toFixed(2);
-          o = pnl > 0 ? "win" : pnl < 0 ? "loss" : "closed";
+          o = outcomeOfPnl(pnl);
         }
       } else if (fr) {
         o = shadowOutcome(
@@ -224,9 +225,9 @@ export async function momentumTick(db: any) {
     const { data: today, error: te } = await moms().gte("created_at", dayStart);
     if (te) throw te;
     const tradesToday = (today ?? []).filter(
-      (x: any) => x.symbol === sym && x.outcome !== "rejected",
+      (x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed",
     ).length;
-    const lossesToday = (today ?? []).filter((x: any) => x.outcome === "loss").length;
+    const lossesToday = (today ?? []).filter((x: any) => x.symbol === sym && x.outcome === "loss").length;
     const d = decideMomentum({
       m15: fr.m15,
       h4: fr.h4,

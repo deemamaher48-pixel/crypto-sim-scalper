@@ -8,7 +8,7 @@ import { keyLevels } from "./confluence";
 export const SCALP = {
   lot: 0.01,
   maxLot: 0.02, // 0.02 when the 2% budget allows it, so 0.01 can close at +1R (TP1)
-  riskPct: 0.02, // max loss per scalp: 2% of balance (lets 0.02 lot fit so TP1 can close 0.01)
+  riskPct: 0.04, // max loss per scalp: 4% of balance (owner choice)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
   minScore: 5,

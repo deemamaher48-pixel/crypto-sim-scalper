@@ -1,3 +1,4 @@
+import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
 // switch (scalp_enabled), own limits and P&L; it never reads or blocks swing positions, and swing never blocks it.
 import { decideScalp, SCALP } from "@/lib/brain/scalp";
@@ -99,7 +100,7 @@ export async function scalpTick(db: any) {
             .eq("ticket", ticket);
           if (!rows?.length) continue;
           pnl = +rows.reduce((n: number, x: any) => n + Number(x.profit), 0).toFixed(2);
-          o = pnl > 0 ? "win" : pnl < 0 ? "loss" : "closed";
+          o = outcomeOfPnl(pnl);
         }
       } else if (fr) {
         o = shadowOutcome(
@@ -225,9 +226,9 @@ export async function scalpTick(db: any) {
     const { data: today, error: te } = await scalps().gte("created_at", dayStart);
     if (te) throw te;
     const tradesToday = (today ?? []).filter(
-      (x: any) => x.symbol === sym && x.outcome !== "rejected",
+      (x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed",
     ).length;
-    const lossesToday = (today ?? []).filter((x: any) => x.outcome === "loss").length;
+    const lossesToday = (today ?? []).filter((x: any) => x.symbol === sym && x.outcome === "loss").length;
     const d = decideScalp({
       ...fr,
       nowSec,

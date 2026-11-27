@@ -9,7 +9,7 @@ import { fitLot, killzone, valuePerLot } from "./scalp";
 export const MOMENTUM = {
   lot: 0.01,
   maxLot: 0.02,
-  riskPct: 0.02,
+  riskPct: 0.04,
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1,
   rangeAtr: 2, // breakout candle range ≥ 2× M15 ATR
