@@ -1,4 +1,4 @@
-// SimpleBridge v10 (metals, swing SMC 4H/1H + isolated M5 scalp, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v11 (metals, swing SMC 4H/1H + isolated M5 scalp + isolated M15 momentum, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -8,7 +8,7 @@ CTrade trade;
 input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string SilverSymbol = "XAGUSD.INZO";
-input int    MaxPositions = 1;   // per strategy and symbol: one swing + one scalp at most
+input int    MaxPositions = 1;   // per strategy and symbol: one swing + one scalp + one momentum at most
 input double BeLockPts = 0.2;     // break-even locks this profit (price units)
 input double MaxSpreadPts = 0.4;  // skip new entries when spread is wider
 
@@ -62,15 +62,21 @@ void Reply(string id, bool ok, ulong ticket, double price, string err) {
    FileClose(h);
 }
 
-// Counts only bot positions of the same strategy: "brain scalp..." = scalp, other "brain..." = swing.
-// Manual trades never block bot entries, and swing/scalp never block each other.
-int CountOn(string sym, bool scalp) {
+// Bot strategy of a comment: 1 = "brain scalp...", 2 = "brain mom...", 0 = other "brain..." (swing).
+int StrategyOf(string c) {
+   if (StringFind(c, "brain scalp") == 0) return 1;
+   if (StringFind(c, "brain mom") == 0) return 2;
+   return 0;
+}
+// Counts only bot positions of the same strategy. Manual trades never block bot entries,
+// and swing/scalp/momentum never block each other.
+int CountOn(string sym, int strat) {
    int n = 0;
    for (int i = PositionsTotal() - 1; i >= 0; i--) {
       if (PositionGetSymbol(i) != sym) continue;
       string c = PositionGetString(POSITION_COMMENT);
       if (StringFind(c, "brain") != 0) continue;
-      if ((StringFind(c, "brain scalp") == 0) == scalp) n++;
+      if (StrategyOf(c) == strat) n++;
    }
    return n;
 }
@@ -188,7 +194,7 @@ void Handle(string file) {
    if (act == "BUY" || act == "SELL") {
       if (sym == SilverSymbol && MathAbs(lot - 0.01) > 0.00000001) { Reply(id, false, 0, 0, "silver_lot_required_001"); return; }
       if (lot <= 0 || lot > MaxLot) { Reply(id, false, 0, 0, "risk_rules_lot"); return; }
-      if (CountOn(sym, StringFind(cmt, "brain scalp") == 0) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
+      if (CountOn(sym, StrategyOf(cmt)) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
       if (spr > MaxSpreadPts) { Reply(id, false, 0, 0, "spread_wide"); return; }

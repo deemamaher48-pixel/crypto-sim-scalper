@@ -242,6 +242,9 @@ export type Database = {
           lot: number
           max_lot: number
           max_per_day: number
+          momentum_analysis_at: string | null
+          momentum_analysis_status: string | null
+          momentum_enabled: boolean
           nas_enabled: boolean
           nas_lot: number
           resume_pending: boolean
@@ -273,6 +276,9 @@ export type Database = {
           lot?: number
           max_lot?: number
           max_per_day?: number
+          momentum_analysis_at?: string | null
+          momentum_analysis_status?: string | null
+          momentum_enabled?: boolean
           nas_enabled?: boolean
           nas_lot?: number
           resume_pending?: boolean
@@ -304,6 +310,9 @@ export type Database = {
           lot?: number
           max_lot?: number
           max_per_day?: number
+          momentum_analysis_at?: string | null
+          momentum_analysis_status?: string | null
+          momentum_enabled?: boolean
           nas_enabled?: boolean
           nas_lot?: number
           resume_pending?: boolean

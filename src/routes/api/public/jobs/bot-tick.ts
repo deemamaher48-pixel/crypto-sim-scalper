@@ -12,8 +12,13 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         // MT5 X DIAB is the only entry system; the old TURBO/SWING engines and AI roadmap no longer run.
         const { brainShadowTick } = await import("@/lib/brain/brain-shadow.server");
         const { scalpTick } = await import("@/lib/brain/scalp.server");
-        // Swing and scalp run independently: one failing never stops the other.
-        const results = await Promise.allSettled([brainShadowTick(supabaseAdmin), scalpTick(supabaseAdmin)]);
+        const { momentumTick } = await import("@/lib/brain/momentum.server");
+        // Swing, scalp and momentum run independently: one failing never stops the others.
+        const results = await Promise.allSettled([
+          brainShadowTick(supabaseAdmin),
+          scalpTick(supabaseAdmin),
+          momentumTick(supabaseAdmin),
+        ]);
         // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
         try {
           const { data: st } = await supabaseAdmin.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();

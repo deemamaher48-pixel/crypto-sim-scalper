@@ -1,7 +1,8 @@
 // Telegram owner panel (metals, SMC): queues commands into mt5_commands; the brain manages its own lot and stops.
 import { SYMBOL_LABEL, BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
-import { parseGoldSwitch, parseScalpSwitch, parseSilverSwitch } from "@/lib/mt5-telegram-controls";
+import { parseGoldSwitch, parseMomentumSwitch, parseScalpSwitch, parseSilverSwitch } from "@/lib/mt5-telegram-controls";
 import { SCALP } from "@/lib/brain/scalp";
+import { MOMENTUM } from "@/lib/brain/momentum";
 import { HTF } from "@/lib/brain/htf";
 import { tradingState } from "@/lib/trading-session.server";
 import { VPS_NEEDS_CONFIRM, VPS_TASK_AR, isVpsTask, type VpsTask } from "@/lib/vps-tasks";
@@ -40,6 +41,7 @@ async function control() {
     gold_enabled: boolean;
     silver_enabled: boolean;
     scalp_enabled: boolean;
+    momentum_enabled: boolean;
   };
 }
 
@@ -79,6 +81,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
         .eq("status", "executed")
         .like("comment", "brain%")
         .not("comment", "like", "brain scalp%")
+        .not("comment", "like", "brain mom%")
         .gte("created_at", start),
     ),
   );
@@ -90,6 +93,15 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     .like("comment", "brain scalp%")
     .gte("created_at", start);
   if (scErr) throw new Error("تعذّر قراءة صفقات السكالب المؤكدة");
+  const { count: momCount, error: moErr } = await d
+    .from("mt5_commands")
+    .select("id", { count: "exact", head: true })
+    .in("action", ["BUY", "SELL"])
+    .eq("status", "executed")
+    .like("comment", "brain mom%")
+    .gte("created_at", start);
+  if (moErr) throw new Error("تعذّر قراءة صفقات الانفجار المؤكدة");
+  const momLine = (c.momentum_analysis_status ?? "بانتظار أول فحص").split("\n").map((x: string) => html(x));
   const scalpLine = (c.scalp_analysis_status ?? "بانتظار أول فحص").split("\n").map((x: string) => html(x));
   if (counts.some((r) => r.error)) throw new Error("تعذّر قراءة صفقات اليوم المؤكدة");
   const goldCount = counts[0]?.count ?? 0,
@@ -128,6 +140,10 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     `⚡ <b>السكالب M5</b> · مستقل · 0.01 لوت · ${c.scalp_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
     ...(c.scalp_enabled ? scalpLine : []),
     `${Array.from({ length: SCALP.maxPerDay * 2 }, (_, i) => (i < (scalpCount ?? 0) ? "🟦" : "⬜️")).join("")}  <b>${scalpCount ?? 0}/${SCALP.maxPerDay * 2}</b> · سكالب اليوم`,
+    "",
+    `🚀 <b>الانفجارات M15</b> · مستقل · 0.01 لوت · ${c.momentum_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+    ...(c.momentum_enabled ? momLine : []),
+    `${Array.from({ length: MOMENTUM.maxPerDay * 2 }, (_, i) => (i < (momCount ?? 0) ? "🟧" : "⬜️")).join("")}  <b>${momCount ?? 0}/${MOMENTUM.maxPerDay * 2}</b> · انفجارات اليوم`,
     "",
     "💼 <b>الحساب</b>",
     `الرصيد  <b>${bal}</b>`,
@@ -201,6 +217,12 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
       `سحب سيولة / كسر هيكل 5د · مع اتجاه 4H/1H فقط`,
       `مخاطرة ≤${SCALP.riskPct * 100}% · هدف ${SCALP.minRR}R · تعادل عند +1R`,
       `حد ${SCALP.maxPerDay} لكل رمز يومياً · خسارة وحدة توقفه لليوم`,
+      LINE,
+      "🚀 الانفجارات M15 (مستقلة تماماً)",
+      `شمعة ≥${MOMENTUM.rangeAtr}× ATR بجسم ≥${MOMENTUM.minBody * 100}% تكسر قمة/قاع أمس أو آسيا أو النطاق`,
+      "لندن / نيويورك · ما بتعاكس اتجاه 4H الواضح",
+      `ستوب نص جسم الشمعة · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف ${MOMENTUM.minRR}R · تعادل عند +1R`,
+      `حد ${MOMENTUM.maxPerDay} لكل رمز يومياً · خسارة وحدة توقفها لليوم`,
       LINE,
       "آخر إشارة",
       sig
@@ -279,6 +301,18 @@ export async function mt5Action(a: string): Promise<Panel> {
   const d = await db();
   const now = new Date().toISOString();
   const [k, v] = a.split(":");
+  if (k === "mom") {
+    const enabled = parseMomentumSwitch(a);
+    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");
+    const { data, error } = await d
+      .from("mt5_control")
+      .update({ momentum_enabled: enabled, updated_at: now })
+      .eq("id", 1)
+      .select("momentum_enabled")
+      .single();
+    if (error || data?.momentum_enabled !== enabled) throw new Error("ما انحفظ تغيير الانفجارات");
+    return mt5Panel(enabled ? "🚀 الانفجارات ✅ تم تفعيلها (مستقلة)" : "🚀 الانفجارات ⏸️ تم إيقافها — باقي الأنظمة ما تأثرت");
+  }
   if (k === "scalp") {
     const enabled = parseScalpSwitch(a);
     if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");
@@ -311,7 +345,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "settings") {
     const c = await control();
     return {
-      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · لوت 0.01\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
+      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · لوت 0.01\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالانفجارات M15: ${c.momentum_enabled ? "شغّالة" : "مطفية"} · مستقلة\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
       kb: [
         [
           {
@@ -332,6 +366,13 @@ export async function mt5Action(a: string): Promise<Panel> {
             text: c.scalp_enabled ? "⏸ إيقاف السكالب" : "⚡ تفعيل السكالب",
             style: c.scalp_enabled ? "danger" : "success",
             callback_data: `mt5:scalp:${c.scalp_enabled ? "0" : "1"}`,
+          },
+        ],
+        [
+          {
+            text: c.momentum_enabled ? "⏸ إيقاف الانفجارات" : "🚀 تفعيل الانفجارات",
+            style: c.momentum_enabled ? "danger" : "success",
+            callback_data: `mt5:mom:${c.momentum_enabled ? "0" : "1"}`,
           },
         ],
         [

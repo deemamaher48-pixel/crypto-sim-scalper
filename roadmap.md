@@ -31,3 +31,5 @@
 - [x] Owner installs updated relay and confirms fresh VPS status
 - [x] Isolated M5 scalp engine (gold+silver) with own switch, limits, risk and Telegram panel; EA v10 sends M5 and counts positions per strategy
 - [ ] Live scalp trade verification — waits on publish + EA update from Telegram + owner enabling scalp
+- [x] Isolated M15 momentum (breakout) silo with own quota, risk, switch, Telegram counter; EA v11 counts it separately
+- [ ] Owner publishes, updates EA to v11 from Telegram, then enables momentum from Telegram settings

@@ -1,3 +1,4 @@
+import { strategyOfComment } from "@/lib/mt5-telegram-controls";
 import { BOT_SYMBOLS, SYMBOL_LABEL, enabledField, type BotSymbol } from "./symbol-config";
 import { validInstrument } from "./silver-risk";
 import { confirmedDeals, sessionBrake, BRAKE_TEXT } from "./trading-session";
@@ -21,11 +22,11 @@ export async function recordSessionDeals(db: any, payload: any) {
     .in("action", ["BUY", "SELL"])
     .gte("created_at", c.trading_started_at);
   if (ce) throw ce;
-  // Scalp tickets carry "brain scalp" comments; their P&L stays out of the swing brakes.
-  const strategyOf = new Map<number, "swing" | "scalp">();
+  // Scalp/momentum tickets carry "brain scalp"/"brain mom" comments; their P&L stays out of the swing brakes.
+  const strategyOf = new Map<number, "swing" | "scalp" | "momentum">();
   for (const x of cmds ?? []) {
     const t = Number(x.result?.ticket ?? x.ticket);
-    if (t > 0) strategyOf.set(t, String(x.comment ?? "").startsWith("brain scalp") ? "scalp" : "swing");
+    if (t > 0) strategyOf.set(t, strategyOfComment(String(x.comment ?? "")));
   }
   const tickets = [...strategyOf.keys()];
   const { data: prior, error: priorError } = await db

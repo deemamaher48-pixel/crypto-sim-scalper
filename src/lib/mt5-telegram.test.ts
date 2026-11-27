@@ -89,3 +89,16 @@ describe("scalp switch", () => {
     expect(parseScalpSwitch("gold:1")).toBeNull();
   });
 });
+import { parseMomentumSwitch, strategyOfComment } from "./mt5-telegram-controls";
+describe("momentum silo", () => {
+  it("accepts only explicit momentum on/off states", () => {
+    expect(parseMomentumSwitch("mom:1")).toBe(true);
+    expect(parseMomentumSwitch("mom:0")).toBe(false);
+    expect(parseMomentumSwitch("scalp:1")).toBeNull();
+  });
+  it("attributes each bot comment to its own strategy", () => {
+    expect(strategyOfComment("brain mom 2.75:5.5")).toBe("momentum");
+    expect(strategyOfComment("brain scalp 1:2")).toBe("scalp");
+    expect(strategyOfComment("brain 10:20")).toBe("swing");
+  });
+});
