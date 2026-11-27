@@ -32,3 +32,4 @@
 - Relay self-updates use fixed public assets, syntax validation and a detached rollback supervisor; success requires a fresh cloud status response, and MT5 itself is never restarted.
 
 - Metals share account loss brakes but keep per-symbol candles, cooldowns, hourly reservations and controls; silver sizing requires broker tick metadata and a second EA-side risk check to prevent gold contract assumptions.
+- Telegram close alerts come only from bot-opened tickets (executed "brain" commands); manual MT5 trades are ignored everywhere — owner trades them independently.

@@ -34,7 +34,17 @@ export const Route = createFileRoute("/api/public/mt5/status")({
         const { recordSessionDeals } = await import("@/lib/trading-session.server");
         await recordSessionDeals(db, next);
         if (parsed.data.connected !== false && Array.isArray(parsed.data.positions)) {
-          const msgs = closedTrades(prev?.payload as any, parsed.data as any);
+          // Manual trades are invisible: only tickets the bot itself opened may produce close alerts.
+          const prevPayload = (prev?.payload ?? {}) as { positions?: { ticket?: unknown }[] };
+          const prevTickets = (prevPayload.positions ?? []).map((x) => Number(x.ticket)).filter((t) => t > 0);
+          let botTickets = new Set<number>();
+          if (prevTickets.length) {
+            const { data: cmds } = await db.from("mt5_commands").select("ticket,result")
+              .eq("status", "executed").in("action", ["BUY", "SELL"]).like("comment", "brain%");
+            botTickets = new Set((cmds ?? []).map((c: any) => Number(c.result?.ticket ?? c.ticket)).filter((t) => t > 0 && prevTickets.includes(t)));
+          }
+          const botPrev = { ...prevPayload, positions: (prevPayload.positions ?? []).filter((x) => botTickets.has(Number(x.ticket))) };
+          const msgs = closedTrades(botPrev as any, parsed.data as any);
           for (const m of msgs) { try { await notifyOwners(m); } catch (e) { console.error("close notify", e); } }
         }
         return Response.json({ ok: true });
