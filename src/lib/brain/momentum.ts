@@ -19,6 +19,10 @@ export const MOMENTUM = {
   slAtrMin: 0.5,
   slAtrMax: 2.5,
   minRR: 2,
+  newsAtr: 2.5, // news spike candle ≥ 2.5× ATR
+  boxBars: 24, // 6h M15 range
+  boxMinAtr: 2,
+  boxMaxAtr: 8,
   entryWindowSec: 180, // act only in the first 3 min after an M15 close
 };
 
@@ -27,7 +31,7 @@ export type MomentumSignal = {
   lot: number; riskUsd: number; score: number; barTime: number; why: string[];
 };
 
-export function decideMomentum(a: {
+type MomArgs = {
   m15: Bar[]; // closed bars only
   h4: Bar[];
   nowSec: number;
@@ -36,7 +40,10 @@ export function decideMomentum(a: {
   lossesToday: number; // all momentum losses today
   symbol: BotSymbol;
   instrument?: BrokerInstrument;
-}): { signal: MomentumSignal | null; reason: string; score: number } {
+};
+type Decision = { signal: MomentumSignal | null; reason: string; score: number };
+
+function decideBreakout(a: MomArgs): Decision {
   const no = (reason: string, score = 0) => ({ signal: null, reason, score });
   if (a.lossesToday >= MOMENTUM.maxLossesPerDay) return no("خسارة انفجار اليوم — متوقف لبكرا");
   if (a.tradesToday >= MOMENTUM.maxPerDay) return no("وصلنا عدد صفقات الانفجار اليوم");
@@ -93,4 +100,73 @@ export function decideMomentum(a: {
     score,
     signal: { side, entry, stop, target, slPts: round(slPts), lot: MOMENTUM.lot, riskUsd: +riskUsd.toFixed(2), score, barTime: k.time, why },
   };
+}
+
+/** Shared sizing for the reversal and range models: same lot, ≤1% risk, ≥2R, broker tick rounding. */
+function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: number | null, score: number, why: string[]): Decision {
+  const no = (reason: string) => ({ signal: null, reason, score });
+  if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5");
+  const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
+    tick = validInstrument(a.instrument) ? a.instrument.tick_size : 0.01,
+    round = (x: number) => +x.toFixed(digits),
+    d = side === "long" ? 1 : -1,
+    entry = a.m15.at(-1)!.close;
+  slPts = Math.max(slPts, MOMENTUM.slAtrMin * atr);
+  if (slPts > MOMENTUM.slAtrMax * atr) return no("الستوب أبعد من اللازم");
+  const stop = round((side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) * tick);
+  slPts = Math.abs(entry - stop);
+  const minT = entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick;
+  if (target != null && (target - minT) * d < 0) return no("الهدف أقل من 2R");
+  const v = valuePerLot(a.symbol, a.instrument);
+  const riskUsd = v ? slPts * MOMENTUM.lot * v : NaN;
+  if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
+  if (riskUsd > a.balance * MOMENTUM.riskPct + 1e-9) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`);
+  return {
+    reason: "ok", score,
+    signal: { side, entry, stop, target: round(target ?? minT), slPts: round(slPts), lot: MOMENTUM.lot, riskUsd: +riskUsd.toFixed(2), score, barTime: a.m15.at(-1)!.time, why },
+  };
+}
+
+/** News spike reversal: a spike AGAINST a clear 4H trend that the next candle rejects → re-join the 4H trend. */
+export function newsReversal(a: MomArgs): Decision | null {
+  const t4 = trend4h(a.h4);
+  if (!t4 || a.m15.length < 40) return null;
+  const p = a.m15.at(-2)!, k = a.m15.at(-1)!,
+    atr = atrSeries(a.m15.slice(0, -2)).at(-1)!,
+    d = t4 === "long" ? 1 : -1;
+  if (!(atr > 0) || p.high - p.low < MOMENTUM.newsAtr * atr || (p.close - p.open) * d >= 0) return null;
+  const half = (p.open + p.close) / 2;
+  if ((k.close - k.open) * d <= 0 || (k.close - half) * d <= 0) return null;
+  const ext = t4 === "long" ? Math.min(p.low, k.low) : Math.max(p.high, k.high);
+  return sized(a, t4, Math.abs(k.close - ext) + 0.1 * atr, atr, null, 4, [
+    `📰 شمعة خبر ${((p.high - p.low) / atr).toFixed(1)}× ATR عكس اتجاه 4H`,
+    "↩️ ارتداد رجّع أكتر من نص الشمعة — دخول مع اتجاه 4H",
+  ]);
+}
+
+/** Range bounce: only when 4H has NO clear trend; fake break of a range edge that closes back inside. */
+export function rangeBounce(a: MomArgs): Decision | null {
+  if (trend4h(a.h4) || a.m15.length < 40) return null;
+  const k = a.m15.at(-1)!, box = a.m15.slice(-1 - MOMENTUM.boxBars, -1),
+    atr = atrSeries(a.m15.slice(0, -1)).at(-1)!,
+    hi = Math.max(...box.map((x) => x.high)), lo = Math.min(...box.map((x) => x.low)), w = hi - lo;
+  if (!(atr > 0) || w < MOMENTUM.boxMinAtr * atr || w > MOMENTUM.boxMaxAtr * atr) return null;
+  let side: Side | null = null;
+  if (k.low < lo && k.close > lo && k.close > k.open && k.close < lo + w * 0.35) side = "long";
+  else if (k.high > hi && k.close < hi && k.close < k.open && k.close > hi - w * 0.35) side = "short";
+  if (!side) return null;
+  const ext = side === "long" ? k.low : k.high,
+    target = side === "long" ? hi - 0.1 * atr : lo + 0.1 * atr;
+  return sized(a, side, Math.abs(k.close - ext) + 0.1 * atr, atr, target, 3, [
+    `📦 نطاق عرضي ${w.toFixed(2)} (4H محايد)`,
+    `🪤 كسر كاذب ${side === "long" ? "للقاع" : "للقمة"} ورجوع جوّا — الهدف الحد المقابل`,
+  ]);
+}
+
+/** Momentum silo: breakout first, then news reversal (with 4H), then range bounce (4H neutral only). */
+export function decideMomentum(a: MomArgs): Decision {
+  const b = decideBreakout(a);
+  if (b.signal || a.lossesToday >= MOMENTUM.maxLossesPerDay || a.tradesToday >= MOMENTUM.maxPerDay || !killzone(a.nowSec)) return b;
+  for (const alt of [newsReversal(a), rangeBounce(a)]) if (alt?.signal) return alt;
+  return b;
 }

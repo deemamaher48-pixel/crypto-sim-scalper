@@ -53,3 +53,39 @@ describe("momentum breakout", () => {
     expect(decideMomentum(base({ symbol: "XAGUSD" })).signal).toBeNull();
   });
 });
+
+describe("news reversal and range bounce (no contradiction with 4H)", () => {
+  const up4h: Bar[] = Array.from({ length: 60 }, (_, i) => {
+    const m = 1900 + i * 0.4 + Math.sin(i / 2) * 3;
+    return { time: LONDON - (60 - i) * 14400, open: m - 0.3, high: m + 1, low: m - 1, close: m + 0.3 };
+  });
+  function quiet(n: number): Bar[] {
+    return Array.from({ length: n }, (_, i) => {
+      const m = 2000 + Math.sin(i / 2) * 0.3;
+      return { time: LONDON - (n + 2 - i) * 900, open: m, high: m + 1, low: m - 1, close: m + 0.1 };
+    });
+  }
+  it("fades a spike against an up 4H back to long, never short", () => {
+    const m15 = [...quiet(120),
+      { time: LONDON - 1800, open: 2000, high: 2000.5, low: 1994, close: 1994.5 },
+      { time: LONDON - 900, open: 1994.6, high: 1998.5, low: 1994.4, close: 1998 }];
+    const d = decideMomentum(base({ m15, h4: up4h }));
+    expect(d.signal?.side).toBe("long");
+  });
+  function box(): Bar[] {
+    return Array.from({ length: 121 }, (_, i) => {
+      const m = 2000 + Math.sin(i / 3) * 4;
+      return { time: LONDON - (123 - i) * 900, open: m, high: m + 1, low: m - 1, close: m + 0.2 };
+    });
+  }
+  const fake: Bar = { time: LONDON - 900, open: 1995.6, high: 1996.4, low: 1994.6, close: 1996.2 };
+  it("range bounce buys a fake break of the range low when 4H is neutral", () => {
+    const d = decideMomentum(base({ m15: [...box(), fake] }));
+    expect(d.signal?.side).toBe("long");
+    expect(Math.abs(d.signal!.target - d.signal!.entry)).toBeGreaterThanOrEqual(2 * d.signal!.slPts - 0.011);
+  });
+  it("range bounce never trades when 4H has a clear trend", () => {
+    const down4h = up4h.map((b) => ({ ...b, open: 4000 - b.open, close: 4000 - b.close, high: 4000 - b.low, low: 4000 - b.high }));
+    expect(decideMomentum(base({ m15: [...box(), fake], h4: down4h })).signal?.side).not.toBe("long");
+  });
+});
