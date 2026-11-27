@@ -12,7 +12,7 @@ class SilverRelayTests(unittest.TestCase):
         self.assertEqual(env["SYMBOLS"]["XAGUSD"], "XAGUSD.INZO")
         command = {"action": "BUY", "symbol": "XAGUSD", "lot": 0.01, "sl": 41.5}
         self.assertIsNone(env["check"](command))
-        self.assertEqual(env["check"]({**command, "lot": 0.04}), "silver_lot_required_001")
+        self.assertEqual(env["check"]({**command, "lot": 0.04}), "silver_lot_0.01_0.02")
         self.assertEqual(env["check"]({**command, "symbol": "US100"}), "bad_symbol")
 
 if __name__ == "__main__":

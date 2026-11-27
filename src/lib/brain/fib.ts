@@ -42,3 +42,39 @@ export function fibPlan(a: {
   }
   return { slPts, targetPts, why: `📐 ستوب ${src} · هدف ${tsrc}` };
 }
+
+/** Per-minute live adjustment for an open scalp/momentum trade (pure). TP follows the 161.8% extension
+ * of the current leg and only ever grows (up to 4R, ≥0.3 ATR beyond price). SL only ever tightens and
+ * only after +1R, to the 78.6% retracement of the current leg (≥0.5 ATR from price). Moves < 0.25 ATR are ignored. */
+export function fibAdjust(a: {
+  side: Side;
+  entry: number;
+  price: number;
+  slPts: number; // original risk (1R)
+  curSl: number;
+  curTp: number;
+  bars: Bar[];
+  atr: number;
+  digits: number;
+}): { tp: number | null; sl: number | null } {
+  const out = { tp: null as number | null, sl: null as number | null };
+  const leg = a.bars.slice(-FIB.legBars);
+  if (!leg.length || !(a.atr > 0) || !(a.slPts > 0)) return out;
+  const lo = Math.min(...leg.map((b) => b.low)),
+    hi = Math.max(...leg.map((b) => b.high)),
+    range = hi - lo,
+    d = a.side === "long" ? 1 : -1,
+    r = (x: number) => +x.toFixed(a.digits);
+  if (!(range > 0)) return out;
+  const ext = a.side === "long" ? lo + FIB.extLevel * range : hi - FIB.extLevel * range;
+  const tpPts = Math.min((ext - a.entry) * d, FIB.maxRR * a.slPts);
+  const tp = r(a.entry + d * tpPts);
+  if (a.curTp > 0 && (tp - a.curTp) * d >= 0.25 * a.atr && (tp - a.price) * d >= 0.3 * a.atr) out.tp = tp;
+  if ((a.price - a.entry) * d >= a.slPts) {
+    const lvl = a.side === "long" ? hi - FIB.stopLevel * range : lo + FIB.stopLevel * range;
+    const sl = r(lvl - d * 0.1 * a.atr);
+    const tighter = !(a.curSl > 0) || (sl - a.curSl) * d >= 0.25 * a.atr;
+    if (tighter && (a.price - sl) * d >= 0.5 * a.atr) out.sl = sl;
+  }
+  return out;
+}

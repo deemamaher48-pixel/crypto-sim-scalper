@@ -20,3 +20,20 @@ describe("fibPlan", () => {
     expect(q.targetPts).toBeGreaterThanOrEqual(10);
   });
 });
+
+import { fibAdjust } from "./fib";
+describe("fibAdjust", () => {
+  const bars = [bar(100, 102), bar(102, 110)]; // ext 116.18
+  const base = { side: "long" as const, entry: 105, slPts: 2, bars, atr: 1, digits: 2 };
+  it("grows TP with the wave, capped at 4R", () => {
+    expect(fibAdjust({ ...base, price: 106, curSl: 103, curTp: 109 }).tp).toBe(113);
+  });
+  it("never shrinks TP", () => {
+    expect(fibAdjust({ ...base, price: 106, curSl: 103, curTp: 114 }).tp).toBeNull();
+  });
+  it("tightens SL only after +1R and never loosens it", () => {
+    expect(fibAdjust({ ...base, price: 106, curSl: 103, curTp: 113 }).sl).toBeNull();
+    expect(fibAdjust({ ...base, price: 108, curSl: 101, curTp: 113 }).sl).toBeCloseTo(102.04, 2);
+    expect(fibAdjust({ ...base, price: 108, curSl: 105, curTp: 113 }).sl).toBeNull();
+  });
+});

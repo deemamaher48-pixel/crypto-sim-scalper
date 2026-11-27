@@ -4,6 +4,7 @@ import { outcomeOfPnl } from "./htf";
 // switch (scalp_enabled), own limits and P&L; it never reads or blocks swing positions, and swing never blocks it.
 import { decideScalp, SCALP } from "@/lib/brain/scalp";
 import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
+import { fibManage } from "@/lib/brain/fib-live.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
@@ -176,6 +177,17 @@ export async function scalpTick(db: any) {
             ).catch(() => {});
           }
         }
+        await fibManage(db, {
+          tag: "scalp",
+          sym,
+          pos,
+          side: sig.side,
+          entry: Number(pos.price_open) || Number(sig.entry),
+          slPts: Number(sig.sl_pts),
+          price: px,
+          bars: fr.m5,
+          digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
+        });
         if (be != null) {
           const { data: recent } = await db
             .from("mt5_commands")

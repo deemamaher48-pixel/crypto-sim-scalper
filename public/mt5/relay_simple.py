@@ -17,7 +17,7 @@ PENDING_RESULTS = HOME / "state" / "simple_results.json"
 DRY = "--dry-run" in sys.argv
 SYMBOLS = {"XAUUSD": "XAUUSD.INZO", "GOLD": "XAUUSD.INZO", "XAUUSD.INZO": "XAUUSD.INZO",
            "XAGUSD": "XAGUSD.INZO", "XAGUSD.INZO": "XAGUSD.INZO"}
-ACTIONS = {"BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN"}
+ACTIONS = {"BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN", "SET_TP"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                     handlers=[logging.FileHandler(HOME / "logs" / "relay-simple.log"), logging.StreamHandler()])
@@ -122,11 +122,12 @@ def check(c):
     if c.get("action") not in ACTIONS: return "bad_action"
     if c.get("symbol") not in SYMBOLS: return "bad_symbol"
     if c["action"] in ("BUY", "SELL"):
-        if SYMBOLS[c["symbol"]] == "XAGUSD.INZO" and c.get("lot") != 0.01: return "silver_lot_required_001"
+        if SYMBOLS[c["symbol"]] == "XAGUSD.INZO" and c.get("lot") not in (0.01, 0.02): return "silver_lot_0.01_0.02"
         if not c.get("lot") or c["lot"] <= 0 or c["lot"] > MAX_LOT: return "lot_over_max"
         if not c.get("sl") or c["sl"] <= 0: return "sl_required"
     # CLOSE/BREAKEVEN with ticket 0 = all positions on the symbol (EA handles it).
-    if c["action"] == "CLOSE_PARTIAL" and not c.get("ticket"): return "ticket_required"
+    if c["action"] in ("CLOSE_PARTIAL", "SET_TP") and not c.get("ticket"): return "ticket_required"
+    if c["action"] == "SET_TP" and not (c.get("tp") or 0) > 0: return "tp_required"
     return None
 
 def run_ea(c):

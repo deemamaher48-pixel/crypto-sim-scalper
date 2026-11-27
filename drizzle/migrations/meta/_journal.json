@@ -204,6 +204,13 @@
       "when": 1795774582325,
       "tag": "0028_momentum_strategy",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795787370017,
+      "tag": "0029_mt5_set_tp_action",
+      "breakpoints": true
     }
   ]
 }

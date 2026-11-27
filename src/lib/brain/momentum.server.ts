@@ -4,6 +4,7 @@ import { outcomeOfPnl } from "./htf";
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
 import { decideMomentum, MOMENTUM } from "@/lib/brain/momentum";
 import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
+import { fibManage } from "@/lib/brain/fib-live.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
@@ -175,6 +176,17 @@ export async function momentumTick(db: any) {
             ).catch(() => {});
           }
         }
+        await fibManage(db, {
+          tag: "mom",
+          sym,
+          pos,
+          side: sig.side,
+          entry: Number(pos.price_open) || Number(sig.entry),
+          slPts: Number(sig.sl_pts),
+          price: px,
+          bars: fr.m15,
+          digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
+        });
         if (be != null) {
           const { data: recent } = await db
             .from("mt5_commands")

@@ -1,0 +1,2 @@
+ALTER TABLE public.mt5_commands DROP CONSTRAINT mt5_commands_action_check;
+ALTER TABLE public.mt5_commands ADD CONSTRAINT mt5_commands_action_check CHECK (action = ANY (ARRAY['BUY','SELL','CLOSE','CLOSE_PARTIAL','BREAKEVEN','SET_TP']));

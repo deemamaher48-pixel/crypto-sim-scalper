@@ -1,4 +1,4 @@
-// SimpleBridge v12 (silver 0.01-0.02 for scalp/momentum TP1 partials, metals, swing SMC 4H/1H + isolated M5 scalp + isolated M15 momentum, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v13 (Fibonacci live TP via SET_TP, silver 0.01-0.02 for scalp/momentum TP1 partials, metals, swing SMC 4H/1H + isolated M5 scalp + isolated M15 momentum, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -239,6 +239,7 @@ void Handle(string file) {
    if (!PositionSelectByTicket(ticket)) { Reply(id, false, ticket, 0, "position_not_found"); return; }
    if (act == "CLOSE") ok = trade.PositionClose(ticket);
    else if (act == "CLOSE_PARTIAL") ok = trade.PositionClosePartial(ticket, MathMin(lot, PositionGetDouble(POSITION_VOLUME)));
+   else if (act == "SET_TP") ok = tp > 0 && trade.PositionModify(ticket, PositionGetDouble(POSITION_SL), NormalizeDouble(tp, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS))); // cloud Fibonacci runner target
    else if (act == "BREAKEVEN") ok = sl > 0 ? SafeSL(ticket, sl) : LockBE(ticket); // sl>0: server-chosen lock/trail (tighten only)
    else { Reply(id, false, ticket, 0, "bad_action"); return; }
    Reply(id, ok, ticket, trade.ResultPrice(), ok ? "" : trade.ResultRetcodeDescription());
