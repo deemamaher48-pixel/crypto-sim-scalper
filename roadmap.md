@@ -1,4 +1,8 @@
 # Roadmap — MT5 X DIAB (metals, SMC)
+- [x] Simplify duplicated Telegram symbol controls, correct obsolete comments, remove test-generated cache files and format touched trading/panel files; keep behavior unchanged
+- [x] Apply semantic button colors throughout Telegram main panel, sub-panels, VPS controls and notifications; client-specific rendering remains unverified
+- [x] Add supported colored Telegram buttons and compact visual status/progress; control tests pass, client-specific color rendering remains unverified
+- [x] Refine Telegram panel with balanced gold/silver status, individual confirmed bot counters and independent controls; verify against real account state
 - [x] Add XAGUSD.INZO alongside gold with fixed 0.01 lot, broker-verified risk, independent candles and controls
 - [x] Verify silver regression tests and authenticated mobile panel; do not force a real trade for testing
 - [x] Explain Telegram-only VPS updates: publish first, update relay then EA while no bot trade is open
