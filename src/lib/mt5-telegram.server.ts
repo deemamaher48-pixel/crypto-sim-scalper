@@ -197,6 +197,7 @@ async function vpsPanel(note?: string): Promise<Panel> {
   return { parse_mode: "HTML", text, kb: [
     [{ text: VPS_TASK_AR.HEALTH, callback_data: "mt5:vpsrun:HEALTH" }, { text: VPS_TASK_AR.LOGS, callback_data: "mt5:vpsrun:LOGS" }],
     [{ text: VPS_TASK_AR.RESTART_MT5, style: "danger", callback_data: "mt5:vpsask:RESTART_MT5" }, { text: VPS_TASK_AR.UPDATE_EA, style: "primary", callback_data: "mt5:vpsask:UPDATE_EA" }],
+    [{ text: VPS_TASK_AR.UPDATE_RELAY, style: "primary", callback_data: "mt5:vpsask:UPDATE_RELAY" }],
     [{ text: "🔃 تحديث", callback_data: "mt5:vps" }, ...back],
   ] };
 }
@@ -204,19 +205,24 @@ async function vpsPanel(note?: string): Promise<Panel> {
 async function vpsRequest(k: string, task?: string): Promise<Panel> {
   if (!isVpsTask(task)) return vpsPanel("⚠️ أمر غير مسموح");
   if (k === "vpsask" && VPS_NEEDS_CONFIRM.has(task)) {
-    return { parse_mode: "HTML", text: `⚠️ <b>تأكيد: ${html(VPS_TASK_AR[task])}</b>\n${LINE}\nMT5 رح يتسكّر ويرجع يشتغل خلال دقيقة تقريباً.\nالصفقات بتضل محفوظة عند الوسيط.`, kb: [
+    const warning = task === "UPDATE_RELAY" ? "الريلي رح يعيد تشغيل نفسه بعد فحص الملف وحفظ نسخة احتياطية؛ MT5 ما بيتسكّر. إذا ما رجعت البيانات، بيرجع للنسخة السابقة تلقائياً." : "MT5 رح يتسكّر ويرجع يشتغل خلال دقيقة تقريباً.\nالصفقات بتضل محفوظة عند الوسيط.";
+    return { parse_mode: "HTML", text: `⚠️ <b>تأكيد: ${html(VPS_TASK_AR[task])}</b>\n${LINE}\n${warning}`, kb: [
       [{ text: "✅ أكّد التنفيذ", style: "danger", callback_data: `mt5:vpsrun:${task}` }, { text: "✖️ إلغاء", callback_data: "mt5:vps" }],
     ] };
   }
   const d = await db();
   if (VPS_NEEDS_CONFIRM.has(task)) {
-    const { data: st } = await d.from("mt5_status").select("payload").eq("id", 1).maybeSingle();
+    const { data: st, error: statusError } = await d.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+    if (statusError || !st?.updated_at || Date.now() - Date.parse(st.updated_at) >= 60_000 || st.payload?.connected === false) return vpsPanel("🛑 بيانات الاتصال مو حديثة — ما فينا نبدأ صيانة بأمان");
     const open = new Set(goldPositions(st?.payload ?? {}).map((x: any) => Number(x.ticket)));
-    const { data: own } = await d.from("mt5_commands").select("result").in("action", ["BUY", "SELL"]).eq("status", "executed").like("comment", "brain%")
+    const { data: own, error: ownError } = await d.from("mt5_commands").select("result").in("action", ["BUY", "SELL"]).eq("status", "executed").like("comment", "brain%")
       .gte("created_at", new Date(Date.now() - 14 * 86_400_000).toISOString());
     const botOpen = (own ?? []).some((c: any) => open.has(Number(c.result?.ticket)));
-    if (botOpen) return vpsPanel("🛑 في صفقة للبوت مفتوحة — ممنوع إعادة تشغيل MT5 هلق حتى ما تنقطع إدارة الموجة");
-    const { count } = await d.from("vps_tasks").select("id", { count: "exact", head: true }).in("task", ["RESTART_MT5", "UPDATE_EA"]).in("status", ["pending", "leased"]);
+    if (ownError || botOpen) return vpsPanel("🛑 في صفقة للبوت مفتوحة أو تعذّر التحقق منها — الصيانة مؤجلة لحماية إدارة الموجة");
+    const { count: commandCount, error: commandError } = await d.from("mt5_commands").select("id", { count: "exact", head: true }).in("status", ["pending", "leased"]);
+    if (commandError || commandCount) return vpsPanel("⏳ في أمر تداول غير محسوم — استنّي نتيجته قبل الصيانة");
+    const { count, error: taskError } = await d.from("vps_tasks").select("id", { count: "exact", head: true }).in("task", ["RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY"]).in("status", ["pending", "leased"]);
+    if (taskError) return vpsPanel("⚠️ تعذّر فحص مهام الصيانة");
     if (count) return vpsPanel("⏳ في إعادة تشغيل شغّالة أصلاً — استنّي نتيجتها");
   }
   const { error } = await d.from("vps_tasks").insert({ task, expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });

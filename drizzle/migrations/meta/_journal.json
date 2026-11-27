@@ -176,6 +176,13 @@
       "when": 1795738436453,
       "tag": "0024_vps_maintenance_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795741669059,
+      "tag": "0025_allow_relay_self_update",
+      "breakpoints": true
     }
   ]
 }

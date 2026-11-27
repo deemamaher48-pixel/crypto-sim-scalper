@@ -1,4 +1,6 @@
 # Roadmap — MT5 X DIAB (gold only, SMC)
+- [x] Add owner Telegram relay update with validated download, backup, restart verification and automatic rollback; automated tests pass, live VPS update still requires initial installation
+- [ ] Owner installs self-update-capable relay once on VPS and publishes Telegram update button
 - [x] Enhance the compact Telegram panel with rich text and grouped controls, deliver it, and verify current live readiness
 - [x] Assess entry restrictions without changing trading rules: current H1 ATR stop risks about $29 at minimum lot against a $8.25 budget; entry window is only 10 minutes after the hourly close
 - [x] Compact Telegram main panel, move strategy details into a sub-panel, and explain the zero-trade counter from current runtime evidence

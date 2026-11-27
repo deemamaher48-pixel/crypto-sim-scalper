@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal MT5 relay: cloud /pending -> EA file -> cloud /result. No ledger, no halt."""
-import json, os, socket, subprocess, sys, threading, time, urllib.request, urllib.error, logging, shutil
+import ast, ctypes, json, os, socket, subprocess, sys, threading, time, urllib.request, urllib.error, logging, shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -39,7 +39,56 @@ def load_key():
         if "KEY" in k and v: return v
     sys.exit("no bridge key in .env")
 
-KEY = load_key()
+def update_result(task_id, success, output):
+    results = jload(PENDING_RESULTS, {})
+    results["vps:" + task_id] = {"task_id": task_id, "success": success, "output": output}
+    jsave(PENDING_RESULTS, results)
+
+
+def supervise_update(parent_pid, task_id):
+    """Runs from the old script in a separate process; it can restore that script."""
+    target = Path(__file__).resolve()
+    staged = target.with_suffix(".new.py")
+    backup = target.with_suffix(".py.bak")
+    ready = HOME / "state" / ("update_" + task_id + ".ready")
+    # Wait for the old relay to exit before touching files or starting another relay.
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenProcess(0x00100000, False, int(parent_pid))
+    if handle:
+        try:
+            if kernel.WaitForSingleObject(handle, 30000) != 0:
+                return  # Parent still alive: do not create a duplicate relay.
+        finally:
+            kernel.CloseHandle(handle)
+    child = None
+    replaced = False
+    try:
+        shutil.copy2(target, backup)
+        os.replace(staged, target)
+        replaced = True
+        child = subprocess.Popen([sys.executable, str(target), "--update-ready", task_id],
+                                 cwd=str(target.parent), creationflags=0x00000008)
+        end = time.monotonic() + 45
+        while time.monotonic() < end and child.poll() is None:
+            if ready.exists():
+                ready.unlink(missing_ok=True)
+                return
+            time.sleep(0.5)
+        raise RuntimeError("النسخة الجديدة ما رجعت تبعت بيانات")
+    except Exception as e:
+        if child is not None and child.poll() is None:
+            child.terminate()
+            child.wait(timeout=15)
+        if replaced:
+            shutil.copy2(backup, target)
+        update_result(task_id, False, "رجّعت النسخة السابقة: " + str(e)[:300])
+        subprocess.Popen([sys.executable, str(target)], cwd=str(target.parent), creationflags=0x00000008)
+
+
+KEY = None  # Helper mode must not start trading or load credentials.
 
 def api(method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
@@ -106,10 +155,37 @@ def run_ea(c):
 
 # ---------- VPS maintenance (whitelisted tasks only, never arbitrary shell) ----------
 SITE = BASE.split("/api/")[0]
-VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA"}
+VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY"}
 TERMINAL_STATE = HOME / "state" / "terminal_path.txt"
 STARTED = time.time()
 _vps_lock = threading.Lock()
+_update_request = None
+_bot_tickets = set()
+
+
+def task_update_relay():
+    target = Path(__file__).resolve()
+    req = urllib.request.Request(SITE + "/mt5/relay_simple.py?v=" + str(time.time_ns()), headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "Accept": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        source = r.read(300_001)
+    if not 2000 < len(source) <= 300_000:
+        raise ValueError("حجم ملف التحديث غير صالح — النسخة الحالية ما تغيّرت")
+    tree = ast.parse(source.decode("utf-8"))
+    functions = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    if not {"main", "api", "run_ea", "supervise_update", "task_update_relay"} <= functions:
+        raise ValueError("مو ملف ريلي صالح — النسخة الحالية ما تغيّرت")
+    staged = target.with_suffix(".new.py")
+    staged.write_bytes(source)
+    return True, "تم فحص التحديث؛ بانتظار إعادة التشغيل والتحقق من الاتصال"
+
+
+def maintenance_safe():
+    snap = jload(SNAPSHOT, {})
+    return ea_alive() and isinstance(snap, dict) and snap.get("connected") is not False and not any(
+        int(p.get("ticket", 0)) in _bot_tickets or str(p.get("comment", "")).lower().startswith(("brain", "auto"))
+        for p in snap.get("positions", [])) and not any(FILES.glob("cmd_*.txt"))
 
 def ps(cmd, timeout=40):
     cmd = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + cmd  # Arabic text survives the pipe
@@ -213,14 +289,26 @@ def run_task(t):
         return False, f"خطأ: {e}"[:500]
 
 def vps_loop():
+    global _update_request
     while True:
         try:
             st, data = api("GET", "/vps-tasks")
             for t in (data.get("tasks", []) if st == 200 else []):
                 if t.get("task") not in VPS_TASKS: continue
+                _bot_tickets.update(int(ticket) for ticket in t.get("bot_tickets", []))
                 with _vps_lock:
                     log.info("vps task %s %s", t["task_id"], t["task"])
-                    ok, out = run_task(t["task"])
+                    if t["task"] == "UPDATE_RELAY":
+                        try:
+                            if os.name != "nt" or not maintenance_safe():
+                                raise RuntimeError("الصيانة مؤجلة: اتصال غير جاهز أو صفقة بوت أو أمر قيد التنفيذ")
+                            ok, out = task_update_relay()
+                            _update_request = t["task_id"]
+                            return  # New relay reports success only after a fresh status response.
+                        except Exception as e:
+                            ok, out = False, str(e)[:500]
+                    else:
+                        ok, out = run_task(t["task"])
                 for _ in range(5):
                     s2, _ = api("POST", "/vps-result", {"task_id": t["task_id"], "success": bool(ok), "output": str(out)[:3400]})
                     if s2 in (200, 400): break
@@ -235,8 +323,18 @@ def main():
     log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, STATUS_INTERVAL_SEC)
     if not DRY: threading.Thread(target=vps_loop, daemon=True).start()  # maintenance never blocks trading loop
     last_snap = time.monotonic() - STATUS_INTERVAL_SEC; last_candles = 0
+    ready_task = sys.argv[sys.argv.index("--update-ready") + 1] if "--update-ready" in sys.argv else None
     while True:
         try:
+            if _update_request:
+                if not maintenance_safe():
+                    update_result(_update_request, False, "التحديث مؤجل — ظهرت صفقة بوت أو أمر تداول؛ النسخة الحالية ما تغيّرت")
+                    outbox.update(jload(PENDING_RESULTS, {}))
+                    globals()["_update_request"] = None
+                else:
+                    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--apply-update", str(os.getpid()), _update_request],
+                                     cwd=str(Path(__file__).resolve().parent), creationflags=0x00000008)
+                    return  # Supervisor waits for this process to exit.
             if time.monotonic() - last_snap >= STATUS_INTERVAL_SEC:  # live balance/positions; stale file = MT5 disconnected
                 snap = jload(SNAPSHOT, None) if SNAPSHOT.exists() else None
                 if not ea_alive() or not isinstance(snap, dict):
@@ -251,8 +349,13 @@ def main():
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.monotonic()
+                if ready_task and st == 200 and snap.get("connected") is not False:
+                    update_result(ready_task, True, "الريلي تحدّث ورجع يبعت بيانات؛ MT5 ما انعاد تشغيله")
+                    outbox.update(jload(PENDING_RESULTS, {}))
+                    (HOME / "state" / ("update_" + ready_task + ".ready")).write_text("ready")
+                    ready_task = None
             for cid, body in list(outbox.items()):  # retry unsent results
-                st, _ = api("POST", "/result", body)
+                st, _ = api("POST", "/vps-result" if cid.startswith("vps:") else "/result", body)
                 if st in (200, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox); log.info("result %s -> %s", cid, st)
             st, data = api("GET", "/pending")
             if st != 200: log.warning("pending HTTP %s", st); time.sleep(5); continue
@@ -269,6 +372,8 @@ def main():
                     done.add(cid); continue
                 done.add(cid); jsave(DONE, sorted(done))  # mark first: at-most-once
                 result = {"command_id": cid, "success": False, "error": err} if err else run_ea(c)
+                if result.get("ticket") and str(c.get("comment", "")).lower().startswith("brain"):
+                    _bot_tickets.add(int(result["ticket"]))
                 # Protective actions: retry twice if MT5 rejected (e.g. price moved during modify).
                 tries = 0
                 while not err and not result.get("success") and c["action"] in ("CLOSE", "BREAKEVEN", "CLOSE_PARTIAL") \
@@ -283,4 +388,9 @@ def main():
         time.sleep(0.25)
 
 if __name__ == "__main__":
-    main()
+    if "--apply-update" in sys.argv:
+        i = sys.argv.index("--apply-update")
+        supervise_update(sys.argv[i + 1], sys.argv[i + 2])
+    else:
+        KEY = load_key()
+        main()

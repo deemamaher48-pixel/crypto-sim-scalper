@@ -32,6 +32,13 @@ describe("Telegram controls (gold only)", () => {
     await mt5Action("buy"); await mt5Action("sell");
     expect(state.commands).toHaveLength(0);
   });
+  it("relay update confirmation does not queue until owner confirms", async () => {
+    await mt5Action("vpsask:UPDATE_RELAY");
+    expect(state.commands).toHaveLength(0);
+    await mt5Action("vpsrun:UPDATE_RELAY");
+    expect(state.commands).toHaveLength(1);
+    expect(state.commands[0].task).toBe("UPDATE_RELAY");
+  });
   it.each(["details", "positions", "settings"])("opening %s never queues trades or changes control", async (view) => {
     await mt5Action(view);
     expect(state.commands).toHaveLength(0);

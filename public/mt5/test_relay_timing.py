@@ -43,6 +43,7 @@ class RelayTimingTests(unittest.TestCase):
             snapshot.touch()
             execute = MagicMock(return_value={"command_id": "same-command", "success": True})
             env = {"time": SimpleNamespace(monotonic=lambda: clock[0], time=lambda: clock[0], sleep=sleep),
+                   "sys": SimpleNamespace(argv=[]), "_update_request": None, "_bot_tickets": set(),
                    "FILES": files, "DONE": files / "done", "PENDING_RESULTS": files / "results",
                    "SNAPSHOT": snapshot, "CANDLES": files / "missing-candles", "STALE_SEC": 90,
                    "DRY": False, "threading": SimpleNamespace(Thread=MagicMock()),
