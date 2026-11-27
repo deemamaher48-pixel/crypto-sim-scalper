@@ -1,7 +1,7 @@
 import { strategyOfComment } from "@/lib/mt5-telegram-controls";
 import { BOT_SYMBOLS, SYMBOL_LABEL, enabledField, type BotSymbol } from "./symbol-config";
 import { validInstrument } from "./silver-risk";
-import { confirmedDeals, sessionBrake, BRAKE_TEXT } from "./trading-session";
+import { botPnl, confirmedDeals, sessionBrake, BRAKE_TEXT } from "./trading-session";
 import { entryDataBlock } from "./mt5-entry-safety";
 import { parseBrokerCandles } from "./broker-candles";
 
@@ -90,6 +90,11 @@ export async function tradingState(db: any, symbol: BotSymbol = "XAUUSD") {
     done?.length === 2 && done.every((x: any) => Number(x.realized_pnl) < 0)
       ? Math.floor(Date.parse(done[0].resolved_at) / 1000)
       : null;
+  const { data: allRows, error: ae } = started
+    ? await db.from("mt5_trade_pnl").select("day,profit,strategy").eq("session_started_at", started)
+    : { data: [], error: null };
+  if (ae) throw new Error("تعذّر قراءة أرباح البوت");
+  const bot = botPnl(allRows ?? [], now);
   const balance = Number(p.balance);
   const risk = sessionBrake(balance, rows ?? [], lastTwoLossAt, now);
   const blockers: string[] = [];
@@ -127,6 +132,7 @@ export async function tradingState(db: any, symbol: BotSymbol = "XAUUSD") {
     p,
     started,
     risk,
+    bot,
     blockers,
     lastTwoLossAt,
     statusText: blockers.length

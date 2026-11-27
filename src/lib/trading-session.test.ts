@@ -47,3 +47,23 @@ describe("fresh gold session", () => {
     ).toEqual({ todayPnl: 1.24, weekPnl: -8.76, totalPnl: -8.76 });
   });
 });
+
+import { botPnl } from "./trading-session";
+describe("bot P&L across strategies", () => {
+  it("sums every bot strategy per day and week", () => {
+    const now = Date.parse("2026-11-27T13:00:00Z");
+    const r = botPnl(
+      [
+        { day: "2026-11-27", profit: -7.23, strategy: "scalp" },
+        { day: "2026-11-27", profit: 12.27, strategy: "momentum" },
+        { day: "2026-11-24", profit: 5, strategy: "swing" },
+        { day: "2026-11-20", profit: 100, strategy: "swing" },
+      ],
+      now,
+    );
+    expect(r.all.todayPnl).toBe(5.04);
+    expect(r.all.weekPnl).toBe(10.04);
+    expect(r.scalp.todayPnl).toBe(-7.23);
+    expect(r.swing.weekPnl).toBe(5);
+  });
+});

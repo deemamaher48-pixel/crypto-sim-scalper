@@ -17,6 +17,12 @@ export function sessionPnl(rows: RealizedRow[], now: number) {
     totalPnl: sum(rows),
   };
 }
+export type StrategyRow = RealizedRow & { strategy?: string | null };
+/** Day/week/total P&L of all bot strategies (broker-confirmed), plus a per-strategy breakdown. */
+export function botPnl(rows: StrategyRow[], now: number) {
+  const of = (k: string) => sessionPnl(rows.filter((r) => (r.strategy ?? "swing") === k), now);
+  return { all: sessionPnl(rows, now), swing: of("swing"), scalp: of("scalp"), momentum: of("momentum") };
+}
 export function confirmedDeals(deals: unknown, tickets: number[]) {
   const allowed = new Set(tickets);
   const out = new Map<number, number>();

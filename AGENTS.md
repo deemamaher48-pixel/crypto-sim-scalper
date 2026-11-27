@@ -33,3 +33,4 @@
 
 - Metals share account loss brakes but keep per-symbol candles, cooldowns, hourly reservations and controls; silver sizing requires broker tick metadata and a second EA-side risk check to prevent gold contract assumptions.
 - Telegram close alerts come only from bot-opened tickets (executed "brain" commands); manual MT5 trades are ignored everywhere — owner trades them independently.
+- Telegram P&L shows all bot strategies (daily/weekly, per-strategy) from mt5_trade_pnl; swing brakes still use swing rows only.
