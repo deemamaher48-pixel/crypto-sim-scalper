@@ -16,8 +16,7 @@ DONE = HOME / "state" / "simple_done.json"
 PENDING_RESULTS = HOME / "state" / "simple_results.json"
 DRY = "--dry-run" in sys.argv
 SYMBOLS = {"XAUUSD": "XAUUSD.INZO", "GOLD": "XAUUSD.INZO", "XAUUSD.INZO": "XAUUSD.INZO",
-           "US100": "US100.INZO", "NAS100": "US100.INZO", "US100.INZO": "US100.INZO",
-           "GER30": "GER30.INZO", "GER40": "GER30.INZO", "DE40": "GER30.INZO", "GER30.INZO": "GER30.INZO"}
+           "XAGUSD": "XAGUSD.INZO", "XAGUSD.INZO": "XAGUSD.INZO"}
 ACTIONS = {"BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
@@ -123,6 +122,7 @@ def check(c):
     if c.get("action") not in ACTIONS: return "bad_action"
     if c.get("symbol") not in SYMBOLS: return "bad_symbol"
     if c["action"] in ("BUY", "SELL"):
+        if SYMBOLS[c["symbol"]] == "XAGUSD.INZO" and c.get("lot") != 0.01: return "silver_lot_required_001"
         if not c.get("lot") or c["lot"] <= 0 or c["lot"] > MAX_LOT: return "lot_over_max"
         if not c.get("sl") or c["sl"] <= 0: return "sl_required"
     # CLOSE/BREAKEVEN with ticket 0 = all positions on the symbol (EA handles it).

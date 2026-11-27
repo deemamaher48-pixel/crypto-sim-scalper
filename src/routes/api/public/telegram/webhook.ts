@@ -71,6 +71,7 @@ const L = '━━━━━━━━━━━━━━';
 async function healthText(db: any): Promise<string> {
   const { tradingState } = await import('@/lib/trading-session.server');
   const session = await tradingState(db);
+  const silver = await tradingState(db, "XAGUSD");
   const day0 = new Date(); day0.setUTCHours(0, 0, 0, 0);
   const [{ data: st }, { data: c }, { data: sig }, { data: today }] = await Promise.all([
     db.from('mt5_status').select('updated_at,payload').eq('id', 1).maybeSingle(),
@@ -98,6 +99,7 @@ async function healthText(db: any): Promise<string> {
     `🧠 العقل: ${mode}`,
     L,
     `${c?.gold_enabled !== false && !c?.emergency_stop ? '🟢' : '🔴'} 🥇 الذهب XAUUSD ┃ سبريد ${spread != null ? spread.toFixed(2) : '—'}`,
+    `🥈 الفضة XAGUSD · لوت 0.01\n${silver.blockers.length ? silver.blockers.join('\n') : silver.statusText}`,
     `📅 صفقة اليوم: ${Math.min(today?.length ?? 0, HTF.maxPerDay)}/${HTF.maxPerDay} ┃ 📂 مفتوح: ${pos}`,
     `💰 الرصيد: ${p.balance != null ? Number(p.balance).toFixed(2) + '$' : '—'}`,
     L,

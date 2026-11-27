@@ -1,6 +1,10 @@
-# Roadmap — MT5 X DIAB (gold only, SMC)
+# Roadmap — MT5 X DIAB (metals, SMC)
+- [x] Add XAGUSD.INZO alongside gold with fixed 0.01 lot, broker-verified risk, independent candles and controls
+- [x] Verify silver regression tests and authenticated mobile panel; do not force a real trade for testing
+- [x] Explain Telegram-only VPS updates: publish first, update relay then EA while no bot trade is open
+- [ ] Owner publishes and updates relay then EA from Telegram; confirm broker silver candles/specification before live entries
 - [x] Add owner Telegram relay update with validated download, backup, restart verification and automatic rollback; automated tests pass, live VPS update still requires initial installation
-- [ ] Owner installs self-update-capable relay once on VPS and publishes Telegram update button
+- [x] Owner installs self-update-capable relay and confirms Telegram update succeeds
 - [x] Enhance the compact Telegram panel with rich text and grouped controls, deliver it, and verify current live readiness
 - [x] Assess entry restrictions without changing trading rules: current H1 ATR stop risks about $29 at minimum lot against a $8.25 budget; entry window is only 10 minutes after the hourly close
 - [x] Compact Telegram main panel, move strategy details into a sub-panel, and explain the zero-trade counter from current runtime evidence
@@ -20,4 +24,4 @@
 - [x] Fix EA download 403 — two regression tests pass; corrected request downloads valid EA source with HTTP 200
 - [x] Owner installs the corrected relay on the VPS and confirms Telegram EA update succeeds
 - [x] Speed up relay account snapshots to one second without changing strategy, risk or EA timing; regression-test cadence and duplicate-command protection
-- [ ] Owner publishes and installs the one-second relay on the VPS; confirm fresh status cadence there
+- [x] Owner installs updated relay and confirms fresh VPS status

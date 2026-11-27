@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 const nav = [
-  { to: "/dashboard", label: "لوحة الذهب", icon: LayoutDashboard },
+  { to: "/dashboard", label: "لوحة التداول", icon: LayoutDashboard },
   { to: "/operations", label: "سجل العمليات", icon: History },
 ] as const;
 

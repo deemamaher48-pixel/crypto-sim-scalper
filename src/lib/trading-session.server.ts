@@ -1,3 +1,5 @@
+import { BOT_SYMBOLS, SYMBOL_LABEL, enabledField, type BotSymbol } from "./symbol-config";
+import { validInstrument } from "./silver-risk";
 import { confirmedDeals, sessionBrake, BRAKE_TEXT } from "./trading-session";
 import { entryDataBlock } from "./mt5-entry-safety";
 import { parseBrokerCandles } from "./broker-candles";
@@ -7,7 +9,7 @@ export async function recordSessionDeals(db: any, payload: any) {
   const { data: c, error } = await db.from("mt5_control").select("trading_started_at").eq("id", 1).single();
   if (error) throw error;
   if (!c.trading_started_at) return;
-  const { data: cmds, error: ce } = await db.from("mt5_commands").select("result,ticket").eq("symbol", "XAUUSD").eq("status", "executed").in("action", ["BUY", "SELL"]).gte("created_at", c.trading_started_at);
+  const { data: cmds, error: ce } = await db.from("mt5_commands").select("result,ticket").in("symbol", [...BOT_SYMBOLS]).eq("status", "executed").in("action", ["BUY", "SELL"]).gte("created_at", c.trading_started_at);
   if (ce) throw ce;
   const tickets = (cmds ?? []).map((x: any) => Number(x.result?.ticket ?? x.ticket)).filter((x: number) => x > 0);
   const { data: prior, error: priorError } = await db.from("mt5_trade_pnl").select("ticket,day").eq("session_started_at", c.trading_started_at);
@@ -21,7 +23,7 @@ export async function recordSessionDeals(db: any, payload: any) {
   }
 }
 
-export async function tradingState(db: any) {
+export async function tradingState(db: any, symbol: BotSymbol = "XAUUSD") {
   const [{ data: c, error: ce }, { data: st, error: se }] = await Promise.all([
     db.from("mt5_control").select("*").eq("id", 1).single(),
     db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
@@ -30,7 +32,7 @@ export async function tradingState(db: any) {
   const started = c.trading_started_at, p = st?.payload ?? {}, now = Date.now();
   const [{ data: rows, error: re }, { data: done, error: de }] = started ? await Promise.all([
     db.from("mt5_trade_pnl").select("day,profit").eq("session_started_at", started),
-    db.from("brain_signals").select("realized_pnl,resolved_at").eq("symbol", "XAUUSD").eq("execution_mode", "live").gte("created_at", started).not("resolved_at", "is", null).not("realized_pnl", "is", null).order("resolved_at", { ascending: false }).limit(2),
+    db.from("brain_signals").select("realized_pnl,resolved_at").eq("symbol", symbol).eq("execution_mode", "live").gte("created_at", started).not("resolved_at", "is", null).not("realized_pnl", "is", null).order("resolved_at", { ascending: false }).limit(2),
   ]) : [{ data: [], error: null }, { data: [], error: null }];
   if (re || de) throw new Error("تعذّر التحقق من نتائج MT5");
   const lastTwoLossAt = done?.length === 2 && done.every((x: any) => Number(x.realized_pnl) < 0) ? Math.floor(Date.parse(done[0].resolved_at) / 1000) : null;
@@ -41,16 +43,19 @@ export async function tradingState(db: any) {
   if (!started) blockers.push("بداية التداول الجديدة غير مثبتة");
   if (c.emergency_stop) blockers.push("إيقاف الطوارئ مفعّل");
   if (c.brain_mode !== "live") blockers.push(c.brain_mode === "off" ? "التداول مطفي" : "وضع مراقبة — لا أوامر فعلية");
-  if (!c.gold_enabled) blockers.push("دخول الذهب مطفي");
+  if (!c[enabledField(symbol)]) blockers.push(`دخول ${SYMBOL_LABEL[symbol]} مطفي`);
   if (!Number.isFinite(balance) || balance <= 0) blockers.push("رصيد MT5 غير صالح");
   const block = entryDataBlock(st, now);
   if (block) blockers.push(block === "mt5_disconnected" ? "MT5 غير متصل" : block === "mt5_candles_stale" ? "الشموع قديمة أو غير واصلة" : "بيانات الحساب قديمة");
   for (const f of ["15m", "1h", "4h"]) {
-    const bars = parseBrokerCandles(p, f, now, 60_000);
+    const bars = parseBrokerCandles(p, f, now, 60_000, symbol);
     if (!bars || (f === "1h" && bars.length < 121) || (f === "4h" && bars.length < 31)) blockers.push(`شموع ${f === "4h" ? "4H" : f === "1h" ? "1H" : "15M"} ناقصة أو قديمة`);
   }
+  if (symbol === "XAGUSD" && !validInstrument(p.instruments?.XAGUSD)) blockers.push("مواصفات عقد الفضة غير واصلة — حدّثي الإكسبرت");
   if (risk.brake) blockers.push(BRAKE_TEXT[risk.brake] ?? risk.brake);
-  const recent = c.analysis_at && now - Date.parse(c.analysis_at) < 180_000;
+  const analysisAt = symbol === "XAGUSD" ? c.silver_analysis_at : c.analysis_at;
+  const analysisStatus = symbol === "XAGUSD" ? c.silver_analysis_status : c.analysis_status;
+  const recent = analysisAt && now - Date.parse(analysisAt) < 180_000;
   if (!recent) blockers.push("آخر فحص للعقل غير حديث — يلزم التحقق من التشغيل الدوري");
-  return { c, st, p, started, risk, blockers, lastTwoLossAt, statusText: blockers.length ? blockers.join("\n") : c.analysis_status ?? "جاهز — بانتظار إشارة SMC + ICT", analysisAt: c.analysis_at as string | null };
+  return { c, st, p, started, risk, blockers, lastTwoLossAt, statusText: blockers.length ? blockers.join("\n") : analysisStatus ?? "جاهز — بانتظار إشارة SMC + ICT", analysisAt: analysisAt as string | null };
 }

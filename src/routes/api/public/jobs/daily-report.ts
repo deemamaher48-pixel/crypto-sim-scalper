@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/public/jobs/daily-report")({
         const session = await tradingState(db);
         const day = new Date(); day.setUTCHours(0, 0, 0, 0);
         const [{ data: all }, { data: st }] = await Promise.all([
-          db.from("mt5_commands").select("action,comment,ticket,result").eq("status", "executed").eq("symbol", "XAUUSD").gte("created_at", session.started ?? new Date().toISOString()).order("created_at", { ascending: true }),
+          db.from("mt5_commands").select("action,comment,ticket,result").eq("status", "executed").in("symbol", ["XAUUSD", "XAGUSD"]).gte("created_at", session.started ?? new Date().toISOString()).order("created_at", { ascending: true }),
           db.from("mt5_status").select("payload").eq("id", 1).maybeSingle(),
         ]);
         const p = (st?.payload ?? {}) as any;

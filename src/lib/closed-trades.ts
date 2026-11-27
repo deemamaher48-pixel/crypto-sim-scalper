@@ -2,7 +2,8 @@
 type Pos = { ticket?: unknown; type?: unknown; symbol?: unknown; volume?: unknown; price_open?: unknown; tp?: unknown; profit?: unknown };
 type Snap = { balance?: number; positions?: Pos[] } | null | undefined;
 
-const NAME = (_s: unknown) => "🥇 ذهب";
+import { symbolOf, SYMBOL_LABEL } from "./symbol-config";
+const NAME = (s: unknown) => { const sym = symbolOf(s); return sym ? SYMBOL_LABEL[sym] : String(s ?? ""); };
 
 /** Realized profit: balance delta only when it plausibly matches the last floating P&L (a deposit/account switch must never count as profit). */
 export function realizedProfit(floating: number, delta: number | null, single: boolean): number {

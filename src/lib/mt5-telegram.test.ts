@@ -28,6 +28,19 @@ describe("Telegram controls (gold only)", () => {
     expect(state.control.gold_enabled).toBe(true);
     expect(state.commands).toHaveLength(0);
   });
+  it("silver desired state is independent of gold and never opens a trade", async () => {
+    await mt5Action("silver:0"); await mt5Action("silver:0");
+    expect(state.control.silver_enabled).toBe(false);
+    expect(state.control.gold_enabled).toBe(true);
+    await mt5Action("silver:1");
+    expect(state.control.silver_enabled).toBe(true);
+    expect(state.commands).toHaveLength(0);
+  });
+  it("silver close targets only silver", async () => {
+    await mt5Action("silverclose");
+    expect(state.commands.map((c) => c.symbol)).toEqual(["XAGUSD"]);
+    expect(state.commands[0]?.action).toBe("CLOSE");
+  });
   it("retired manual entry buttons never queue trades", async () => {
     await mt5Action("buy"); await mt5Action("sell");
     expect(state.commands).toHaveLength(0);

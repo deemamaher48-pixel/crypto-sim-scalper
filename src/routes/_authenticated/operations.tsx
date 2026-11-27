@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_authenticated/operations")({
   head: () => ({
     meta: [
       { title: "سجل العمليات — MT5 X DIAB" },
-      { name: "description", content: "سجل آخر أوامر الذهب وحالة تنفيذها على MT5." },
+      { name: "description", content: "سجل آخر أوامر الذهب والفضة وحالة تنفيذها على MT5." },
       { property: "og:title", content: "سجل العمليات — MT5 X DIAB" },
       { property: "og:description", content: "متابعة أوامر البوت والأوامر اليدوية وحالة تنفيذها." },
       { property: "og:type", content: "website" },
@@ -35,7 +35,7 @@ function Operations() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold"><History className="h-5 w-5" /> سجل العمليات</h1>
-          <p className="mt-1 text-sm text-muted-foreground">آخر 15 أمر · الذهب XAUUSD</p>
+          <p className="mt-1 text-sm text-muted-foreground">آخر 15 أمر · الذهب والفضة</p>
         </div>
         <Button asChild variant="outline" size="sm"><Link to="/dashboard"><ArrowRight className="h-4 w-4" /> العودة للوحة</Link></Button>
       </div>
@@ -51,7 +51,7 @@ function Operations() {
               {data.commands.map((c) => (
                 <tr key={c.id} className="border-b border-border hover:bg-muted/40">
                   <td className="px-3 py-3">{new Date(c.at).toLocaleString("ar", { month: "2-digit", day: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                  <td className="px-3 py-3">🥇 XAUUSD</td>
+                  <td className="px-3 py-3">{c.symbol === "XAGUSD" ? "🥈" : "🥇"} {c.symbol}</td>
                   <td className="px-3 py-3">{ACTION[c.action] ?? c.action}</td>
                   <td className="px-3 py-3">{c.lot ?? "—"}</td>
                   <td className="px-3 py-3 text-muted-foreground">{c.auto ? "بوت" : "يدوي"}</td>

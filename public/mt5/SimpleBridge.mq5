@@ -7,6 +7,7 @@
 CTrade trade;
 input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
+input string SilverSymbol = "XAGUSD.INZO";
 input int    MaxPositions = 1;   // SMC: one gold position at a time
 input double BeLockPts = 0.2;     // break-even locks this profit (price units)
 input double MaxSpreadPts = 0.4;  // skip new entries when spread is wider
@@ -39,6 +40,7 @@ bool busy = false; ulong lastRun = 0;
 int OnInit() {
    trade.SetDeviationInPoints(50);
    if (!EventSetTimer(1)) { Print("SimpleBridge: timer failed, retrying on ticks"); }
+   SymbolSelect(CandleSymbol, true); SymbolSelect(SilverSymbol, true);
    WriteSnapshot();
    return INIT_SUCCEEDED; // never fail init: keeps the EA on the chart
 }
@@ -55,7 +57,7 @@ void Reply(string id, bool ok, ulong ticket, double price, string err) {
    if (h == INVALID_HANDLE) return;
    FileWriteString(h, "success=" + (ok ? "1" : "0") + "\n");
    FileWriteString(h, "ticket=" + IntegerToString((long)ticket) + "\n");
-   FileWriteString(h, "price=" + DoubleToString(price, 2) + "\n");
+   FileWriteString(h, "price=" + DoubleToString(price, 5) + "\n");
    FileWriteString(h, "error=" + err + "\n");
    FileClose(h);
 }
@@ -97,16 +99,17 @@ void WriteSnapshot() {
    for (int i = 0; i < PositionsTotal(); i++) {
       string s = PositionGetSymbol(i); if (s == "") continue;
       if (pos != "") pos += ",";
+      int dg = (int)SymbolInfoInteger(s, SYMBOL_DIGITS);
       pos += "{\"ticket\":" + IntegerToString(PositionGetInteger(POSITION_TICKET)) +
              ",\"symbol\":\"" + s + "\",\"type\":\"" + (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? "BUY" : "SELL") +
              "\",\"volume\":" + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) +
-             ",\"price_open\":" + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), 2) +
-             ",\"sl\":" + DoubleToString(PositionGetDouble(POSITION_SL), 2) +
-             ",\"tp\":" + DoubleToString(PositionGetDouble(POSITION_TP), 2) +
+             ",\"price_open\":" + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), dg) +
+             ",\"sl\":" + DoubleToString(PositionGetDouble(POSITION_SL), dg) +
+             ",\"tp\":" + DoubleToString(PositionGetDouble(POSITION_TP), dg) +
              ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) + "}";
    }
    double spr = SymbolInfoDouble(CandleSymbol, SYMBOL_ASK) - SymbolInfoDouble(CandleSymbol, SYMBOL_BID);
-   string js = "{\"connected\":true,\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+   string js = "{\"instruments\":{\"XAUUSD\":" + InstrumentJson(CandleSymbol) + ",\"XAGUSD\":" + InstrumentJson(SilverSymbol) + "},\"connected\":" + (TerminalInfoInteger(TERMINAL_CONNECTED) ? "true" : "false") + ",\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
                ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
                ",\"free_margin\":" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) +
                ",\"positions\":[" + pos + "],\"deals\":[" + DealsJson() + "]}";
@@ -119,19 +122,33 @@ void WriteSnapshot() {
 // Broker candles (UTC seconds) for the cloud bot: the bot analyses Inzo bars only, no outside feeds.
 datetime lastCandles = 0;
 string RatesJson(string sy, ENUM_TIMEFRAMES tf, int n, long off) {
+   int dg = (int)SymbolInfoInteger(sy, SYMBOL_DIGITS);
    MqlRates r[]; int got = CopyRates(sy, tf, 0, n, r); string s = "";
    for (int i = 0; i < got; i++) {
       if (i > 0) s += ",";
-      s += "[" + IntegerToString((long)r[i].time - off) + "," + DoubleToString(r[i].open, 2) + "," + DoubleToString(r[i].high, 2) + "," +
-           DoubleToString(r[i].low, 2) + "," + DoubleToString(r[i].close, 2) + "," + IntegerToString(r[i].tick_volume) + "]";
+      s += "[" + IntegerToString((long)r[i].time - off) + "," + DoubleToString(r[i].open, dg) + "," + DoubleToString(r[i].high, dg) + "," +
+           DoubleToString(r[i].low, dg) + "," + DoubleToString(r[i].close, dg) + "," + IntegerToString(r[i].tick_volume) + "]";
    }
    return s;
 }
+string InstrumentJson(string sy) {
+   return "{\"tick_size\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_TRADE_TICK_SIZE), 8) +
+          ",\"tick_value_loss\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_TRADE_TICK_VALUE_LOSS), 8) +
+          ",\"volume_min\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_VOLUME_MIN), 8) +
+          ",\"volume_step\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_VOLUME_STEP), 8) +
+          ",\"digits\":" + IntegerToString((int)SymbolInfoInteger(sy, SYMBOL_DIGITS)) + "}";
+}
+string CandleFrames(string sy, long off) {
+   MqlTick quote;
+   long stamp = 0;
+   if (SymbolInfoTick(sy, quote) && quote.time > 0 && TimeTradeServer() - quote.time >= 0 && TimeTradeServer() - quote.time <= 60)
+      stamp = (long)TimeGMT() * 1000;
+   return "{\"candles_at\":" + IntegerToString(stamp) + ",\"m1\":[" + RatesJson(sy, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(sy, PERIOD_M15, 200, off) +
+          "],\"h1\":[" + RatesJson(sy, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(sy, PERIOD_H4, 200, off) + "]}";
+}
 void WriteCandles() {
    long off = (long)(TimeTradeServer() - TimeGMT()); off = (long)MathRound(off / 1800.0) * 1800; // broker server tz -> UTC
-   string g = CandleSymbol;
-   string js = "{\"m1\":[" + RatesJson(g, PERIOD_M1, 120, off) + "],\"m15\":[" + RatesJson(g, PERIOD_M15, 200, off) +
-               "],\"h1\":[" + RatesJson(g, PERIOD_H1, 300, off) + "],\"h4\":[" + RatesJson(g, PERIOD_H4, 200, off) + "]}";
+   string js = "{\"XAUUSD\":" + CandleFrames(CandleSymbol, off) + ",\"XAGUSD\":" + CandleFrames(SilverSymbol, off) + "}";
    int h = FileOpen("candles.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
    FileWriteString(h, js); FileClose(h);
@@ -157,12 +174,13 @@ void Handle(string file) {
    string cmt = Get(keys, vals, "comment");
 
    if (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) { Reply(id, false, 0, 0, "not_demo"); return; }
-   if (sym != CandleSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
+   if (sym != CandleSymbol && sym != SilverSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    bool ok = false;
 
    if (act == "BUY" || act == "SELL") {
+      if (sym == SilverSymbol && MathAbs(lot - 0.01) > 0.00000001) { Reply(id, false, 0, 0, "silver_lot_required_001"); return; }
       if (lot <= 0 || lot > MaxLot) { Reply(id, false, 0, 0, "risk_rules_lot"); return; }
       if (CountOn(sym) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
@@ -172,6 +190,12 @@ void Handle(string file) {
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);
       if (tpPts > 0) tp = NormalizeDouble(buy ? px + tpPts : px - tpPts, dg);
       if (sl <= 0) { Reply(id, false, 0, 0, "sl_required"); return; }
+      if (sym == SilverSymbol) {
+         double loss = 0;
+         if (!OrderCalcProfit(buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, sym, lot, px, sl, loss) || MathAbs(loss) > AccountInfoDouble(ACCOUNT_BALANCE) * 0.015) {
+            Reply(id, false, 0, 0, "silver_risk_over_budget"); return;
+         }
+      }
       ok = buy ? trade.Buy(lot, sym, 0, sl, tp, cmt) : trade.Sell(lot, sym, 0, sl, tp, cmt);
       ulong t = 0;
       if (ok) { ulong deal = trade.ResultDeal(); if (deal > 0 && HistoryDealSelect(deal)) t = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID); if (t == 0) t = trade.ResultOrder(); }

@@ -1,5 +1,7 @@
 // MT5 X DIAB SMC+ICT confluence engine (pure, gold only). Scores evidence from both schools; no single rule is mandatory
 // except: never against a clear 4H trend, stop/target valid (>= minRR), lot affordable, and never re-enter a stopped zone.
+import { silverSizing, validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
+import type { BotSymbol } from "@/lib/symbol-config";
 import { HTF, atrSeries, trend4h, findBos, bosZones, swings, swingPts, goldLot, type Bar, type Side, type HtfSignal } from "./htf";
 
 export const CONF = { minScore: 6, sweepLookback: 8, stopReuseTol: 0.5 }; // tol in ATR
@@ -46,7 +48,7 @@ function h1Bias(h1: Bar[]): Side | null {
   return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
 }
 
-export function decideConfluence(a: { h4: Bar[]; h1: Bar[]; m15: Bar[]; nowSec: number; balance: number; tradesToday: number; stopped: StoppedZone[] }): { signal: (HtfSignal & { score: number }) | null; reason: string; score: number } {
+export function decideConfluence(a: { h4: Bar[]; h1: Bar[]; m15: Bar[]; nowSec: number; balance: number; tradesToday: number; stopped: StoppedZone[]; symbol?: BotSymbol; instrument?: BrokerInstrument }): { signal: (HtfSignal & { score: number }) | null; reason: string; score: number } {
   const no = (reason: string, score = 0) => ({ signal: null, reason, score });
   if (a.tradesToday >= HTF.maxPerDay) return no("وصلنا عدد صفقات اليوم");
   if (a.h1.length < 120) return no("شموع الساعة ما بتكفي");
@@ -85,8 +87,17 @@ export function decideConfluence(a: { h4: Bar[]; h1: Bar[]; m15: Bar[]; nowSec: 
   const opp = swings(a.h1.slice(-60))[side === "long" ? "hi" : "lo"].filter((x) => (x - entry) * d > 0);
   const liq = opp.length ? (side === "long" ? Math.min(...opp) : Math.max(...opp)) : null;
   const tgtDist = Math.max(HTF.minRR * slPts, liq != null ? Math.abs(liq - entry) : 0);
-  const lot = goldLot(a.balance, slPts);
-  if (!lot) return no("الرصيد ما بيتحمل أقل لوت", score);
+  const silver = a.symbol === "XAGUSD";
+  if (silver && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5", score);
+  const digits = silver ? a.instrument?.digits ?? 3 : 2;
+  const round = (x: number) => +x.toFixed(digits);
+  const tick = silver ? a.instrument?.tick_size ?? 0.001 : 0.01;
+  const stop = silver ? round((side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) * tick) : r2(entry - d * slPts);
+  const distance = Math.abs(entry - stop);
+  const sizing = silver ? silverSizing(a.balance, distance, a.instrument) : null;
+  const lot = silver ? sizing?.lot ?? 0 : goldLot(a.balance, slPts);
+  if (!lot) return no(silver ? "لوت الفضة 0.01 يتجاوز مخاطرة 1.5% أو مواصفات الوسيط غير صالحة" : "الرصيد ما بيتحمل أقل لوت", score);
+  const target = silver ? round(entry + d * Math.ceil(Math.max(tgtDist, HTF.minRR * distance) / tick) * tick) : r2(entry + d * tgtDist);
   why.push(`⭐ التقييم ${score} (الحد ${CONF.minScore})`, `📏 ATR ${r2(atr)}`);
-  return { reason: "ok", score, signal: { side, type: zone?.kind ?? "fvg", entry, stop: r2(entry - d * slPts), target: r2(entry + d * tgtDist), slPts: r2(slPts), atr: r2(atr), lot, riskUsd: r2(slPts * lot * HTF.valuePerLotPt), why, score } };
+  return { reason: "ok", score, signal: { side, type: zone?.kind ?? "fvg", entry, stop, target, slPts: silver ? round(distance) : r2(slPts), atr: round(atr), lot, riskUsd: r2(sizing?.riskUsd ?? slPts * lot * HTF.valuePerLotPt), why, score } };
 }

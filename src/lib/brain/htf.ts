@@ -1,7 +1,7 @@
 // MT5 X DIAB SMC (pure, gold only): 4H trend -> 1H break of structure -> FVG / order-block retest, ATR stops, strict risk.
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 export type Side = "long" | "short";
-export type HtfSym = "XAUUSD";
+export type HtfSym = "XAUUSD" | "XAGUSD";
 export type HtfSignal = { side: Side; type: "fvg" | "ob"; entry: number; stop: number; target: number; slPts: number; atr: number; lot: number; riskUsd: number; why: string[] };
 
 export const HTF = {
@@ -171,11 +171,11 @@ export function decide1h(a: { h4: Bar[]; h1: Bar[]; balance: number; spread: num
 }
 
 /** Move stop to entry once profit reaches +1R (tighten only). */
-export function htfBreakEven(a: { side: Side; entry: number; slPts: number; price: number; curSl: number }): number | null {
+export function htfBreakEven(a: { side: Side; entry: number; slPts: number; price: number; curSl: number; digits?: number }): number | null {
   const d = a.side === "long" ? 1 : -1;
   if ((a.price - a.entry) * d < a.slPts) return null;
   if (a.curSl && (a.curSl - a.entry) * d >= 0) return null;
-  return +a.entry.toFixed(2);
+  return +a.entry.toFixed(a.digits ?? 2);
 }
 
 /** Close half the remaining gold position at +1R, rounded down to the broker's 0.01 lot step. */
@@ -188,11 +188,11 @@ export function htfPartialLot(a: { side: Side; entry: number; slPts: number; pri
 }
 
 /** Trail behind the last 1H swing once profit reaches 1.5R (no early break-even); tighten only. */
-export function htfTrail(a: { side: Side; entry: number; slPts: number; price: number; curSl: number; h1: Bar[] }): number | null {
+export function htfTrail(a: { side: Side; entry: number; slPts: number; price: number; curSl: number; h1: Bar[]; digits?: number }): number | null {
   const d = a.side === "long" ? 1 : -1;
   if ((a.price - a.entry) * d < 1.5 * a.slPts) return null;
   const last = a.h1.slice(-3), lvl = a.side === "long" ? Math.min(...last.map((x) => x.low)) : Math.max(...last.map((x) => x.high));
-  const n = +lvl.toFixed(2);
+  const n = +lvl.toFixed(a.digits ?? 2);
   if ((n - a.entry) * d <= 0) return null;
   if (a.curSl && (n - a.curSl) * d <= 0) return null;
   return n;

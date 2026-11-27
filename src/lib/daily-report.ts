@@ -52,7 +52,7 @@ export function dailyReport(trades: ReportTrade[], startBal: number | null, endB
   const worst = bot.length ? bot.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null;
   const manual = trades.length - bot.length;
   const lines = [
-    "◈ MT5 X DIAB ┃ حصيلة الذهب اليومية",
+    "◈ MT5 X DIAB ┃ حصيلة الذهب والفضة اليومية",
     "━━━━━━━━━━━━━━",
     startBal != null ? `🏦 رصيد البداية: ${startBal.toFixed(2)}$` : "🏦 الرصيد غير متوفر",
     endBal != null ? `🏁 رصيد النهاية: ${endBal.toFixed(2)}$` : "",

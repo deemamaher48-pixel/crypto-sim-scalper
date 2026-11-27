@@ -1,7 +1,13 @@
-// Gold only (user choice): XAUUSD is the single traded symbol.
-export type BotSymbol = "XAUUSD";
+export const BOT_SYMBOLS = ["XAUUSD", "XAGUSD"] as const;
+export type BotSymbol = (typeof BOT_SYMBOLS)[number];
 export const GOLD_LABEL = "🥇 الذهب XAUUSD";
-/** Broker name -> bot symbol; anything that isn't gold is ignored by the bot. */
+export const SILVER_LABEL = "🥈 الفضة XAGUSD";
+export const SYMBOL_LABEL: Record<BotSymbol, string> = { XAUUSD: GOLD_LABEL, XAGUSD: SILVER_LABEL };
+export const enabledField = (symbol: BotSymbol) => symbol === "XAGUSD" ? "silver_enabled" : "gold_enabled";
+/** Broker aliases are explicit; unrelated instruments must never enter the metals engine. */
 export function symbolOf(s: unknown): BotSymbol | null {
-  return String(s ?? "").toUpperCase().startsWith("XAU") ? "XAUUSD" : null;
+  const name = String(s ?? "").toUpperCase();
+  if (name === "XAUUSD" || name === "XAUUSD.INZO" || name === "GOLD") return "XAUUSD";
+  if (name === "XAGUSD" || name === "XAGUSD.INZO") return "XAGUSD";
+  return null;
 }

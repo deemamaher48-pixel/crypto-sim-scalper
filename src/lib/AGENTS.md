@@ -1,8 +1,8 @@
 # MT5 bot rules
-- Gold only (XAUUSD): every engine, panel, EA and Telegram path handles one symbol; symbol-config.ts maps broker names and ignores anything that isn't gold.
+- Metals only (XAUUSD/XAGUSD): symbol-config.ts maps explicit broker aliases; unrelated instruments are ignored. Silver uses fixed 0.01 lot within the existing risk budget, using broker tick values rather than assumed gold contract values.
 - MT5 VPS bridge: VPS polls /api/public/mt5/poll, posts /report (bearer key); commands queue in server-only mt5_commands — no inbound port.
 - MT5 entries carry SL/TP distances ("pts:SL/TP" in comment, parsed by /pending) and the EA re-anchors them on the broker fill; broker price is the only truth for execution.
-- Candles come only from the broker: SimpleBridge v9 writes gold M1/M15/H1/H4 to candles.json, relay posts it in /status; stale candles stop entries and the bot-tick watchdog alerts once per outage.
+- Candles come only from the broker: SimpleBridge writes per-symbol metals M1/M15/H1/H4 to candles.json, relay posts it in /status; stale candles stop entries and the bot-tick watchdog alerts once per outage.
 - The only entry system is MT5 X DIAB SMC+ICT confluence (pure src/lib/brain/confluence.ts, helpers in htf.ts): evidence scoring (4H/1H trend, 1H BOS, FVG/OB retest, ICT Asia/prev-day sweep + M15 MSS, firm candle, London/NY session) with a minimum score; never against a clear 4H trend, never re-enter a zone stopped today, ≥ minRR, up to HTF.maxPerDay per UTC day; reasons logged in brain_signals.why; run once per closed 1H bar.
 - Risk brakes live in htf.ts (riskBrake/goldLot): live daily/weekly losses use the session-scoped mt5_trade_pnl broker ledger, and two-loss pauses use confirmed live outcomes; shadow/legacy signals never block live entries, and lot rounding never exceeds the risk budget.
 - The EA never trails; the cloud brain closes 50% at +1R when lot steps allow (htfPartialLot), moves the stop to entry at +1R (htfBreakEven), and trails behind 1H lows/highs from +1.5R (htfTrail), tighten only — one stop manager avoids conflicts.

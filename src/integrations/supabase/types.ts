@@ -239,6 +239,9 @@ export type Database = {
           nas_enabled: boolean
           nas_lot: number
           resume_pending: boolean
+          silver_analysis_at: string | null
+          silver_analysis_status: string | null
+          silver_enabled: boolean
           sl_points: number
           starting_balance: number | null
           strategy: string
@@ -264,6 +267,9 @@ export type Database = {
           nas_enabled?: boolean
           nas_lot?: number
           resume_pending?: boolean
+          silver_analysis_at?: string | null
+          silver_analysis_status?: string | null
+          silver_enabled?: boolean
           sl_points?: number
           starting_balance?: number | null
           strategy?: string
@@ -289,6 +295,9 @@ export type Database = {
           nas_enabled?: boolean
           nas_lot?: number
           resume_pending?: boolean
+          silver_analysis_at?: string | null
+          silver_analysis_status?: string | null
+          silver_enabled?: boolean
           sl_points?: number
           starting_balance?: number | null
           strategy?: string

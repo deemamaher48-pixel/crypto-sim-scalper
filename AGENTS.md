@@ -22,7 +22,7 @@
 - Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 X DIAB brain and watchdogs — keeps the system light.
 - src/lib has its own AGENTS.md (MT5 bot rules) — read it before changing files there.
 - Automatic entries use fail-closed one-minute account/candle checks before analysis and again before queuing; ticket-based broker outcomes are persisted per strategy, never inferred from account balance — prevents disconnected entries and cross-strategy cooldown contamination.
-- Trading resets use a durable mt5_control session boundary and starting balance; live risk and all panels share the server-only session ledger of broker-confirmed gold tickets, excluding legacy/shadow results and deposits.
+- Trading resets use a durable mt5_control session boundary and starting balance; live risk and all panels share the server-only session ledger of broker-confirmed metals tickets, excluding legacy/shadow results and deposits.
 - Reserve each hourly signal before queuing its command and enforce a unique execution-mode/hour index; this prevents concurrent ticks from opening duplicate entries.
 - Persist analysis status and its timestamp in mt5_control; panels show fresh account/candle/control/risk blockers separately from normal signal waiting.
 - A deployment-time resume request is consumed only by the corrected runner after fresh MT5 data; explicit owner emergency-stop actions clear it so deployment cannot override a later stop.
@@ -30,3 +30,5 @@
 - Relay public asset downloads use an explicit browser User-Agent without bridge credentials — hosting rejects Python's default agent and asset requests must not expose the bridge key.
 - Relay status uploads use a one-second monotonic interval measured after each response; keep command polling and EA timing unchanged to respect the 60/minute status limit without altering execution safety.
 - Relay self-updates use fixed public assets, syntax validation and a detached rollback supervisor; success requires a fresh cloud status response, and MT5 itself is never restarted.
+
+- Metals share account loss brakes but keep per-symbol candles, cooldowns, hourly reservations and controls; silver sizing requires broker tick metadata and a second EA-side risk check to prevent gold contract assumptions.

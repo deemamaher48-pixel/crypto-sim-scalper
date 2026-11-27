@@ -183,6 +183,13 @@
       "when": 1795741669059,
       "tag": "0025_allow_relay_self_update",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795742622220,
+      "tag": "0026_add_silver_trading_control",
+      "breakpoints": true
     }
   ]
 }

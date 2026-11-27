@@ -3,12 +3,17 @@ export type Kline = { time: number; open: number; high: number; low: number; clo
 
 const KEY: Record<string, string> = { "1m": "m1", "15m": "m15", "1h": "h1", "4h": "h4" };
 
-export function parseBrokerCandles(payload: unknown, interval: string, nowMs: number, maxAgeMs: number): Kline[] | null {
+export function parseBrokerCandles(payload: unknown, interval: string, nowMs: number, maxAgeMs: number, symbol = "XAUUSD"): Kline[] | null {
   const p = payload as { candles?: Record<string, unknown>; candles_at?: number } | null;
   const key = KEY[interval];
   if (!p || !key || !p.candles) return null;
-  if (!p.candles_at || nowMs - p.candles_at > maxAgeMs) return null;
-  const raw = p.candles[key];
+  if (!p.candles_at || nowMs < p.candles_at || nowMs - p.candles_at > maxAgeMs) return null;
+  // Legacy flat candles are gold only; never reuse gold candles for silver.
+  const frames = p.candles[symbol] ?? (symbol === "XAUUSD" ? p.candles : null);
+  if (!frames || typeof frames !== "object") return null;
+  const frameAt = (frames as Record<string, unknown>)["candles_at"];
+  if (frameAt !== undefined && (!Number.isFinite(Number(frameAt)) || Number(frameAt) <= 0 || nowMs < Number(frameAt) || nowMs - Number(frameAt) > maxAgeMs)) return null;
+  const raw = (frames as Record<string, unknown>)[key];
   if (!Array.isArray(raw)) return null;
   const rows: Kline[] = [];
   for (const r of raw) {
