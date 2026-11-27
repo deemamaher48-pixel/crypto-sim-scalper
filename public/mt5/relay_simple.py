@@ -111,7 +111,9 @@ STARTED = time.time()
 _vps_lock = threading.Lock()
 
 def ps(cmd, timeout=40):
-    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, text=True, timeout=timeout)
+    cmd = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + cmd  # Arabic text survives the pipe
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return (r.stdout or "").strip()
 
 def terminal_path():
@@ -156,8 +158,8 @@ def restart_mt5():
 def task_health():
     cpu = ps("[math]::Round((Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average)")
     mem = ps("$o=Get-CimInstance Win32_OperatingSystem; '{0:N1}/{1:N1} GB' -f (($o.TotalVisibleMemorySize-$o.FreePhysicalMemory)/1MB),($o.TotalVisibleMemorySize/1MB)")
-    disk = ps("$d=Get-PSDrive C; '{0:N1} GB فاضي' -f ($d.Free/1GB)")
-    up = ps("$b=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; '{0:N1} ساعة' -f ((Get-Date)-$b).TotalHours")
+    disk = ps("$d=Get-PSDrive C; '{0:N1}' -f ($d.Free/1GB)") + " GB فاضي"
+    up = ps("$b=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; '{0:N1}' -f ((Get-Date)-$b).TotalHours") + " ساعة"
     try: age = int(time.time() - SNAPSHOT.stat().st_mtime)
     except OSError: age = -1
     lines = [f"🧮 المعالج: {cpu}%", f"🧠 الرام: {mem}", f"💽 القرص C: {disk}", f"⏱ تشغيل السيرفر: {up}",
