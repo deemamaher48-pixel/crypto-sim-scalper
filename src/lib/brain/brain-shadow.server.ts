@@ -260,7 +260,7 @@ export async function brainShadowTick(db: any) {
               );
             }
           }
-          if (jobs.length)
+          if (false && jobs.length)
             await notifyOwners(
               `🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n${jobs.join("\n")}\n━━━━━━━━━━━━━━\n⏳ التنفيذ بانتظار تأكيد MT5`,
             ).catch(() => {});
@@ -454,7 +454,7 @@ export async function brainShadowTick(db: any) {
         live ? "إشارة معتمدة — بانتظار تأكيد التنفيذ من MT5" : "إشارة مراقبة مسجلة بلا تداول فعلي",
       );
       const rr = (Math.abs(s.target - s.entry) / s.slPts).toFixed(1);
-      await notifyOwners(
+      if (!live) await notifyOwners(
         `${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
       );
     } catch (e) {

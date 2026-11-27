@@ -53,7 +53,15 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                   ? "🤖 تلقائي"
                   : "✋ يدوي";
               const name: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
-              const omsg = `✅ MT5 X DIAB ┃ الصفقة انفتحت\n━━━━━━━━━━━━━━\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} ┃ 📦 ${c.lot ?? "-"} لوت\n💲 التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب: ${c.sl}` : ""}${c.tp ? `\n🏁 هدف: ${c.tp}` : ""}\n━━━━━━━━━━━━━━\n🎫 ${r.ticket || "-"} ┃ ${kind}`;
+              const { data: sg } = await db
+                .from("brain_signals")
+                .select("strategy,entry,stop,target,why")
+                .eq("command_id", c.id)
+                .maybeSingle();
+              const strat: Record<string, string> = { swing: "🏄 سوينغ H1", scalp: "⚡ سكالب M5", momentum: "🚀 انفجار M15" };
+              const rr = sg && Math.abs(sg.entry - sg.stop) > 0 ? (Math.abs(sg.target - sg.entry) / Math.abs(sg.entry - sg.stop)).toFixed(1) : null;
+              const why = sg?.why ? String(sg.why).split(" | ").filter(Boolean).map((w) => `• ${w}`).join("\n") : "";
+              const omsg = `✅ MT5 X DIAB ┃ تم فتح صفقة\n━━━━━━━━━━━━━━\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} ┃ 📦 ${c.lot ?? "-"} لوت${sg ? `\n🧭 ${strat[sg.strategy] ?? sg.strategy}` : ""}\n💲 التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب: ${c.sl}` : ""}${c.tp ? `\n🏁 هدف: ${c.tp}` : ""}${rr ? ` ┃ 1:${rr}` : ""}${why ? `\n━━━━━━━━━━━━━━\n📋 سبب الدخول:\n${why}` : ""}\n━━━━━━━━━━━━━━\n🎫 ${r.ticket || "-"} ┃ ${kind}`;
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
                 await notifyOwners(omsg);

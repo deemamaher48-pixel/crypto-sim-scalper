@@ -193,9 +193,7 @@ export async function momentumTick(db: any) {
               expires_at: new Date(now + 30_000).toISOString(),
             });
             if (error) throw error;
-            await notifyOwners(
-              `🚀 MT5 X DIAB ┃ انفجار\n━━━━━━━━━━━━━━\n${tag} ┃ 🎫 ${pos.ticket}\n🛡️ طلب نقل الوقف للتعادل: ${be}\n⏳ بانتظار تأكيد MT5`,
-            ).catch(() => {});
+            // BE is silent (owner rule): only failures alert.
           }
         }
       }
@@ -307,7 +305,7 @@ export async function momentumTick(db: any) {
       }
     }
     notes.push(`${tag}: ${live ? "إشارة انفجار — بانتظار تأكيد MT5" : "إشارة انفجار مراقبة"}`);
-    await notifyOwners(
+    if (!live) await notifyOwners(
       `🚀 MT5 X DIAB ┃ انفجار ${live ? "" : "(مراقبة)"}\n━━━━━━━━━━━━━━\n${tag} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ لوت ${s.lot}\n🎯 دخول ${s.entry}\n🛑 ستوب ${s.stop} ┃ ✅ هدف ${s.target}\n💵 مخاطرة ${s.riskUsd}$ ┃ 1:${MOMENTUM.minRR}\n━━━━━━━━━━━━━━\n${s.why.join("\n")}${live ? "\n⏳ بانتظار تأكيد MT5" : ""}`,
     ).catch(() => {});
   }
