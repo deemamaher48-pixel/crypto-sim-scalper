@@ -169,6 +169,13 @@
       "when": 1795652163271,
       "tag": "0023_safe_resume_after_gold_deploy",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795738436453,
+      "tag": "0024_vps_maintenance_tasks",
+      "breakpoints": true
     }
   ]
 }

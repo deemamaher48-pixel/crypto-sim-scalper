@@ -26,3 +26,4 @@
 - Reserve each hourly signal before queuing its command and enforce a unique execution-mode/hour index; this prevents concurrent ticks from opening duplicate entries.
 - Persist analysis status and its timestamp in mt5_control; panels show fresh account/candle/control/risk blockers separately from normal signal waiting.
 - A deployment-time resume request is consumed only by the corrected runner after fresh MT5 data; explicit owner emergency-stop actions clear it so deployment cannot override a later stop.
+- VPS maintenance runs only whitelisted tasks (src/lib/vps-tasks.ts) via the relay polling /api/public/mt5/vps-tasks; restarts need confirmation and are refused while a bot ticket is open — no remote arbitrary shell, no inbound port.

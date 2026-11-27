@@ -13,3 +13,5 @@
 - [x] Enable live gold trading with emergency stop off
 - [x] Ride the Wave: close 50% and move stop to entry at +1R, then trail 1H highs/lows from +1.5R
 - [x] Verify VPS EA supplies H4 candles — broker snapshot contains 200 H4 and 300 H1 candles
+- [x] VPS maintenance via relay: whitelisted health/logs/restart MT5/update EA from a Telegram server panel, with confirmation and no restart while a bot trade is open
+- [ ] Owner installs the new relay_simple.py on the VPS (one-time) so server tasks run

@@ -22,6 +22,8 @@ import { Route as ApiPublicMt5PollRouteImport } from './routes/api/public/mt5/po
 import { Route as ApiPublicMt5ReportRouteImport } from './routes/api/public/mt5/report'
 import { Route as ApiPublicMt5ResultRouteImport } from './routes/api/public/mt5/result'
 import { Route as ApiPublicMt5StatusRouteImport } from './routes/api/public/mt5/status'
+import { Route as ApiPublicMt5VpsResultRouteImport } from './routes/api/public/mt5/vps-result'
+import { Route as ApiPublicMt5VpsTasksRouteImport } from './routes/api/public/mt5/vps-tasks'
 import { Route as ApiPublicTelegramWebhookRouteImport } from './routes/api/public/telegram/webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -89,6 +91,16 @@ const ApiPublicMt5StatusRoute = ApiPublicMt5StatusRouteImport.update({
   path: '/api/public/mt5/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicMt5VpsResultRoute = ApiPublicMt5VpsResultRouteImport.update({
+  id: '/api/public/mt5/vps-result',
+  path: '/api/public/mt5/vps-result',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicMt5VpsTasksRoute = ApiPublicMt5VpsTasksRouteImport.update({
+  id: '/api/public/mt5/vps-tasks',
+  path: '/api/public/mt5/vps-tasks',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicTelegramWebhookRoute =
   ApiPublicTelegramWebhookRouteImport.update({
     id: '/api/public/telegram/webhook',
@@ -109,6 +121,8 @@ export interface FileRoutesByFullPath {
   '/api/public/mt5/report': typeof ApiPublicMt5ReportRoute
   '/api/public/mt5/result': typeof ApiPublicMt5ResultRoute
   '/api/public/mt5/status': typeof ApiPublicMt5StatusRoute
+  '/api/public/mt5/vps-result': typeof ApiPublicMt5VpsResultRoute
+  '/api/public/mt5/vps-tasks': typeof ApiPublicMt5VpsTasksRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
 }
 export interface FileRoutesByTo {
@@ -124,6 +138,8 @@ export interface FileRoutesByTo {
   '/api/public/mt5/report': typeof ApiPublicMt5ReportRoute
   '/api/public/mt5/result': typeof ApiPublicMt5ResultRoute
   '/api/public/mt5/status': typeof ApiPublicMt5StatusRoute
+  '/api/public/mt5/vps-result': typeof ApiPublicMt5VpsResultRoute
+  '/api/public/mt5/vps-tasks': typeof ApiPublicMt5VpsTasksRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
 }
 export interface FileRoutesById {
@@ -141,6 +157,8 @@ export interface FileRoutesById {
   '/api/public/mt5/report': typeof ApiPublicMt5ReportRoute
   '/api/public/mt5/result': typeof ApiPublicMt5ResultRoute
   '/api/public/mt5/status': typeof ApiPublicMt5StatusRoute
+  '/api/public/mt5/vps-result': typeof ApiPublicMt5VpsResultRoute
+  '/api/public/mt5/vps-tasks': typeof ApiPublicMt5VpsTasksRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
 }
 export interface FileRouteTypes {
@@ -158,6 +176,8 @@ export interface FileRouteTypes {
     | '/api/public/mt5/report'
     | '/api/public/mt5/result'
     | '/api/public/mt5/status'
+    | '/api/public/mt5/vps-result'
+    | '/api/public/mt5/vps-tasks'
     | '/api/public/telegram/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -173,6 +193,8 @@ export interface FileRouteTypes {
     | '/api/public/mt5/report'
     | '/api/public/mt5/result'
     | '/api/public/mt5/status'
+    | '/api/public/mt5/vps-result'
+    | '/api/public/mt5/vps-tasks'
     | '/api/public/telegram/webhook'
   id:
     | '__root__'
@@ -189,6 +211,8 @@ export interface FileRouteTypes {
     | '/api/public/mt5/report'
     | '/api/public/mt5/result'
     | '/api/public/mt5/status'
+    | '/api/public/mt5/vps-result'
+    | '/api/public/mt5/vps-tasks'
     | '/api/public/telegram/webhook'
   fileRoutesById: FileRoutesById
 }
@@ -204,6 +228,8 @@ export interface RootRouteChildren {
   ApiPublicMt5ReportRoute: typeof ApiPublicMt5ReportRoute
   ApiPublicMt5ResultRoute: typeof ApiPublicMt5ResultRoute
   ApiPublicMt5StatusRoute: typeof ApiPublicMt5StatusRoute
+  ApiPublicMt5VpsResultRoute: typeof ApiPublicMt5VpsResultRoute
+  ApiPublicMt5VpsTasksRoute: typeof ApiPublicMt5VpsTasksRoute
   ApiPublicTelegramWebhookRoute: typeof ApiPublicTelegramWebhookRoute
 }
 
@@ -300,6 +326,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMt5StatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/mt5/vps-result': {
+      id: '/api/public/mt5/vps-result'
+      path: '/api/public/mt5/vps-result'
+      fullPath: '/api/public/mt5/vps-result'
+      preLoaderRoute: typeof ApiPublicMt5VpsResultRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/mt5/vps-tasks': {
+      id: '/api/public/mt5/vps-tasks'
+      path: '/api/public/mt5/vps-tasks'
+      fullPath: '/api/public/mt5/vps-tasks'
+      preLoaderRoute: typeof ApiPublicMt5VpsTasksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/telegram/webhook': {
       id: '/api/public/telegram/webhook'
       path: '/api/public/telegram/webhook'
@@ -335,6 +375,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicMt5ReportRoute: ApiPublicMt5ReportRoute,
   ApiPublicMt5ResultRoute: ApiPublicMt5ResultRoute,
   ApiPublicMt5StatusRoute: ApiPublicMt5StatusRoute,
+  ApiPublicMt5VpsResultRoute: ApiPublicMt5VpsResultRoute,
+  ApiPublicMt5VpsTasksRoute: ApiPublicMt5VpsTasksRoute,
   ApiPublicTelegramWebhookRoute: ApiPublicTelegramWebhookRoute,
 }
 export const routeTree = rootRouteImport

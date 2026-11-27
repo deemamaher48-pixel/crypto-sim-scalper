@@ -542,6 +542,39 @@ export type Database = {
         }
         Relationships: []
       }
+      vps_tasks: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          leased_at: string | null
+          reported_at: string | null
+          result: string | null
+          status: string
+          task: string
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          leased_at?: string | null
+          reported_at?: string | null
+          result?: string | null
+          status?: string
+          task: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          leased_at?: string | null
+          reported_at?: string | null
+          result?: string | null
+          status?: string
+          task?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

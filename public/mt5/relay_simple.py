@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal MT5 relay: cloud /pending -> EA file -> cloud /result. No ledger, no halt."""
-import json, os, socket, sys, time, urllib.request, urllib.error, logging
+import json, os, socket, subprocess, sys, threading, time, urllib.request, urllib.error, logging, shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -103,10 +103,129 @@ def run_ea(c):
         cmd.unlink(missing_ok=True); return {"command_id": cid, "success": False, "error": "ea_not_running"}
     return {"command_id": cid, "success": False, "error": "ea_timeout_check_mt5"}
 
+# ---------- VPS maintenance (whitelisted tasks only, never arbitrary shell) ----------
+SITE = BASE.split("/api/")[0]
+VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA"}
+TERMINAL_STATE = HOME / "state" / "terminal_path.txt"
+STARTED = time.time()
+_vps_lock = threading.Lock()
+
+def ps(cmd, timeout=40):
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, text=True, timeout=timeout)
+    return (r.stdout or "").strip()
+
+def terminal_path():
+    try:
+        p = ps("(Get-Process terminal64 -ErrorAction SilentlyContinue | Select-Object -First 1).Path", 15)
+        if p and Path(p).exists(): TERMINAL_STATE.write_text(p); return Path(p)
+    except Exception: pass
+    for c in [TERMINAL_STATE.read_text().strip() if TERMINAL_STATE.exists() else "", os.environ.get("MT5_TERMINAL", ""), "C:/Program Files/MetaTrader 5/terminal64.exe"]:
+        if c and Path(c).exists(): return Path(c)
+    return None
+
+def data_dir():
+    root = Path(os.environ.get("APPDATA", "")) / "MetaQuotes" / "Terminal"
+    best = None
+    for d in root.glob("*/MQL5"):
+        if (d / "Experts").exists():
+            score = 2 if any((d / "Experts").rglob("SimpleBridge.mq5")) else 1
+            if not best or score > best[0]: best = (score, d)
+    return best[1] if best else None
+
+def wait_alive(sec):
+    end = time.time() + sec
+    while time.time() < end:
+        if ea_alive(): return True
+        time.sleep(3)
+    return False
+
+def restart_mt5():
+    exe = terminal_path()
+    if not exe: return False, "ما لقيت terminal64.exe"
+    subprocess.run(["taskkill", "/IM", "terminal64.exe"], capture_output=True)
+    for _ in range(20):
+        if "terminal64" not in ps("Get-Process terminal64 -ErrorAction SilentlyContinue | Select -Expand Name", 10): break
+        time.sleep(1)
+    else:
+        subprocess.run(["taskkill", "/F", "/IM", "terminal64.exe"], capture_output=True); time.sleep(3)
+    time.sleep(5)  # let the snapshot go stale so the alive check is real
+    subprocess.Popen([str(exe)], cwd=str(exe.parent), creationflags=0x00000008)  # DETACHED_PROCESS
+    ok = wait_alive(150)
+    return ok, ("MT5 رجع اشتغل والإكسبرت عم يبعت بيانات" if ok else "MT5 انفتح بس الإكسبرت ما رجع يبعت خلال 150 ث — افحصي الشارت")
+
+def task_health():
+    cpu = ps("[math]::Round((Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average)")
+    mem = ps("$o=Get-CimInstance Win32_OperatingSystem; '{0:N1}/{1:N1} GB' -f (($o.TotalVisibleMemorySize-$o.FreePhysicalMemory)/1MB),($o.TotalVisibleMemorySize/1MB)")
+    disk = ps("$d=Get-PSDrive C; '{0:N1} GB فاضي' -f ($d.Free/1GB)")
+    up = ps("$b=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; '{0:N1} ساعة' -f ((Get-Date)-$b).TotalHours")
+    try: age = int(time.time() - SNAPSHOT.stat().st_mtime)
+    except OSError: age = -1
+    lines = [f"🧮 المعالج: {cpu}%", f"🧠 الرام: {mem}", f"💽 القرص C: {disk}", f"⏱ تشغيل السيرفر: {up}",
+             f"🔁 تشغيل الريلي: {(time.time() - STARTED) / 3600:.1f} ساعة", f"📡 الإكسبرت: {'🟢 حي' if ea_alive() else '🔴 واقف'} (آخر لقطة {age} ث)"]
+    return True, "\n".join(lines)
+
+def task_logs():
+    d = data_dir()
+    if not d: return False, "ما لقيت مجلد بيانات MT5"
+    out = []
+    for folder, label in ((d / "Logs", "الإكسبرت"), (d.parent / "logs", "المنصة")):
+        files = sorted(folder.glob("*.log"), key=lambda f: f.stat().st_mtime) if folder.exists() else []
+        if not files: continue
+        raw = files[-1].read_bytes()
+        txt = raw.decode("utf-16", errors="ignore") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", errors="ignore")
+        out.append(f"— {label} ({files[-1].name}) —"); out += [l[-180:] for l in txt.splitlines()[-12:]]
+    return (True, "\n".join(out)) if out else (False, "ما في ملفات سجل")
+
+def task_update_ea():
+    d, exe = data_dir(), terminal_path()
+    if not d or not exe: return False, "ما لقيت MT5 أو مجلد البيانات"
+    editor = exe.parent / "metaeditor64.exe"
+    if not editor.exists(): return False, "ما لقيت metaeditor64.exe"
+    with urllib.request.urlopen(SITE + "/mt5/SimpleBridge.mq5", timeout=20) as r: src = r.read()
+    if len(src) < 2000 or b"OnTimer" not in src: return False, "الملف المنزّل مو سليم — ما غيّرت شي"
+    found = list((d / "Experts").rglob("SimpleBridge.mq5"))
+    target = found[0] if found else d / "Experts" / "SimpleBridge.mq5"
+    backup = target.with_suffix(".mq5.bak")
+    if target.exists(): shutil.copy2(target, backup)
+    target.write_bytes(src)
+    logf = HOME / "logs" / "compile.log"
+    subprocess.run([str(editor), f"/compile:{target}", f"/log:{logf}"], capture_output=True, timeout=120)
+    clog = logf.read_bytes().decode("utf-16", errors="ignore") if logf.exists() else ""
+    if "0 errors" not in clog and "0 error" not in clog:
+        if backup.exists(): shutil.copy2(backup, target)  # old .ex5 stays untouched on a failed compile
+        return False, "فشل التجميع — رجّعت النسخة القديمة والبوت ما تأثر\n" + clog[-400:]
+    ok, msg = restart_mt5()
+    return ok, "✅ تجمّع الإكسبرت الجديد بنجاح\n" + msg
+
+def run_task(t):
+    if os.name != "nt": return False, "هالأمر بيشتغل على VPS ويندوز بس"
+    try:
+        return {"HEALTH": task_health, "LOGS": task_logs, "RESTART_MT5": restart_mt5, "UPDATE_EA": task_update_ea}[t]()
+    except Exception as e:
+        return False, f"خطأ: {e}"[:500]
+
+def vps_loop():
+    while True:
+        try:
+            st, data = api("GET", "/vps-tasks")
+            for t in (data.get("tasks", []) if st == 200 else []):
+                if t.get("task") not in VPS_TASKS: continue
+                with _vps_lock:
+                    log.info("vps task %s %s", t["task_id"], t["task"])
+                    ok, out = run_task(t["task"])
+                for _ in range(5):
+                    s2, _ = api("POST", "/vps-result", {"task_id": t["task_id"], "success": bool(ok), "output": str(out)[:3400]})
+                    if s2 in (200, 400): break
+                    time.sleep(3)
+        except Exception as e:
+            log.warning("vps loop error: %s", e)
+        time.sleep(5)
+
 def main():
     FILES.mkdir(parents=True, exist_ok=True)
     done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {})
     log.info("relay_simple start dry_run=%s files=%s", DRY, FILES)
+    if not DRY: threading.Thread(target=vps_loop, daemon=True).start()  # maintenance never blocks trading loop
     last_snap = 0; last_candles = 0
     while True:
         try:

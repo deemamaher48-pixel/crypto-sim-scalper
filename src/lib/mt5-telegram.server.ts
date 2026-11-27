@@ -3,6 +3,7 @@ import { GOLD_LABEL } from "@/lib/symbol-config";
 import { parseGoldSwitch } from "@/lib/mt5-telegram-controls";
 import { HTF } from "@/lib/brain/htf";
 import { tradingState } from "@/lib/trading-session.server";
+import { VPS_NEEDS_CONFIRM, VPS_TASK_AR, isVpsTask, type VpsTask } from "@/lib/vps-tasks";
 
 type Kb = { text: string; callback_data: string; style?: "success" | "danger" | "primary" }[][];
 type Panel = { text: string; kb: Kb; parse_mode?: "HTML" };
@@ -66,6 +67,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     [{ text: "🔄 تحديث الحالة", style: "primary", callback_data: "mt5" }, { text: "📡 فحص النظام", callback_data: "mt5:health" }],
     [{ text: "📂 الصفقات المفتوحة", callback_data: "mt5:positions" }, { text: "🧾 سجل التنفيذ", callback_data: "mt5:history" }],
     [{ text: "🧠 تفاصيل الاستراتيجية", callback_data: "mt5:details" }, { text: "⚙️ إعدادات التشغيل", callback_data: "mt5:settings" }],
+    [{ text: "🖥 إدارة السيرفر VPS", callback_data: "mt5:vps" }],
     [{ text: c.emergency_stop ? "▶️ استئناف التداول" : "⏸️ إيقاف التداول", style: c.emergency_stop ? "success" : "danger", callback_data: `mt5:stop:${c.emergency_stop ? "0" : "1"}` }],
   ];
   return { text, kb, parse_mode: "HTML" };
@@ -150,6 +152,8 @@ export async function mt5Action(a: string): Promise<Panel> {
     ] };
   }
   if (k === "history") return historyPanel();
+  if (k === "vps") return vpsPanel();
+  if (k === "vpsask" || k === "vpsrun") return vpsRequest(k, v);
   if (k && ["risk", "lot", "tp", "sl", "max", "buy", "sell"].includes(k)) return mt5Panel("هذه الخيارات القديمة متقاعدة — التنفيذ التلقائي حصراً من SMC + ICT");
   if (k === "stop") {
     const c = await control();
@@ -175,11 +179,56 @@ export async function mt5Action(a: string): Promise<Panel> {
   return mt5Panel();
 }
 
+/** VPS maintenance: whitelisted tasks only, run by the relay; disruptive ones need confirmation and no open bot trade. */
+async function vpsPanel(note?: string): Promise<Panel> {
+  const d = await db();
+  const { data } = await d.from("vps_tasks").select("task,status,created_at").order("created_at", { ascending: false }).limit(5);
+  const { data: st } = await d.from("mt5_status").select("updated_at,payload").eq("id", 1).maybeSingle();
+  const age = st?.updated_at ? Date.now() - Date.parse(st.updated_at) : Infinity;
+  const online = age < 60_000 && st?.payload?.connected !== false;
+  const S: Record<string, string> = { pending: "⏳ بالانتظار", leased: "⚙️ عم يتنفذ", done: "✅ تم", failed: "❌ فشل", expired: "⌛ انتهى" };
+  const rows = (data ?? []).map((t: any) => `• ${isVpsTask(t.task) ? VPS_TASK_AR[t.task as VpsTask] : html(t.task)} — ${S[t.status] ?? t.status} <i>${dam(t.created_at)}</i>`);
+  const text = [
+    "🖥 <b>MT5 X DIAB ┃ إدارة السيرفر</b>", LINE,
+    `📡 الريلي و MT5: <b>${online ? "🟢 متصل" : "🔴 غير متصل"}</b>${Number.isFinite(age) ? ` · آخر نبضة ${Math.round(age / 1000)} ث` : ""}`,
+    "", "🧾 <b>آخر المهام</b>", rows.length ? rows.join("\n") : "<i>ما في مهام بعد</i>", LINE,
+    note ? `💬 ${html(note)}` : "<i>🔐 أوامر محددة مسبقاً فقط — النتيجة بتوصلك برسالة</i>",
+  ].join("\n");
+  return { parse_mode: "HTML", text, kb: [
+    [{ text: VPS_TASK_AR.HEALTH, callback_data: "mt5:vpsrun:HEALTH" }, { text: VPS_TASK_AR.LOGS, callback_data: "mt5:vpsrun:LOGS" }],
+    [{ text: VPS_TASK_AR.RESTART_MT5, style: "danger", callback_data: "mt5:vpsask:RESTART_MT5" }, { text: VPS_TASK_AR.UPDATE_EA, style: "primary", callback_data: "mt5:vpsask:UPDATE_EA" }],
+    [{ text: "🔃 تحديث", callback_data: "mt5:vps" }, ...back],
+  ] };
+}
+
+async function vpsRequest(k: string, task?: string): Promise<Panel> {
+  if (!isVpsTask(task)) return vpsPanel("⚠️ أمر غير مسموح");
+  if (k === "vpsask" && VPS_NEEDS_CONFIRM.has(task)) {
+    return { parse_mode: "HTML", text: `⚠️ <b>تأكيد: ${html(VPS_TASK_AR[task])}</b>\n${LINE}\nMT5 رح يتسكّر ويرجع يشتغل خلال دقيقة تقريباً.\nالصفقات بتضل محفوظة عند الوسيط.`, kb: [
+      [{ text: "✅ أكّد التنفيذ", style: "danger", callback_data: `mt5:vpsrun:${task}` }, { text: "✖️ إلغاء", callback_data: "mt5:vps" }],
+    ] };
+  }
+  const d = await db();
+  if (VPS_NEEDS_CONFIRM.has(task)) {
+    const { data: st } = await d.from("mt5_status").select("payload").eq("id", 1).maybeSingle();
+    const open = new Set(goldPositions(st?.payload ?? {}).map((x: any) => Number(x.ticket)));
+    const { data: own } = await d.from("mt5_commands").select("result").in("action", ["BUY", "SELL"]).eq("status", "executed").like("comment", "brain%")
+      .gte("created_at", new Date(Date.now() - 14 * 86_400_000).toISOString());
+    const botOpen = (own ?? []).some((c: any) => open.has(Number(c.result?.ticket)));
+    if (botOpen) return vpsPanel("🛑 في صفقة للبوت مفتوحة — ممنوع إعادة تشغيل MT5 هلق حتى ما تنقطع إدارة الموجة");
+    const { count } = await d.from("vps_tasks").select("id", { count: "exact", head: true }).in("task", ["RESTART_MT5", "UPDATE_EA"]).in("status", ["pending", "leased"]);
+    if (count) return vpsPanel("⏳ في إعادة تشغيل شغّالة أصلاً — استنّي نتيجتها");
+  }
+  const { error } = await d.from("vps_tasks").insert({ task, expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+  if (error) return vpsPanel("⚠️ ما انبعت الطلب");
+  return vpsPanel(`📨 انبعت «${VPS_TASK_AR[task]}» — النتيجة بتوصلك برسالة`);
+}
+
 /** Owner push notification. */
-export async function notifyOwners(text: string) {
+export async function notifyOwners(text: string, parse_mode?: "HTML") {
   const { data } = await (await db()).from("telegram_admins").select("chat_id");
   const { tg } = await import("@/lib/telegram.server");
-  for (const r of data ?? []) await tg("sendMessage", { chat_id: Number(r.chat_id), text, reply_markup: { inline_keyboard: [[{ text: "🏠 اللوحة", callback_data: "mt5" }, { text: "❌ سكّر الكل", callback_data: "mt5:closeall" }]] } });
+  for (const r of data ?? []) await tg("sendMessage", { chat_id: Number(r.chat_id), text, ...(parse_mode ? { parse_mode } : {}), reply_markup: { inline_keyboard: [[{ text: "🏠 اللوحة", callback_data: "mt5" }, { text: "❌ سكّر الكل", callback_data: "mt5:closeall" }]] } });
 }
 
 /** Followers are disabled (user rule): messages go to the bot owner only. Kept as a no-op so callers stay simple. */
