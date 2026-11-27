@@ -32,7 +32,7 @@ describe("momentum breakout", () => {
     const d = decideMomentum(base());
     expect(d.reason).toBe("ok");
     expect(d.signal?.side).toBe("long");
-    expect(d.signal?.lot).toBe(0.01);
+    expect([0.01, 0.02]).toContain(d.signal?.lot);
   });
   it("stop sits at the middle of the breakout body, target at least 2R, risk ≤ 1%", () => {
     const s = decideMomentum(base()).signal!;

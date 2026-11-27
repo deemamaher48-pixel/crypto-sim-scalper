@@ -5,10 +5,11 @@ import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
 import { killzone } from "./scalp";
-import { valuePerLot } from "./scalp";
+import { fitLot, valuePerLot } from "./scalp";
 
 export const MOMENTUM = {
   lot: 0.01,
+  maxLot: 0.02,
   riskPct: 0.01,
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1,
@@ -91,14 +92,14 @@ function decideBreakout(a: MomArgs): Decision {
   slPts = Math.abs(entry - stop);
   const target = round(entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick);
   const v = valuePerLot(a.symbol, a.instrument);
-  const riskUsd = v ? slPts * MOMENTUM.lot * v : NaN;
+  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
+  const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة الانفجار", score);
-  if (riskUsd > a.balance * MOMENTUM.riskPct + 1e-9)
-    return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
   return {
     reason: "ok",
     score,
-    signal: { side, entry, stop, target, slPts: round(slPts), lot: MOMENTUM.lot, riskUsd: +riskUsd.toFixed(2), score, barTime: k.time, why },
+    signal: { side, entry, stop, target, slPts: round(slPts), lot, riskUsd: +riskUsd.toFixed(2), score, barTime: k.time, why },
   };
 }
 
@@ -118,12 +119,13 @@ function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: numbe
   const minT = entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick;
   if (target != null && (target - minT) * d < 0) return no("الهدف أقل من 2R");
   const v = valuePerLot(a.symbol, a.instrument);
-  const riskUsd = v ? slPts * MOMENTUM.lot * v : NaN;
+  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
+  const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
-  if (riskUsd > a.balance * MOMENTUM.riskPct + 1e-9) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`);
+  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`);
   return {
     reason: "ok", score,
-    signal: { side, entry, stop, target: round(target ?? minT), slPts: round(slPts), lot: MOMENTUM.lot, riskUsd: +riskUsd.toFixed(2), score, barTime: a.m15.at(-1)!.time, why },
+    signal: { side, entry, stop, target: round(target ?? minT), slPts: round(slPts), lot, riskUsd: +riskUsd.toFixed(2), score, barTime: a.m15.at(-1)!.time, why },
   };
 }
 

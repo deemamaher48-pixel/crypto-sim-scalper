@@ -1,4 +1,4 @@
-// SimpleBridge v11 (metals, swing SMC 4H/1H + isolated M5 scalp + isolated M15 momentum, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v12 (silver 0.01-0.02 for scalp/momentum TP1 partials, metals, swing SMC 4H/1H + isolated M5 scalp + isolated M15 momentum, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
@@ -192,7 +192,7 @@ void Handle(string file) {
    bool ok = false;
 
    if (act == "BUY" || act == "SELL") {
-      if (sym == SilverSymbol && MathAbs(lot - 0.01) > 0.00000001) { Reply(id, false, 0, 0, "silver_lot_required_001"); return; }
+      if (sym == SilverSymbol && (lot < 0.00999999 || lot > 0.02000001)) { Reply(id, false, 0, 0, "silver_lot_001_002"); return; }
       if (lot <= 0 || lot > MaxLot) { Reply(id, false, 0, 0, "risk_rules_lot"); return; }
       if (CountOn(sym, StrategyOf(cmt)) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";

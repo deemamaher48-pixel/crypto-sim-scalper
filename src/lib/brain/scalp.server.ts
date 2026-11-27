@@ -1,7 +1,7 @@
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
 // switch (scalp_enabled), own limits and P&L; it never reads or blocks swing positions, and swing never blocks it.
 import { decideScalp, SCALP } from "@/lib/brain/scalp";
-import { htfBreakEven, shadowOutcome } from "@/lib/brain/htf";
+import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
@@ -128,6 +128,17 @@ export async function scalpTick(db: any) {
           curSl: Number(pos.sl) || 0,
           digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
         });
+        // TP1: close half (0.01 of 0.02) once at +1R; the rest runs to the broker TP.
+        const partial = htfPartialLot({ side: sig.side, entry: Number(pos.price_open) || Number(sig.entry), slPts: Number(sig.sl_pts), price: px, volume: Number(pos.volume) || 0 });
+        if (partial != null) {
+          const pc = `brain scalp partial ${sig.id}`;
+          const { data: done } = await db.from("mt5_commands").select("id").eq("ticket", pos.ticket).eq("action", "CLOSE_PARTIAL").eq("comment", pc).limit(1);
+          if (!done?.length) {
+            const { error } = await db.from("mt5_commands").insert({ action: "CLOSE_PARTIAL", symbol: sym, ticket: pos.ticket, lot: partial, status: "pending", comment: pc, expires_at: new Date(now + 30_000).toISOString() });
+            if (error) throw error;
+            await notifyOwners(`🎯 MT5 X DIAB ┃ سكالب\n━━━━━━━━━━━━━━\n${tag} ┃ 🎫 ${pos.ticket}\n✂️ الهدف الأول (+1R): طلب سكّر ${partial} لوت\n⏳ بانتظار تأكيد MT5`).catch(() => {});
+          }
+        }
         if (be != null) {
           const { data: recent } = await db
             .from("mt5_commands")

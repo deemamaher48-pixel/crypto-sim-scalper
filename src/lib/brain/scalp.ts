@@ -7,6 +7,7 @@ import { keyLevels } from "./confluence";
 
 export const SCALP = {
   lot: 0.01,
+  maxLot: 0.02, // 0.02 when the 1% budget allows it, so 0.01 can close at +1R (TP1)
   riskPct: 0.01, // max loss per scalp: 1% of balance (fits a real gold M5 stop at 0.01 lot)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
@@ -43,6 +44,12 @@ function h1Bias(h1: Bar[]): Side | null {
   const [a, b] = hi.slice(-2) as [number, number],
     [c, d] = lo.slice(-2) as [number, number];
   return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
+}
+
+/** Largest lot (0.01 steps, ≤ maxLot) whose stop loss fits the risk budget; 0 when even 0.01 does not fit. */
+export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02): number {
+  for (let u = Math.round(maxLot * 100); u >= 1; u--) if (slPts * (u / 100) * v <= budget + 1e-9) return u / 100;
+  return 0;
 }
 
 /** Account-currency value of a 1.00 price move for one lot; broker data first, gold fallback only for gold. */
@@ -173,10 +180,10 @@ export function decideScalp(a: {
     entry + d * Math.ceil((SCALP.minRR * slPts) / tick) * tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
-  const riskUsd = v ? slPts * SCALP.lot * v : NaN;
+  const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot) : 0;
+  const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
-  if (riskUsd > a.balance * SCALP.riskPct + 1e-9)
-    return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
   why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore})`);
   return {
     reason: "ok",
@@ -187,7 +194,7 @@ export function decideScalp(a: {
       stop,
       target,
       slPts: round(slPts),
-      lot: SCALP.lot,
+      lot,
       riskUsd: +riskUsd.toFixed(2),
       score,
       barTime: k.time,
