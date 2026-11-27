@@ -60,9 +60,10 @@ void Reply(string id, bool ok, ulong ticket, double price, string err) {
    FileClose(h);
 }
 
+// Counts only bot positions (comment starts with "brain"); manual trades never block bot entries.
 int CountOn(string sym) {
    int n = 0;
-   for (int i = PositionsTotal() - 1; i >= 0; i--) if (PositionGetSymbol(i) == sym) n++;
+   for (int i = PositionsTotal() - 1; i >= 0; i--) if (PositionGetSymbol(i) == sym && StringFind(PositionGetString(POSITION_COMMENT), "brain") == 0) n++;
    return n;
 }
 

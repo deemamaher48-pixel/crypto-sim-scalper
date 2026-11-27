@@ -126,8 +126,9 @@ export async function brainShadowTick(db: any) {
       }
       // New entries: one per symbol, at most 2 open overall, only right after an hourly close.
       const { data: still } = await db.from("brain_signals").select("id,symbol").eq("execution_mode", mode).gte("created_at", state.started).is("outcome", null);
-      if (brokerOpen || (still ?? []).some((x: any) => x.symbol === sym)) { await status(brokerOpen ? "إدارة صفقة الذهب المفتوحة — لا دخول إضافي" : "انتظار تأكيد أمر MT5 أو نتيجة إغلاقه"); continue; }
-      if ((still?.length ?? 0) >= HTF.maxOpen || positions.length >= HTF.maxOpen) continue;
+      // Manual positions are ignored: only the bot's own unresolved signals block a new entry.
+      if ((still ?? []).some((x: any) => x.symbol === sym)) { await status(brokerOpen ? "إدارة صفقة البوت المفتوحة — لا دخول إضافي" : "انتظار تأكيد أمر MT5 أو نتيجة إغلاقه"); continue; }
+      if ((still?.length ?? 0) >= HTF.maxOpen) continue;
       const lastClose = (h1.at(-1)?.time ?? 0) + 3600;
       if (nowSec - lastClose > HTF.entryWindowSec || nowSec < lastClose) { await status("جاهز — انتظار إغلاق شمعة 1H التالية"); continue; }
       const { data: dup } = await db.from("brain_signals").select("id").eq("symbol", sym).eq("execution_mode", mode).gte("created_at", new Date(Math.max(lastClose * 1000, Date.parse(state.started))).toISOString()).limit(1);
