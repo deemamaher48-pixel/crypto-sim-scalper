@@ -4,6 +4,7 @@ import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
+import { fibPlan } from "./fib";
 
 export const SCALP = {
   lot: 0.01,
@@ -177,17 +178,22 @@ export function decideScalp(a: {
   const entry = k.close;
   let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
   if (slPts > SCALP.slAtrMax * atr) return no("ستوب السكالب أبعد من اللازم", score);
+  const fib = fibPlan({ side, entry, bars: a.m5, atr, structSl: slPts, maxSl: SCALP.slAtrMax * atr, minRR: SCALP.minRR });
+  slPts = fib.slPts;
+  why.push(fib.why);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
   );
   slPts = Math.abs(entry - stop);
-  const target = round(entry + d * Math.ceil((SCALP.minRR * slPts) / tick) * tick);
+  const target = round(
+    entry + d * Math.ceil(Math.max(SCALP.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) * tick,
+  );
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
-  if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
   why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore})`);
   return {
     reason: "ok",

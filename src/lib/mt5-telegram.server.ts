@@ -434,7 +434,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "settings") {
     const c = await control();
     return {
-      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · لوت 0.01\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالانفجارات M15: ${c.momentum_enabled ? "شغّالة" : "مطفية"} · مستقلة\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
+      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · سوينغ 0.01 · سكالب/انفجار 0.02\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالانفجارات M15: ${c.momentum_enabled ? "شغّالة" : "مطفية"} · مستقلة\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
       kb: [
         [
           {
@@ -478,7 +478,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   }
   if (k === "resetask") {
     return {
-      text: `♻️ <b>تصفير عداد الصفقات</b>\n${LINE}\nعدادات صفقات اليوم (مثلاً 4/4) بترجع 0 لكل الأنظمة، والعقل بيرجع يدوّر على فرص.\nالأرباح والخسائر والرصيد ما بيتغيروا، وحماية الخسارة اليومية والأسبوعية بتضل شغّالة.`,
+      text: `♻️ <b>تصفير عداد الصفقات</b>\n${LINE}\nعدادات صفقات اليوم (مثلاً 4/4) بترجع 0 لكل الأنظمة، وبيتشغّل السكالب والانفجار، والعقل بيرجع يدوّر على فرص.\nالأرباح والخسائر والرصيد ما بيتغيروا، وحماية الخسارة اليومية والأسبوعية بتضل شغّالة.`,
       parse_mode: "HTML",
       kb: [
         [{ text: "✅ أكيد صفّر العداد", style: "danger", callback_data: "mt5:resetrun" }, ...back],
@@ -489,12 +489,19 @@ export async function mt5Action(a: string): Promise<Panel> {
     const tag = `reset:${now}`;
     const { data, error } = await d
       .from("mt5_control")
-      .update({ strategy: tag })
+      .update({
+        strategy: tag,
+        scalp_enabled: true,
+        momentum_enabled: true,
+        scalp_analysis_status: "♻️ تم تصفير العداد — العقل يراقب الآن",
+        momentum_analysis_status: "♻️ تم تصفير العداد — العقل يراقب الآن",
+        updated_at: now,
+      })
       .eq("id", 1)
-      .select("strategy")
+      .select("strategy,scalp_enabled,momentum_enabled")
       .single();
-    if (error || data?.strategy !== tag) throw new Error("ما انحفظ تصفير العداد");
-    return mt5Panel("♻️ تم تصفير عداد الصفقات — الأنظمة رجعت تشتغل، والأرباح ما تغيّرت");
+    if (error || data?.strategy !== tag || !data?.scalp_enabled) throw new Error("ما انحفظ تصفير العداد");
+    return mt5Panel("♻️ تم تصفير العدادات — صارت 0، السكالب والانفجار شغّالين، والأرباح ما تغيّرت");
   }
   if (k === "history") return historyPanel();
   if (k === "vps") return vpsPanel();

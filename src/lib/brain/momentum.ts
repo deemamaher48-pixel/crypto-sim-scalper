@@ -5,6 +5,7 @@ import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
 import { fitLot, killzone, valuePerLot } from "./scalp";
+import { fibPlan } from "./fib";
 
 export const MOMENTUM = {
   lot: 0.01,
@@ -107,17 +108,22 @@ function decideBreakout(a: MomArgs): Decision {
     mid = (k.open + k.close) / 2;
   let slPts = Math.max(Math.abs(entry - mid), MOMENTUM.slAtrMin * atr);
   if (slPts > MOMENTUM.slAtrMax * atr) return no("ستوب الانفجار أبعد من اللازم", score);
+  const fib = fibPlan({ side, entry, bars: a.m15, atr, structSl: slPts, maxSl: MOMENTUM.slAtrMax * atr, minRR: MOMENTUM.minRR });
+  slPts = fib.slPts;
+  why.push(fib.why);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
   );
   slPts = Math.abs(entry - stop);
-  const target = round(entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick);
+  const target = round(
+    entry + d * Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) * tick,
+  );
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة الانفجار", score);
-  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
   return {
     reason: "ok",
     score,
@@ -156,18 +162,22 @@ function sized(
     entry = a.m15.at(-1)!.close;
   slPts = Math.max(slPts, MOMENTUM.slAtrMin * atr);
   if (slPts > MOMENTUM.slAtrMax * atr) return no("الستوب أبعد من اللازم");
+  const fib = fibPlan({ side, entry, bars: a.m15, atr, structSl: slPts, maxSl: MOMENTUM.slAtrMax * atr, minRR: MOMENTUM.minRR });
+  slPts = fib.slPts;
+  why = [...why, fib.why];
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
   );
   slPts = Math.abs(entry - stop);
-  const minT = entry + d * Math.ceil((MOMENTUM.minRR * slPts) / tick) * tick;
+  const minT =
+    entry + d * Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) * tick;
   if (target != null && (target - minT) * d < 0) return no("الهدف أقل من 2R");
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
-  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`);
+  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`);
   return {
     reason: "ok",
     score,

@@ -35,3 +35,4 @@
 - Telegram close alerts come only from bot-opened tickets (executed "brain" commands); manual MT5 trades are ignored everywhere — owner trades them independently.
 - Telegram P&L shows all bot strategies (daily/weekly, per-strategy) from mt5_trade_pnl; swing brakes still use swing rows only.
 - Owner "reset trade counters" writes reset:<ISO> into mt5_control.strategy (retired column, no migration tool); quotaStart() makes daily quotas/per-day loss stops count from it while P&L and account loss brakes are untouched.
+- Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.

@@ -92,7 +92,7 @@ async function handle(u: any) {
   }
 
   // Answer the button immediately so Telegram stops the loading spinner.
-  await T.tg("answerCallbackQuery", { callback_query_id: cb.id });
+  await T.tg("answerCallbackQuery", { callback_query_id: cb.id }).catch(() => null);
   const d: string = cb?.data ?? "mt5";
   let view;
   try {
