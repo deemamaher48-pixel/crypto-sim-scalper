@@ -9,5 +9,5 @@ describe("SMC+ICT confluence rules", () => {
     expect(HTF.maxPerDay).toBe(3);
     expect(decideConfluence({ h4: [], h1: [], m15: [], nowSec: 0, balance: 1000, tradesToday: 3, stopped: [] }).signal).toBeNull();
   });
-  it("needs score 6 and 2R", () => { expect(CONF.minScore).toBe(6); expect(HTF.minRR).toBe(2); });
+  it("needs score 5 and 2R", () => { expect(CONF.minScore).toBe(5); expect(HTF.minRR).toBe(2); });
 });

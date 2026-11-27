@@ -7,7 +7,7 @@ import { keyLevels } from "./confluence";
 
 export const SCALP = {
   lot: 0.01,
-  riskPct: 0.005, // max loss per scalp: 0.5% of balance
+  riskPct: 0.01, // max loss per scalp: 1% of balance (fits a real gold M5 stop at 0.01 lot)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
   minScore: 5,
@@ -71,8 +71,9 @@ export function decideScalp(a: {
   if (a.m5.length < 60 || a.h1.length < 60) return no("شموع 5د أو الساعة ما بتكفي");
   const t4 = trend4h(a.h4),
     hb = h1Bias(a.h1),
-    side = t4 ?? hb;
-  if (!side) return no("ما في اتجاه واضح على 4H أو 1H");
+    mb = t4 || hb ? null : h1Bias(a.m15), // M15 structure only when 4H and 1H are both neutral
+    side = t4 ?? hb ?? mb;
+  if (!side) return no("ما في اتجاه واضح على 4H أو 1H أو 15د");
   const d = side === "long" ? 1 : -1,
     k = a.m5.at(-1)!,
     atr = atrSeries(a.m5).at(-1)!,
@@ -82,9 +83,11 @@ export function decideScalp(a: {
   if (t4) {
     score += 2;
     why.push(`📐 اتجاه 4H ${side === "long" ? "صاعد" : "هابط"} (+2)`);
-  } else {
+  } else if (hb) {
     score += 1;
     why.push("📐 هيكل 1H بنفس الاتجاه (+1)");
+  } else {
+    why.push("📐 4H و1H محايدين — اتجاه هيكل 15د (+0)");
   }
   // Liquidity: Asia / previous day (from M15) and the local M5 range before the sweep window.
   const lv = keyLevels(a.m15, a.nowSec),
@@ -173,7 +176,7 @@ export function decideScalp(a: {
   const riskUsd = v ? slPts * SCALP.lot * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
   if (riskUsd > a.balance * SCALP.riskPct + 1e-9)
-    return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 0.5% من الرصيد`, score);
+    return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
   why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore})`);
   return {
     reason: "ok",

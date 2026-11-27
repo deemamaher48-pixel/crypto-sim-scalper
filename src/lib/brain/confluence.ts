@@ -16,7 +16,7 @@ import {
   type HtfSignal,
 } from "./htf";
 
-export const CONF = { minScore: 6, sweepLookback: 8, stopReuseTol: 0.5 }; // tol in ATR
+export const CONF = { minScore: 5, sweepLookback: 8, stopReuseTol: 0.5 }; // tol in ATR
 
 export type StoppedZone = { side: Side; entry: number; stop: number };
 const body = (b: Bar) => {

@@ -59,7 +59,7 @@ describe("MT5 X DIAB scalp rules", () => {
     expect(d.signal?.side).toBe("long");
     expect(d.signal?.lot).toBe(0.01);
   });
-  it("aims at least 2R and never risks more than 0.5% of the balance", () => {
+  it("aims at least 2R and never risks more than 1% of the balance", () => {
     const s = decideScalp(base()).signal!;
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
     expect(s.riskUsd).toBeLessThanOrEqual(1000 * SCALP.riskPct);
