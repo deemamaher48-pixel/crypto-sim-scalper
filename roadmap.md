@@ -14,4 +14,6 @@
 - [x] Ride the Wave: close 50% and move stop to entry at +1R, then trail 1H highs/lows from +1.5R
 - [x] Verify VPS EA supplies H4 candles — broker snapshot contains 200 H4 and 300 H1 candles
 - [x] VPS maintenance via relay: whitelisted health/logs/restart MT5/update EA from a Telegram server panel, with confirmation and no restart while a bot trade is open
-- [ ] Owner installs the new relay_simple.py on the VPS (one-time) so server tasks run
+- [x] Owner installs the maintenance relay on the VPS — confirmed health task results
+- [x] Fix EA download 403 — two regression tests pass; corrected request downloads valid EA source with HTTP 200
+- [ ] Owner installs the corrected relay on the VPS and confirms Telegram EA update succeeds

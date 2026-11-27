@@ -27,3 +27,4 @@
 - Persist analysis status and its timestamp in mt5_control; panels show fresh account/candle/control/risk blockers separately from normal signal waiting.
 - A deployment-time resume request is consumed only by the corrected runner after fresh MT5 data; explicit owner emergency-stop actions clear it so deployment cannot override a later stop.
 - VPS maintenance runs only whitelisted tasks (src/lib/vps-tasks.ts) via the relay polling /api/public/mt5/vps-tasks; restarts need confirmation and are refused while a bot ticket is open — no remote arbitrary shell, no inbound port.
+- Relay public asset downloads use an explicit browser User-Agent without bridge credentials — hosting rejects Python's default agent and asset requests must not expose the bridge key.

@@ -183,7 +183,12 @@ def task_update_ea():
     if not d or not exe: return False, "ما لقيت MT5 أو مجلد البيانات"
     editor = exe.parent / "metaeditor64.exe"
     if not editor.exists(): return False, "ما لقيت metaeditor64.exe"
-    with urllib.request.urlopen(SITE + "/mt5/SimpleBridge.mq5", timeout=20) as r: src = r.read()
+    # Public asset hosting rejects Python's default user agent. Keep this download
+    # separate from api(): the bridge bearer key must never go to the asset URL.
+    req = urllib.request.Request(SITE + "/mt5/SimpleBridge.mq5", headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "Accept": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=20) as r: src = r.read()
     if len(src) < 2000 or b"OnTimer" not in src: return False, "الملف المنزّل مو سليم — ما غيّرت شي"
     found = list((d / "Experts").rglob("SimpleBridge.mq5"))
     target = found[0] if found else d / "Experts" / "SimpleBridge.mq5"
