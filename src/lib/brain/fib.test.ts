@@ -23,17 +23,31 @@ describe("fibPlan", () => {
 
 import { fibAdjust } from "./fib";
 describe("fibAdjust", () => {
-  const bars = [bar(100, 102), bar(102, 110)]; // ext 116.18
-  const base = { side: "long" as const, entry: 105, slPts: 2, bars, atr: 1, digits: 2 };
-  it("grows TP with the wave, capped at 4R", () => {
-    expect(fibAdjust({ ...base, price: 106, curSl: 103, curTp: 109 }).tp).toBe(113);
+  // entry 105, 1R = 2 → original stop 103
+  const bars = [bar(100, 102), bar(102, 110), bar(104, 110)]; // ext 116.18, 3-bar swing low 100
+  const base = { side: "long" as const, entry: 105, slPts: 2, atr: 1, digits: 2 };
+  it("grows TP with the wave, capped at 4R before +1R", () => {
+    expect(fibAdjust({ ...base, bars, price: 105.5, curSl: 103, curTp: 109 }).tp).toBe(113);
   });
   it("never shrinks TP", () => {
-    expect(fibAdjust({ ...base, price: 106, curSl: 103, curTp: 114 }).tp).toBeNull();
+    expect(fibAdjust({ ...base, bars, price: 105.5, curSl: 103, curTp: 114 }).tp).toBeNull();
   });
-  it("tightens SL only after +1R and never loosens it", () => {
-    expect(fibAdjust({ ...base, price: 106, curSl: 103, curTp: 113 }).sl).toBeNull();
-    expect(fibAdjust({ ...base, price: 108, curSl: 101, curTp: 113 }).sl).toBeCloseTo(102.04, 2);
-    expect(fibAdjust({ ...base, price: 108, curSl: 105, curTp: 113 }).sl).toBeNull();
+  it("lets a running wave push TP beyond 4R after +1R", () => {
+    expect(fibAdjust({ ...base, bars, price: 113, curSl: 105, curTp: 113 }).tp).toBe(114);
+  });
+  it("no stop move before +0.5R", () => {
+    const b = [bar(103.6, 104), bar(103.5, 106), bar(104, 106)];
+    expect(fibAdjust({ ...base, bars: b, price: 105.8, curSl: 103, curTp: 113 }).sl).toBeNull();
+  });
+  it("from +0.5R trails structure even before entry (cuts loss if structure breaks)", () => {
+    const b = [bar(103.6, 104), bar(103.5, 106), bar(104, 106)];
+    expect(fibAdjust({ ...base, bars: b, price: 106, curSl: 103, curTp: 113 }).sl).toBe(103.4);
+  });
+  it("after +1R the structure stop never sits before entry and never loosens", () => {
+    const b = [bar(100, 102), bar(103.5, 108), bar(104, 108)];
+    expect(fibAdjust({ ...base, bars: b, price: 108, curSl: 103.4, curTp: 113 }).sl).toBe(105);
+    const up = [bar(106, 109), bar(106.5, 110), bar(107, 110)];
+    expect(fibAdjust({ ...base, bars: up, price: 110, curSl: 105, curTp: 113 }).sl).toBe(105.9);
+    expect(fibAdjust({ ...base, bars: up, price: 110, curSl: 106, curTp: 113 }).sl).toBeNull();
   });
 });

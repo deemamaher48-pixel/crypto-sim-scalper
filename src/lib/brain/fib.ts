@@ -43,9 +43,12 @@ export function fibPlan(a: {
   return { slPts, targetPts, why: `📐 ستوب ${src} · هدف ${tsrc}` };
 }
 
-/** Per-minute live adjustment for an open scalp/momentum trade (pure). TP follows the 161.8% extension
- * of the current leg and only ever grows (up to 4R, ≥0.3 ATR beyond price). SL only ever tightens and
- * only after +1R, to the 78.6% retracement of the current leg (≥0.5 ATR from price). Moves < 0.25 ATR are ignored. */
+/** Per-minute live adjustment for an open scalp/momentum trade (pure).
+ * TP: follows the 161.8% extension and only grows (≤4R); past +1R it is pushed ≥1 ATR beyond price
+ * so a running wave is never cut by a fixed fib ceiling (≤8R).
+ * SL (structure, tighten only, ≥0.5 ATR from price, moves < 0.25 ATR ignored):
+ *  - from +0.5R: behind the last 3-bar swing low/high, may still sit before entry (cuts the loss if structure breaks);
+ *  - from +1R: same structure trail but never before entry, riding the wave for the runner. */
 export function fibAdjust(a: {
   side: Side;
   entry: number;
@@ -64,16 +67,21 @@ export function fibAdjust(a: {
     hi = Math.max(...leg.map((b) => b.high)),
     range = hi - lo,
     d = a.side === "long" ? 1 : -1,
-    r = (x: number) => +x.toFixed(a.digits);
+    r = (x: number) => +x.toFixed(a.digits),
+    profit = (a.price - a.entry) * d;
   if (!(range > 0)) return out;
   const ext = a.side === "long" ? lo + FIB.extLevel * range : hi - FIB.extLevel * range;
-  const tpPts = Math.min((ext - a.entry) * d, FIB.maxRR * a.slPts);
+  let tpPts = Math.min((ext - a.entry) * d, FIB.maxRR * a.slPts);
+  if (profit >= a.slPts) tpPts = Math.min(Math.max(tpPts, profit + a.atr), 2 * FIB.maxRR * a.slPts);
   const tp = r(a.entry + d * tpPts);
   if (a.curTp > 0 && (tp - a.curTp) * d >= 0.25 * a.atr && (tp - a.price) * d >= 0.3 * a.atr) out.tp = tp;
-  if ((a.price - a.entry) * d >= a.slPts) {
-    const lvl = a.side === "long" ? hi - FIB.stopLevel * range : lo + FIB.stopLevel * range;
-    const sl = r(lvl - d * 0.1 * a.atr);
-    const tighter = !(a.curSl > 0) || (sl - a.curSl) * d >= 0.25 * a.atr;
+  if (profit >= 0.5 * a.slPts) {
+    const last = a.bars.slice(-3);
+    const swing = a.side === "long" ? Math.min(...last.map((b) => b.low)) : Math.max(...last.map((b) => b.high));
+    let sl = r(swing - d * 0.1 * a.atr);
+    if (profit >= a.slPts && (sl - a.entry) * d < 0) sl = r(a.entry);
+    const orig = a.entry - d * a.slPts;
+    const tighter = (sl - orig) * d > 0 && (!(a.curSl > 0) || (sl - a.curSl) * d >= 0.25 * a.atr);
     if (tighter && (a.price - sl) * d >= 0.5 * a.atr) out.sl = sl;
   }
   return out;
