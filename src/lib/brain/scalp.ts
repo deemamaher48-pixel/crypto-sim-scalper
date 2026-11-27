@@ -31,10 +31,10 @@ export type ScalpSignal = {
   why: string[];
 };
 
-/** Scalp killzones (UTC): London 07-10, New York 12-15. */
+/** Scalp hours (UTC): continuous London+NY 07-17 (10:00-20:00 Damascus). */
 export function killzone(sec: number): "london" | "ny" | null {
   const h = new Date(sec * 1000).getUTCHours();
-  return h >= 7 && h < 10 ? "london" : h >= 12 && h < 15 ? "ny" : null;
+  return h >= 7 && h < 12 ? "london" : h >= 12 && h < 17 ? "ny" : null;
 }
 
 function h1Bias(h1: Bar[]): Side | null {

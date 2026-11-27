@@ -3,7 +3,8 @@
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
-import { keyLevels, session } from "./confluence";
+import { keyLevels } from "./confluence";
+import { killzone } from "./scalp";
 import { valuePerLot } from "./scalp";
 
 export const MOMENTUM = {
@@ -39,7 +40,7 @@ export function decideMomentum(a: {
   const no = (reason: string, score = 0) => ({ signal: null, reason, score });
   if (a.lossesToday >= MOMENTUM.maxLossesPerDay) return no("خسارة انفجار اليوم — متوقف لبكرا");
   if (a.tradesToday >= MOMENTUM.maxPerDay) return no("وصلنا عدد صفقات الانفجار اليوم");
-  const ses = session(a.nowSec);
+  const ses = killzone(a.nowSec); // continuous 07-17 UTC
   if (!ses) return no("خارج جلسات لندن/نيويورك");
   if (a.m15.length < 40) return no("شموع 15د ما بتكفي");
   const k = a.m15.at(-1)!,

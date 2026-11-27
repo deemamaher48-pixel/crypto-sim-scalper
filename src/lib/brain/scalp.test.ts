@@ -46,12 +46,14 @@ const base = (over: Partial<Parameters<typeof decideScalp>[0]> = {}) => ({
 });
 
 describe("MT5 X DIAB scalp rules", () => {
-  it("trades only in the London 07-10 and New York 12-15 UTC killzones", () => {
+  it("trades continuously 07-17 UTC and never at night", () => {
     expect(killzone(DAY + 7 * 3600)).toBe("london");
-    expect(killzone(DAY + 10 * 3600)).toBeNull();
+    expect(killzone(DAY + 11 * 3600)).toBe("london");
+    expect(killzone(DAY + 6 * 3600)).toBeNull();
     expect(killzone(DAY + 14 * 3600 + 3599)).toBe("ny");
-    expect(killzone(DAY + 15 * 3600)).toBeNull();
-    expect(decideScalp(base({ nowSec: DAY + 11 * 3600 })).signal).toBeNull();
+    expect(killzone(DAY + 16 * 3600 + 3599)).toBe("ny");
+    expect(killzone(DAY + 17 * 3600)).toBeNull();
+    expect(decideScalp(base({ nowSec: DAY + 18 * 3600 })).signal).toBeNull();
   });
   it("takes a flexible long after a sweep and M5 structure break with the bias", () => {
     const d = decideScalp(base());
