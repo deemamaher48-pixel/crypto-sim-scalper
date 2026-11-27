@@ -131,59 +131,53 @@ export async function mt5Panel(note?: string): Promise<Panel> {
   const online = age < 60_000 && p.connected !== false;
   const bal = p.balance == null ? "—" : `${Number(p.balance).toFixed(2)}$`;
   const floating = pos.reduce((n: number, x: any) => n + Number(x.profit ?? 0), 0);
+  const scalpMax = SCALP.maxPerDay * 2,
+    momMax = MOMENTUM.maxPerDay * 2;
+  const pnlDot = (v: number) => (v > 0 ? "🟢" : v < 0 ? "🔴" : "⚪️");
+  const startBal = Number(c.starting_balance ?? 0);
+  const pct = (v: number) =>
+    startBal > 0 ? ` (${v >= 0 ? "+" : ""}${((v / startBal) * 100).toFixed(1)}%)` : "";
+  const today = session.bot.all.todayPnl,
+    week = session.bot.all.weekPnl;
+  const onOff = (on: boolean) => (on ? "🟢" : "⏸");
   const text = [
     "✦ 🧠 <b>MT5 X DIAB</b> ✦",
-    "🥇 <b>ذهب</b> · 🥈 <b>فضة</b> · SMC + ICT",
+    `<b>${mode}</b> ┃ ${online ? "🟢 متصل" : "🔴 غير متصل"}`,
     LINE,
-    "📡 <b>حالة التشغيل</b>",
-    `<b>${mode}</b>  ┃  ${online ? "🟢 متصل" : "🔴 غير متصل"}`,
-    "",
-    `🥇 <b>الذهب</b> · <code>XAUUSD</code> · ${c.gold_enabled ? "مفعّل" : "متوقف"}`,
-    shortStatus(session),
-    `${progress(goldCount)}  <b>${goldCount}/${HTF.maxPerDay}</b> · منفّذة اليوم`,
-    "",
-    `🥈 <b>الفضة</b> · <code>XAGUSD</code> · ${c.silver_enabled ? "مفعّلة" : "متوقفة"}`,
-    shortStatus(silver),
-    `${progress(silverCount)}  <b>${silverCount}/${HTF.maxPerDay}</b> · منفّذة اليوم`,
-    "",
-    `⚡ <b>السكالب M5</b> · مستقل · 0.02 لوت بهدفين · ${c.scalp_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
-    ...(c.scalp_enabled ? scalpLine : []),
-    `${Array.from({ length: SCALP.maxPerDay * 2 }, (_, i) => (i < (scalpCount ?? 0) ? "🟦" : "⬜️")).join("")}  <b>${scalpCount ?? 0}/${SCALP.maxPerDay * 2}</b> · سكالب اليوم`,
-    "",
-    `🚀 <b>الانفجارات M15</b> · مستقل · 0.02 لوت بهدفين · ${c.momentum_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
-    ...(c.momentum_enabled ? momLine : []),
-    `${Array.from({ length: MOMENTUM.maxPerDay * 2 }, (_, i) => (i < (momCount ?? 0) ? "🟧" : "⬜️")).join("")}  <b>${momCount ?? 0}/${MOMENTUM.maxPerDay * 2}</b> · انفجارات اليوم`,
-    "",
-    "💼 <b>الحساب</b>",
-    `الرصيد  <b>${bal}</b>`,
-    `📅 ربح اليوم  <b>${sign(session.bot.all.todayPnl)}</b>`,
-    `🗓 ربح الأسبوع  <b>${sign(session.bot.all.weekPnl)}</b>`,
-    `<i>سوينغ ${sign(session.bot.swing.todayPnl)} · سكالب ${sign(session.bot.scalp.todayPnl)} · انفجار ${sign(session.bot.momentum.todayPnl)} (اليوم)</i>`,
-    "<i>صفقات البوت المغلقة والمؤكدة من MT5 فقط</i>",
-    "",
+    `💼 الرصيد  <b>${bal}</b>`,
+    `${pnlDot(today)} اليوم  <b>${sign(today)}</b>${pct(today)}`,
+    `${pnlDot(week)} الأسبوع  <b>${sign(week)}</b>${pct(week)}`,
+    LINE,
+    "📊 <b>صفقات اليوم</b>",
+    `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
+    `${onOff(c.scalp_enabled)} ⚡ سكالب   <b>${scalpCount ?? 0}/${scalpMax}</b>`,
+    `${onOff(c.momentum_enabled)} 🚀 انفجار   <b>${momCount ?? 0}/${momMax}</b>`,
+    LINE,
     pos.length
-      ? `📂 المفتوحة <b>${pos.length}</b> · عائم <b>${sign(floating)}</b>`
+      ? `📂 مفتوحة <b>${pos.length}</b> · عائم ${pnlDot(floating)} <b>${sign(floating)}</b>`
       : "📂 لا توجد صفقات مفتوحة",
-    LINE,
-    session.analysisAt
-      ? `<i>🕒 آخر فحص ${dam(session.analysisAt)} · دمشق</i>`
-      : "<i>بانتظار أول فحص</i>",
-    note ? `💬 ${html(note)}` : "<i>4H اتجاه · 1H دخول · إدارة موجة</i>",
+    session.analysisAt ? `<i>🕒 ${dam(session.analysisAt)} دمشق</i>` : "<i>بانتظار أول فحص</i>",
+    ...(note ? [`💬 ${html(note)}`] : []),
   ].join("\n");
   const kb: Kb = [
     [
-      { text: "🔄 تحديث الحالة", style: "primary", callback_data: "mt5" },
-      { text: "📡 فحص النظام", style: "success", callback_data: "mt5:health" },
+      { text: "🏛 السوينغ", style: "primary", callback_data: "mt5:swingv" },
+      { text: "⚡ السكالب", style: "primary", callback_data: "mt5:scalpv" },
+      { text: "🚀 الانفجار", style: "primary", callback_data: "mt5:momv" },
     ],
     [
-      { text: "📂 الصفقات المفتوحة", callback_data: "mt5:positions" },
-      { text: "🧾 سجل التنفيذ", callback_data: "mt5:history" },
+      { text: "📊 الأرباح", style: "success", callback_data: "mt5:pnl" },
+      { text: "📂 الصفقات", style: "success", callback_data: "mt5:positions" },
     ],
     [
-      { text: "🧠 تفاصيل الاستراتيجية", style: "primary", callback_data: "mt5:details" },
-      { text: "⚙️ إعدادات التشغيل", style: "primary", callback_data: "mt5:settings" },
+      { text: "🔄 تحديث", style: "primary", callback_data: "mt5" },
+      { text: "🧾 السجل", callback_data: "mt5:history" },
+      { text: "🧠 الشرح", callback_data: "mt5:details" },
     ],
-    [{ text: "🖥 إدارة السيرفر VPS", style: "primary", callback_data: "mt5:vps" }],
+    [
+      { text: "⚙️ الإعدادات", style: "primary", callback_data: "mt5:settings" },
+      { text: "🖥 VPS", style: "primary", callback_data: "mt5:vps" },
+    ],
     [
       {
         text: c.emergency_stop ? "▶️ استئناف التداول" : "⏸️ إيقاف التداول",
@@ -192,7 +186,77 @@ export async function mt5Panel(note?: string): Promise<Panel> {
       },
     ],
   ];
+  void scalpLine;
+  void momLine;
+  void progress;
+  void shortStatus;
   return { text, kb, parse_mode: "HTML" };
+}
+
+async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promise<Panel> {
+  const d = await db(),
+    s = await tradingState(d),
+    silver = await tradingState(d, "XAGUSD"),
+    c = s.c;
+  const lines = (v: string | null | undefined) =>
+    (v ?? "بانتظار أول فحص").split("\n").map((x: string) => `• ${html(x)}`);
+  const st = (x: typeof s) =>
+    x.blockers.length ? `⛔ ${html(x.blockers[0] ?? "غير جاهز")}` : `⏳ ${html(x.statusText)}`;
+  const row = (label: string, v: number) =>
+    `${v > 0 ? "🟢" : v < 0 ? "🔴" : "⚪️"} ${label}  <b>${sign(v)}</b>`;
+  let text: string[];
+  if (view === "swingv")
+    text = [
+      "🏛 <b>السوينغ 1H</b> · SMC + ICT",
+      LINE,
+      `🥇 <b>الذهب</b> · ${c.gold_enabled ? "🟢 مفعّل" : "⏸ متوقف"}`,
+      st(s),
+      "",
+      `🥈 <b>الفضة</b> · ${c.silver_enabled ? "🟢 مفعّلة" : "⏸ متوقفة"}`,
+      st(silver),
+      LINE,
+      `<i>4H اتجاه · 1H دخول · مخاطرة ${HTF.riskPct * 100}% · ≥${HTF.minRR}R</i>`,
+    ];
+  else if (view === "scalpv")
+    text = [
+      `⚡ <b>السكالب M5</b> · ${c.scalp_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+      LINE,
+      ...lines(c.scalp_analysis_status),
+      LINE,
+      `<i>0.02 بهدفين · ≤${SCALP.riskPct * 100}% · ${SCALP.maxPerDay} لكل معدن يومياً</i>`,
+    ];
+  else if (view === "momv")
+    text = [
+      `🚀 <b>الانفجارات M15</b> · ${c.momentum_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+      LINE,
+      ...lines(c.momentum_analysis_status),
+      LINE,
+      `<i>0.02 بهدفين · ≤${MOMENTUM.riskPct * 100}% · ${MOMENTUM.maxPerDay} لكل معدن يومياً</i>`,
+    ];
+  else
+    text = [
+      "📊 <b>الأرباح</b> · مؤكدة من MT5",
+      LINE,
+      "<b>📅 اليوم</b>",
+      row("الكل", s.bot.all.todayPnl),
+      row("🏛 سوينغ", s.bot.swing.todayPnl),
+      row("⚡ سكالب", s.bot.scalp.todayPnl),
+      row("🚀 انفجار", s.bot.momentum.todayPnl),
+      "",
+      "<b>🗓 الأسبوع</b>",
+      row("الكل", s.bot.all.weekPnl),
+      row("🏛 سوينغ", s.bot.swing.weekPnl),
+      row("⚡ سكالب", s.bot.scalp.weekPnl),
+      row("🚀 انفجار", s.bot.momentum.weekPnl),
+      LINE,
+      `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
+      row("صافي المرحلة", s.bot.all.totalPnl),
+    ];
+  return {
+    text: text.join("\n"),
+    parse_mode: "HTML",
+    kb: [[{ text: "🔃 تحديث", style: "primary", callback_data: `mt5:${view}` }, ...back]],
+  };
 }
 
 async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
@@ -365,6 +429,7 @@ export async function mt5Action(a: string): Promise<Panel> {
       throw new Error(`ما انحفظ تغيير ${k === "gold" ? "الذهب" : "الفضة"}`);
     return mt5Panel(`${SYMBOL_LABEL[symbol]} ${enabled ? "✅ تم تفعيله" : "⏸️ تم إيقاف دخوله"}`);
   }
+  if (k === "swingv" || k === "scalpv" || k === "momv" || k === "pnl") return strategyPanel(k);
   if (k === "positions") return positionsPanel();
   if (k === "details") return detailsPanel();
   if (k === "settings") {
