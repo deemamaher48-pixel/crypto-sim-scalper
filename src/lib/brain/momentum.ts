@@ -1,5 +1,5 @@
 // MT5 X DIAB Momentum (pure, metals): catches explosive M15 breakouts the pullback engines skip by design.
-// Own silo: lot 0.01, ≤1% risk, 2 entries/day per symbol, one loss stops it for the day; never against a clear 4H trend.
+// Own silo: lot 0.01, ≤2% risk, 2 entries/day per symbol, one loss stops it for the day; never against a clear 4H trend.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
@@ -10,7 +10,7 @@ import { fitLot, valuePerLot } from "./scalp";
 export const MOMENTUM = {
   lot: 0.01,
   maxLot: 0.02,
-  riskPct: 0.01,
+  riskPct: 0.02,
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1,
   rangeAtr: 2, // breakout candle range ≥ 2× M15 ATR
@@ -95,7 +95,7 @@ function decideBreakout(a: MomArgs): Decision {
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة الانفجار", score);
-  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`, score);
   return {
     reason: "ok",
     score,
@@ -103,7 +103,7 @@ function decideBreakout(a: MomArgs): Decision {
   };
 }
 
-/** Shared sizing for the reversal and range models: same lot, ≤1% risk, ≥2R, broker tick rounding. */
+/** Shared sizing for the reversal and range models: same lot, ≤2% risk, ≥2R, broker tick rounding. */
 function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: number | null, score: number, why: string[]): Decision {
   const no = (reason: string) => ({ signal: null, reason, score });
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5");
@@ -122,7 +122,7 @@ function sized(a: MomArgs, side: Side, slPts: number, atr: number, target: numbe
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
-  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`);
+  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`);
   return {
     reason: "ok", score,
     signal: { side, entry, stop, target: round(target ?? minT), slPts: round(slPts), lot, riskUsd: +riskUsd.toFixed(2), score, barTime: a.m15.at(-1)!.time, why },

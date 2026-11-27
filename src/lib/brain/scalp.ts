@@ -7,8 +7,8 @@ import { keyLevels } from "./confluence";
 
 export const SCALP = {
   lot: 0.01,
-  maxLot: 0.02, // 0.02 when the 1% budget allows it, so 0.01 can close at +1R (TP1)
-  riskPct: 0.01, // max loss per scalp: 1% of balance (fits a real gold M5 stop at 0.01 lot)
+  maxLot: 0.02, // 0.02 when the 2% budget allows it, so 0.01 can close at +1R (TP1)
+  riskPct: 0.02, // max loss per scalp: 2% of balance (lets 0.02 lot fit so TP1 can close 0.01)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
   minScore: 5,
@@ -183,7 +183,7 @@ export function decideScalp(a: {
   const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
-  if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 1% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 2% من الرصيد`, score);
   why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore})`);
   return {
     reason: "ok",

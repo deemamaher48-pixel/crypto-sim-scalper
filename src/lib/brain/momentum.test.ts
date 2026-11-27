@@ -34,12 +34,12 @@ describe("momentum breakout", () => {
     expect(d.signal?.side).toBe("long");
     expect([0.01, 0.02]).toContain(d.signal?.lot);
   });
-  it("stop sits at the middle of the breakout body, target at least 2R, risk ≤ 1%", () => {
+  it("stop sits at the middle of the breakout body, target at least 2R, risk ≤ 2%", () => {
     const s = decideMomentum(base()).signal!;
     expect(s.stop).toBeCloseTo(2003.25, 1);
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
     expect(s.riskUsd).toBeLessThanOrEqual(1000 * MOMENTUM.riskPct);
-    expect(decideMomentum(base({ balance: 200 })).signal).toBeNull();
+    expect(decideMomentum(base({ balance: 100 })).signal).toBeNull();
   });
   it("no explosion, no trade; outside London/NY, no trade", () => {
     expect(decideMomentum(base({ m15: m15Burst(LONDON, false) })).signal).toBeNull();
