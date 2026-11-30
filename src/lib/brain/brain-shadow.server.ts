@@ -2,6 +2,7 @@ import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB SMC runner (metals): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
+import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
 import { htfBreakEven, htfPartialLot, htfTrail, shadowOutcome, HTF } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
@@ -213,7 +214,6 @@ export async function brainShadowTick(db: any) {
           const be = htfBreakEven(base),
             nsl = htfTrail({ ...base, h1 }) ?? be;
           const partial = htfPartialLot({ ...base, volume: Number(pos.volume) || 0 });
-          const jobs: string[] = [];
           if (partial != null) {
             const comment = `brain partial ${sig.id}`;
             // One automatic partial per signal/ticket, including failed requests (failures already alert the owner).
@@ -235,7 +235,6 @@ export async function brainShadowTick(db: any) {
                 expires_at: new Date(Date.now() + 30_000).toISOString(),
               });
               if (pErr) throw pErr;
-              jobs.push(`✂️ طلب سكّر ${partial} لوت (50% تقريباً)`);
             }
           }
           if (nsl != null) {
@@ -257,15 +256,8 @@ export async function brainShadowTick(db: any) {
                 expires_at: new Date(Date.now() + 30_000).toISOString(),
               });
               if (mErr) throw mErr;
-              jobs.push(
-                `${be != null && nsl === be ? "🛡️ طلب نقل الوقف للتعادل" : "🔐 طلب ملاحقة الستوب خلف هيكل 1H"}: ${nsl}`,
-              );
             }
           }
-          if (false && jobs.length)
-            await notifyOwners(
-              `🏄 MT5 X DIAB ┃ ركوب الموجة\n━━━━━━━━━━━━━━\n${AR[sym]} ┃ 🎫 ${pos.ticket}\n${jobs.join("\n")}\n━━━━━━━━━━━━━━\n⏳ التنفيذ بانتظار تأكيد MT5`,
-            ).catch(() => {});
         }
       }
       // New entries: one per symbol, at most 2 open overall, only right after an hourly close.
@@ -351,6 +343,7 @@ export async function brainShadowTick(db: any) {
       const d = decideConfluence({
         h4,
         h1,
+        peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "1h", Date.now()),
         m15: m15.slice(0, -1),
         nowSec,
         balance,
@@ -365,6 +358,17 @@ export async function brainShadowTick(db: any) {
         continue;
       }
       const s = d.signal;
+      const needsPeer = !decideConfluence({
+        h4,
+        h1,
+        m15: m15.slice(0, -1),
+        nowSec,
+        balance,
+        tradesToday: tradesToday ?? 0,
+        stopped,
+        symbol: sym,
+        ...(p.instruments?.[sym] ? { instrument: p.instruments[sym] } : {}),
+      }).signal;
       const commandId = live ? crypto.randomUUID() : null;
       if (live) {
         const { data: latestCtl } = await db
@@ -411,6 +415,13 @@ export async function brainShadowTick(db: any) {
             await status("توقّف الإرسال: مخاطرة الفضة أعلى من 1.5% أو مواصفات غير صالحة");
             continue;
           }
+        }
+        if (
+          needsPeer &&
+          !crossMetalStillFresh(latest.payload, sym, s.side, 3600, h1.at(-1)?.time ?? 0, Date.now())
+        ) {
+          await status("توقّف الإرسال: تأكيد المعدن الآخر لم يعد حديثاً");
+          continue;
         }
       }
       // Reserve the hourly signal before queuing. A unique index prevents concurrent ticks from sending duplicates.

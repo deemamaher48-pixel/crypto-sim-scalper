@@ -3,6 +3,7 @@ import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
 // switch (scalp_enabled), own limits and P&L; it never reads or blocks swing positions, and swing never blocks it.
 import { decideScalp, SCALP } from "@/lib/brain/scalp";
+import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
 import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
 import { fibManage } from "@/lib/brain/fib-live.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
@@ -245,6 +246,7 @@ export async function scalpTick(db: any) {
     ).length;
     const d = decideScalp({
       ...fr,
+      peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "5m", now),
       nowSec,
       balance,
       tradesToday,
@@ -258,6 +260,15 @@ export async function scalpTick(db: any) {
     }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
+    const needsPeer = !decideScalp({
+      ...fr,
+      nowSec,
+      balance,
+      tradesToday,
+      lossesToday,
+      symbol: sym,
+      ...(p.instruments?.[sym] ? { instrument: p.instruments[sym] } : {}),
+    }).signal;
     if (live) {
       const [{ data: ctl }, { data: latest }] = await Promise.all([
         db.from("mt5_control").select("*").eq("id", 1).single(),
@@ -271,7 +282,9 @@ export async function scalpTick(db: any) {
         !ctl[enabledField(sym)] ||
         ctl.brain_mode !== "live" ||
         entryDataBlock(latest, Date.now()) ||
-        !frames(latest?.payload, sym, Date.now())
+        !frames(latest?.payload, sym, Date.now()) ||
+        (needsPeer &&
+          !crossMetalStillFresh(latest?.payload, sym, s.side, 300, s.barTime, Date.now()))
       ) {
         notes.push(`${tag}: توقّف الإرسال — تغيّرت الحالة أو البيانات`);
         continue;

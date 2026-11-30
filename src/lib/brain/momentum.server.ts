@@ -3,6 +3,7 @@ import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
 import { decideMomentum, MOMENTUM } from "@/lib/brain/momentum";
+import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
 import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
 import { fibManage } from "@/lib/brain/fib-live.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
@@ -245,6 +246,7 @@ export async function momentumTick(db: any) {
     const d = decideMomentum({
       m15: fr.m15,
       h4: fr.h4,
+      peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "15m", now),
       nowSec,
       balance,
       tradesToday,
@@ -258,6 +260,16 @@ export async function momentumTick(db: any) {
     }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
+    const needsPeer = !decideMomentum({
+      m15: fr.m15,
+      h4: fr.h4,
+      nowSec,
+      balance,
+      tradesToday,
+      lossesToday,
+      symbol: sym,
+      ...(p.instruments?.[sym] ? { instrument: p.instruments[sym] } : {}),
+    }).signal;
     if (live) {
       const [{ data: ctl }, { data: latest }] = await Promise.all([
         db.from("mt5_control").select("*").eq("id", 1).single(),
@@ -271,7 +283,9 @@ export async function momentumTick(db: any) {
         !ctl[enabledField(sym)] ||
         ctl.brain_mode !== "live" ||
         entryDataBlock(latest, Date.now()) ||
-        !frames(latest?.payload, sym, Date.now())
+        !frames(latest?.payload, sym, Date.now()) ||
+        (needsPeer &&
+          !crossMetalStillFresh(latest?.payload, sym, s.side, 900, s.barTime, Date.now(), true))
       ) {
         notes.push(`${tag}: توقّف الإرسال — تغيّرت الحالة أو البيانات`);
         continue;

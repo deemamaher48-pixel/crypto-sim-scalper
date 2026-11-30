@@ -8,7 +8,6 @@ export type Bar = {
   volume?: number;
 };
 export type Side = "long" | "short";
-export type HtfSym = "XAUUSD" | "XAGUSD";
 export type HtfSignal = {
   side: Side;
   type: "fvg" | "ob";

@@ -1,11 +1,12 @@
 // MT5 X DIAB Momentum (pure, metals): catches explosive M15 breakouts the pullback engines skip by design.
-// Own silo: lot 0.02 when ≤2% risk fits (else 0.01), TP1 partial at +1R, 2 entries/day per symbol, one loss stops it for the day; never against a clear 4H trend.
+// Own silo: fixed 0.02 within 4% risk, TP1 partial at +1R, 2 entries/day per symbol; one loss stops that symbol, never against clear 4H.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
 import { fitLot, killzone, valuePerLot } from "./scalp";
 import { fibPlan } from "./fib";
+import { crossMetal, breakoutThreshold } from "./cross-metal";
 
 export const MOMENTUM = {
   lot: 0.01,
@@ -46,9 +47,10 @@ type MomArgs = {
   nowSec: number;
   balance: number;
   tradesToday: number; // this symbol's momentum entries today
-  lossesToday: number; // all momentum losses today
+  lossesToday: number; // this symbol's momentum losses today
   symbol: BotSymbol;
   instrument?: BrokerInstrument;
+  peer?: Bar[];
 };
 type Decision = { signal: MomentumSignal | null; reason: string; score: number };
 
@@ -68,7 +70,15 @@ function decideBreakout(a: MomArgs): Decision {
     bodyPct = Math.abs(k.close - k.open) / r,
     wick = side === "long" ? (k.high - k.close) / r : (k.close - k.low) / r,
     mult = r / atr;
-  if (mult < MOMENTUM.rangeAtr) return no(`ما في انفجار (${mult.toFixed(1)}× ATR)`);
+  const evidence = crossMetal({
+    own: a.m15,
+    ...(a.peer ? { peer: a.peer } : {}),
+    side,
+    nowSec: a.nowSec,
+    intervalSec: 900,
+  });
+  const threshold = breakoutThreshold(a.symbol, evidence);
+  if (mult < threshold) return no(`ما في انفجار (${mult.toFixed(1)}× ATR)`);
   if (bodyPct < MOMENTUM.minBody || wick > MOMENTUM.maxWick)
     return no("شمعة الانفجار فيها رفض/ذيل", 1);
   const t4 = trend4h(a.h4);
@@ -98,7 +108,10 @@ function decideBreakout(a: MomArgs): Decision {
     t4 ? "📐 مع اتجاه 4H" : "📐 4H محايد",
     `🕐 ${ses === "london" ? "لندن" : "نيويورك"}`,
   ];
-  const score = 3 + (t4 ? 1 : 0);
+  why.push(...evidence.why);
+  if (threshold < MOMENTUM.rangeAtr)
+    why.push("🔗 لحاق الفضة المؤكد: عتبة 1.7× ATR مع كسر محلي وجسم قوي");
+  const score = 3 + (t4 ? 1 : 0) + evidence.bonus;
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument))
     return no("مواصفات عقد الفضة غير واصلة من MT5", score);
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
@@ -108,7 +121,15 @@ function decideBreakout(a: MomArgs): Decision {
     mid = (k.open + k.close) / 2;
   let slPts = Math.max(Math.abs(entry - mid), MOMENTUM.slAtrMin * atr);
   if (slPts > MOMENTUM.slAtrMax * atr) return no("ستوب الانفجار أبعد من اللازم", score);
-  const fib = fibPlan({ side, entry, bars: a.m15, atr, structSl: slPts, maxSl: MOMENTUM.slAtrMax * atr, minRR: MOMENTUM.minRR });
+  const fib = fibPlan({
+    side,
+    entry,
+    bars: a.m15,
+    atr,
+    structSl: slPts,
+    maxSl: MOMENTUM.slAtrMax * atr,
+    minRR: MOMENTUM.minRR,
+  });
   slPts = fib.slPts;
   why.push(fib.why);
   const stop = round(
@@ -117,7 +138,10 @@ function decideBreakout(a: MomArgs): Decision {
   );
   slPts = Math.abs(entry - stop);
   const target = round(
-    entry + d * Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) * tick,
+    entry +
+      d *
+        Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) *
+        tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
@@ -142,7 +166,7 @@ function decideBreakout(a: MomArgs): Decision {
   };
 }
 
-/** Shared sizing for the reversal and range models: same lot, ≤2% risk, ≥2R, broker tick rounding. */
+/** Shared sizing for reversal/range: fixed lot, ≤4% risk, ≥2R, broker tick rounding. */
 function sized(
   a: MomArgs,
   side: Side,
@@ -162,16 +186,35 @@ function sized(
     entry = a.m15.at(-1)!.close;
   slPts = Math.max(slPts, MOMENTUM.slAtrMin * atr);
   if (slPts > MOMENTUM.slAtrMax * atr) return no("الستوب أبعد من اللازم");
-  const fib = fibPlan({ side, entry, bars: a.m15, atr, structSl: slPts, maxSl: MOMENTUM.slAtrMax * atr, minRR: MOMENTUM.minRR });
+  const fib = fibPlan({
+    side,
+    entry,
+    bars: a.m15,
+    atr,
+    structSl: slPts,
+    maxSl: MOMENTUM.slAtrMax * atr,
+    minRR: MOMENTUM.minRR,
+  });
   slPts = fib.slPts;
-  why = [...why, fib.why];
+  const evidence = crossMetal({
+    own: a.m15,
+    ...(a.peer ? { peer: a.peer } : {}),
+    side,
+    nowSec: a.nowSec,
+    intervalSec: 900,
+  });
+  score += evidence.bonus;
+  why = [...why, fib.why, ...evidence.why];
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
   );
   slPts = Math.abs(entry - stop);
   const minT =
-    entry + d * Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) * tick;
+    entry +
+    d *
+      Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) *
+      tick;
   if (target != null && (target - minT) * d < 0) return no("الهدف أقل من 2R");
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;

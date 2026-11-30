@@ -2,6 +2,7 @@
 // except: never against a clear 4H trend, stop/target valid (>= minRR), lot affordable, and never re-enter a stopped zone.
 import { silverSizing, validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
+import { crossMetal } from "./cross-metal";
 import {
   HTF,
   atrSeries,
@@ -90,6 +91,7 @@ export function decideConfluence(a: {
   stopped: StoppedZone[];
   symbol?: BotSymbol;
   instrument?: BrokerInstrument;
+  peer?: Bar[];
 }): { signal: (HtfSignal & { score: number }) | null; reason: string; score: number } {
   const no = (reason: string, score = 0) => ({ signal: null, reason, score });
   if (a.tradesToday >= HTF.maxPerDay) return no("وصلنا عدد صفقات اليوم");
@@ -149,6 +151,18 @@ export function decideConfluence(a: {
   if (ratio < HTF.atrDead) {
     score -= 1;
     why.push("😴 السوق هادي (−1)");
+  }
+  // Cross-metal evidence cannot create a swing setup without local BOS or ICT.
+  if (bos || ict) {
+    const evidence = crossMetal({
+      own: a.h1,
+      ...(a.peer ? { peer: a.peer } : {}),
+      side,
+      nowSec: a.nowSec,
+      intervalSec: 3600,
+    });
+    score += evidence.bonus;
+    why.push(...evidence.why);
   }
   if (score < CONF.minScore) return no(`تقييم ${score}/${CONF.minScore} ما بيكفي`, score);
   if ((k.close - k.open) * d < 0 && !ict) return no("الشمعة الأخيرة عكس الاتجاه", score);

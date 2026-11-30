@@ -42,15 +42,9 @@ export const Route = createFileRoute("/api/public/jobs/daily-report")({
           profit: Number(x.profit),
         })) as BrokerDeal[];
         const { trades, start } = buildReportTrades(cmds, deals, end);
-        const { notifyOwners, notifyFollowers } = await import("@/lib/mt5-telegram.server");
+        const { notifyOwners } = await import("@/lib/mt5-telegram.server");
         const report = dailyReport(trades, start, end);
         await notifyOwners(report + "\n✅ نتائج MT5 المؤكدة منذ البداية الجديدة");
-        // Followers get the same report as plain text, without control buttons.
-        try {
-          await notifyFollowers(report);
-        } catch (e) {
-          console.error("followers report", e);
-        }
         return Response.json({ ok: true, trades: trades.length });
       },
     },

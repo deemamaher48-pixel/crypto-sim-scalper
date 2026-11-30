@@ -72,7 +72,6 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     session = await tradingState(d);
   const c = session.c,
     p = session.p;
-  const silver = await tradingState(d, "XAGUSD");
   const day0 = new Date();
   day0.setUTCHours(0, 0, 0, 0);
   const start = quotaStart(c, day0.getTime(), session.started ?? new Date().toISOString());
@@ -106,19 +105,9 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     .like("comment", "brain mom%")
     .gte("created_at", start);
   if (moErr) throw new Error("تعذّر قراءة صفقات الانفجار المؤكدة");
-  const momLine = (c.momentum_analysis_status ?? "بانتظار أول فحص")
-    .split("\n")
-    .map((x: string) => html(x));
-  const scalpLine = (c.scalp_analysis_status ?? "بانتظار أول فحص")
-    .split("\n")
-    .map((x: string) => html(x));
   if (counts.some((r) => r.error)) throw new Error("تعذّر قراءة صفقات اليوم المؤكدة");
   const goldCount = counts[0]?.count ?? 0,
     silverCount = counts[1]?.count ?? 0;
-  const progress = (count: number) =>
-    Array.from({ length: HTF.maxPerDay }, (_, i) => (i < count ? "🟩" : "⬜️")).join("");
-  const shortStatus = (s: typeof session) =>
-    s.blockers.length ? `⛔ ${html(s.blockers[0] ?? "غير جاهز")}` : `⏳ ${html(s.statusText)}`;
   const pos = metalPositions(p);
   const mode = c.emergency_stop
     ? "⏸ متوقف"
@@ -193,10 +182,6 @@ export async function mt5Panel(note?: string): Promise<Panel> {
       },
     ],
   ];
-  void scalpLine;
-  void momLine;
-  void progress;
-  void shortStatus;
   return { text, kb, parse_mode: "HTML" };
 }
 
@@ -257,10 +242,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       row("⚡ سكالب", s.bot.scalp.weekPnl),
       row("🚀 انفجار", s.bot.momentum.weekPnl),
       ...(weekly.manual
-        ? [
-            row("📝 إضافة يدوية منفصلة", weekly.manual),
-            row("💰 الأسبوع مع الإضافة", weekly.total),
-          ]
+        ? [row("📝 إضافة يدوية منفصلة", weekly.manual), row("💰 الأسبوع مع الإضافة", weekly.total)]
         : []),
       LINE,
       `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
@@ -522,7 +504,8 @@ export async function mt5Action(a: string): Promise<Panel> {
       .eq("id", 1)
       .select("strategy,scalp_enabled,momentum_enabled")
       .single();
-    if (error || data?.strategy !== tag || !data?.scalp_enabled) throw new Error("ما انحفظ تصفير العداد");
+    if (error || data?.strategy !== tag || !data?.scalp_enabled)
+      throw new Error("ما انحفظ تصفير العداد");
     return mt5Panel("♻️ تم تصفير العدادات — صارت 0، السكالب والانفجار شغّالين، والأرباح ما تغيّرت");
   }
   if (k === "history") return historyPanel();
@@ -721,9 +704,4 @@ export async function notifyOwners(text: string, parse_mode?: "HTML") {
         ],
       },
     });
-}
-
-/** Followers are disabled (user rule): messages go to the bot owner only. Kept as a no-op so callers stay simple. */
-export async function notifyFollowers(_text: string) {
-  return;
 }
