@@ -10,6 +10,7 @@
 <!-- LOVABLE:END -->
 
 # Agent rules
+- MT5 media runs in a sidecar to isolate trading failures.
 - Cross-metal evidence is a shared pure candle-only module: runners pass optional fresh peer frames; it adds at most one confirmation after a local setup, never owns orders/risk/management, and only confirmed peer leadership permits a lower silver breakout threshold, so existing strategy silos remain authoritative.
 - Recent MT5 commands are displayed on the authenticated operations page, not the dashboard; both reuse the existing overview query to keep execution behavior unchanged.
 - Telegram recent commands live in the read-only history sub-panel with refresh/back callbacks, not the main owner panel, to keep controls concise without changing trade execution.

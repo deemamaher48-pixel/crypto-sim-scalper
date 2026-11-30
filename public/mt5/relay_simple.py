@@ -156,12 +156,44 @@ def run_ea(c):
 
 # ---------- VPS maintenance (whitelisted tasks only, never arbitrary shell) ----------
 SITE = BASE.split("/api/")[0]
-VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY"}
+VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY", "MEDIA_SETUP"}
 TERMINAL_STATE = HOME / "state" / "terminal_path.txt"
 STARTED = time.time()
 _vps_lock = threading.Lock()
 _update_request = None
 _bot_tickets = set()
+_media_process = None
+
+def start_media_worker():
+    """Optional, lower-priority child; never runs in the trade/status thread."""
+    global _media_process
+    source = Path(__file__).resolve().with_name("media_worker.py")
+    if not source.exists() or (_media_process is not None and _media_process.poll() is None): return
+    # Dependencies are installed by an explicit owner task, never during trading startup.
+    import importlib.util
+    if importlib.util.find_spec("PIL") is None or importlib.util.find_spec("imageio_ffmpeg") is None: return
+    _media_process = subprocess.Popen([sys.executable, str(source)], cwd=str(source.parent),
+        creationflags=(0x00004000 | 0x08000000) if os.name == "nt" else 0)
+
+def task_media_setup():
+    """Only fixed media dependencies/asset. No restart, chart capture or trade command."""
+    target = Path(__file__).resolve().with_name("media_worker.py")
+    req = urllib.request.Request(SITE + "/mt5/media_worker.py?v=" + str(time.time_ns()), headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=20) as r: source = r.read(300_001)
+    if not 2000 < len(source) <= 300_000: raise ValueError("ملف الوسائط غير صالح")
+    tree = ast.parse(source.decode("utf-8"))
+    functions = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    if not {"main", "process_job", "chart_image", "upload_job"} <= functions: raise ValueError("مو ملف وسائط صالح")
+    staged = target.with_suffix(".new.py"); staged.write_bytes(source)
+    result = subprocess.run([sys.executable, "-m", "pip", "install", "--only-binary=:all:", "--disable-pip-version-check",
+        "Pillow>=12.0,<13", "imageio-ffmpeg>=0.6,<0.7"], capture_output=True, timeout=300)
+    if result.returncode: staged.unlink(missing_ok=True); return False, "تعذّر تجهيز مكتبات الوسائط؛ التداول ما تغيّر"
+    if target.exists(): shutil.copy2(target, target.with_suffix(".py.bak"))
+    os.replace(staged, target)
+    # A currently running sidecar finishes independently; no MT5/relay termination.
+    start_media_worker()
+    return True, "تجهّزت مكتبات الصور والفيديو؛ راقبي جاهزيتها بمركز الوسائط. MT5 ما انعاد تشغيله"
 
 
 def task_update_relay():
@@ -285,7 +317,7 @@ def task_update_ea():
 def run_task(t):
     if os.name != "nt": return False, "هالأمر بيشتغل على VPS ويندوز بس"
     try:
-        return {"HEALTH": task_health, "LOGS": task_logs, "RESTART_MT5": restart_mt5, "UPDATE_EA": task_update_ea}[t]()
+        return {"HEALTH": task_health, "LOGS": task_logs, "RESTART_MT5": restart_mt5, "UPDATE_EA": task_update_ea, "MEDIA_SETUP": task_media_setup}[t]()
     except Exception as e:
         return False, f"خطأ: {e}"[:500]
 
@@ -323,6 +355,9 @@ def main():
     done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {})
     log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, STATUS_INTERVAL_SEC)
     if not DRY: threading.Thread(target=vps_loop, daemon=True).start()  # maintenance never blocks trading loop
+    if not DRY:
+        try: start_media_worker()
+        except Exception as e: log.warning("media startup skipped: %s", str(e)[:200])
     last_snap = time.monotonic() - STATUS_INTERVAL_SEC; last_candles = 0
     ready_task = sys.argv[sys.argv.index("--update-ready") + 1] if "--update-ready" in sys.argv else None
     while True:

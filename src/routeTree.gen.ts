@@ -17,6 +17,7 @@ import { Route as AuthenticatedOperationsRouteImport } from './routes/_authentic
 import { Route as ApiPublicJobsBotTickRouteImport } from './routes/api/public/jobs/bot-tick'
 import { Route as ApiPublicJobsDailyReportRouteImport } from './routes/api/public/jobs/daily-report'
 import { Route as ApiPublicMt5AuthCheckRouteImport } from './routes/api/public/mt5/auth-check'
+import { Route as ApiPublicMt5MediaRouteImport } from './routes/api/public/mt5/media'
 import { Route as ApiPublicMt5PendingRouteImport } from './routes/api/public/mt5/pending'
 import { Route as ApiPublicMt5PollRouteImport } from './routes/api/public/mt5/poll'
 import { Route as ApiPublicMt5ReportRouteImport } from './routes/api/public/mt5/report'
@@ -64,6 +65,11 @@ const ApiPublicJobsDailyReportRoute =
 const ApiPublicMt5AuthCheckRoute = ApiPublicMt5AuthCheckRouteImport.update({
   id: '/api/public/mt5/auth-check',
   path: '/api/public/mt5/auth-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicMt5MediaRoute = ApiPublicMt5MediaRouteImport.update({
+  id: '/api/public/mt5/media',
+  path: '/api/public/mt5/media',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicMt5PendingRoute = ApiPublicMt5PendingRouteImport.update({
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/api/public/jobs/bot-tick': typeof ApiPublicJobsBotTickRoute
   '/api/public/jobs/daily-report': typeof ApiPublicJobsDailyReportRoute
   '/api/public/mt5/auth-check': typeof ApiPublicMt5AuthCheckRoute
+  '/api/public/mt5/media': typeof ApiPublicMt5MediaRoute
   '/api/public/mt5/pending': typeof ApiPublicMt5PendingRoute
   '/api/public/mt5/poll': typeof ApiPublicMt5PollRoute
   '/api/public/mt5/report': typeof ApiPublicMt5ReportRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/api/public/jobs/bot-tick': typeof ApiPublicJobsBotTickRoute
   '/api/public/jobs/daily-report': typeof ApiPublicJobsDailyReportRoute
   '/api/public/mt5/auth-check': typeof ApiPublicMt5AuthCheckRoute
+  '/api/public/mt5/media': typeof ApiPublicMt5MediaRoute
   '/api/public/mt5/pending': typeof ApiPublicMt5PendingRoute
   '/api/public/mt5/poll': typeof ApiPublicMt5PollRoute
   '/api/public/mt5/report': typeof ApiPublicMt5ReportRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/api/public/jobs/bot-tick': typeof ApiPublicJobsBotTickRoute
   '/api/public/jobs/daily-report': typeof ApiPublicJobsDailyReportRoute
   '/api/public/mt5/auth-check': typeof ApiPublicMt5AuthCheckRoute
+  '/api/public/mt5/media': typeof ApiPublicMt5MediaRoute
   '/api/public/mt5/pending': typeof ApiPublicMt5PendingRoute
   '/api/public/mt5/poll': typeof ApiPublicMt5PollRoute
   '/api/public/mt5/report': typeof ApiPublicMt5ReportRoute
@@ -171,6 +180,7 @@ export interface FileRouteTypes {
     | '/api/public/jobs/bot-tick'
     | '/api/public/jobs/daily-report'
     | '/api/public/mt5/auth-check'
+    | '/api/public/mt5/media'
     | '/api/public/mt5/pending'
     | '/api/public/mt5/poll'
     | '/api/public/mt5/report'
@@ -188,6 +198,7 @@ export interface FileRouteTypes {
     | '/api/public/jobs/bot-tick'
     | '/api/public/jobs/daily-report'
     | '/api/public/mt5/auth-check'
+    | '/api/public/mt5/media'
     | '/api/public/mt5/pending'
     | '/api/public/mt5/poll'
     | '/api/public/mt5/report'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/api/public/jobs/bot-tick'
     | '/api/public/jobs/daily-report'
     | '/api/public/mt5/auth-check'
+    | '/api/public/mt5/media'
     | '/api/public/mt5/pending'
     | '/api/public/mt5/poll'
     | '/api/public/mt5/report'
@@ -223,6 +235,7 @@ export interface RootRouteChildren {
   ApiPublicJobsBotTickRoute: typeof ApiPublicJobsBotTickRoute
   ApiPublicJobsDailyReportRoute: typeof ApiPublicJobsDailyReportRoute
   ApiPublicMt5AuthCheckRoute: typeof ApiPublicMt5AuthCheckRoute
+  ApiPublicMt5MediaRoute: typeof ApiPublicMt5MediaRoute
   ApiPublicMt5PendingRoute: typeof ApiPublicMt5PendingRoute
   ApiPublicMt5PollRoute: typeof ApiPublicMt5PollRoute
   ApiPublicMt5ReportRoute: typeof ApiPublicMt5ReportRoute
@@ -289,6 +302,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/mt5/auth-check'
       fullPath: '/api/public/mt5/auth-check'
       preLoaderRoute: typeof ApiPublicMt5AuthCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/mt5/media': {
+      id: '/api/public/mt5/media'
+      path: '/api/public/mt5/media'
+      fullPath: '/api/public/mt5/media'
+      preLoaderRoute: typeof ApiPublicMt5MediaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/mt5/pending': {
@@ -370,6 +390,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicJobsBotTickRoute: ApiPublicJobsBotTickRoute,
   ApiPublicJobsDailyReportRoute: ApiPublicJobsDailyReportRoute,
   ApiPublicMt5AuthCheckRoute: ApiPublicMt5AuthCheckRoute,
+  ApiPublicMt5MediaRoute: ApiPublicMt5MediaRoute,
   ApiPublicMt5PendingRoute: ApiPublicMt5PendingRoute,
   ApiPublicMt5PollRoute: ApiPublicMt5PollRoute,
   ApiPublicMt5ReportRoute: ApiPublicMt5ReportRoute,

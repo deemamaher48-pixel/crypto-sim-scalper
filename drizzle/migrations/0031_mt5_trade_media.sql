@@ -1,0 +1,13 @@
+CREATE TABLE public.mt5_media_settings (id integer PRIMARY KEY DEFAULT 1 CHECK (id=1), enabled boolean NOT NULL DEFAULT true, video_enabled boolean NOT NULL DEFAULT true, audio_enabled boolean NOT NULL DEFAULT true, capabilities jsonb NOT NULL DEFAULT '{}'::jsonb, heartbeat_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
+GRANT ALL ON public.mt5_media_settings TO service_role;
+ALTER TABLE public.mt5_media_settings ENABLE ROW LEVEL SECURITY;
+INSERT INTO public.mt5_media_settings(id) VALUES(1);
+CREATE TABLE public.mt5_media_jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_key text NOT NULL UNIQUE, event text NOT NULL CHECK(event IN ('entry','partial','tp','close','snapshot')), symbol text NOT NULL CHECK(symbol IN ('XAUUSD','XAGUSD')), ticket bigint, context jsonb NOT NULL DEFAULT '{}'::jsonb, status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','leased','done','failed','expired')), result text, created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL DEFAULT (now()+interval '30 minutes'), leased_at timestamptz, completed_at timestamptz);
+GRANT ALL ON public.mt5_media_jobs TO service_role;
+ALTER TABLE public.mt5_media_jobs ENABLE ROW LEVEL SECURITY;
+CREATE INDEX mt5_media_jobs_queue_idx ON public.mt5_media_jobs(status,created_at);
+CREATE TABLE public.mt5_media_deliveries (job_id uuid NOT NULL REFERENCES public.mt5_media_jobs(id) ON DELETE CASCADE, kind text NOT NULL CHECK(kind IN ('chart','card','video','audio')), chat_id bigint NOT NULL, status text NOT NULL DEFAULT 'sending' CHECK(status IN ('sending','sent','failed','unknown')), message_id bigint, error text, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(job_id,kind,chat_id));
+GRANT ALL ON public.mt5_media_deliveries TO service_role;
+ALTER TABLE public.mt5_media_deliveries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vps_tasks DROP CONSTRAINT IF EXISTS vps_tasks_task_check;
+ALTER TABLE public.vps_tasks ADD CONSTRAINT vps_tasks_task_check CHECK(task IN ('HEALTH','LOGS','RESTART_MT5','UPDATE_EA','UPDATE_RELAY','MEDIA_SETUP'));

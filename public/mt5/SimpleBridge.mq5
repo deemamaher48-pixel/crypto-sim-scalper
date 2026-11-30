@@ -1,10 +1,11 @@
-// SimpleBridge v13 (Fibonacci live TP via SET_TP, silver 0.01-0.02 for scalp/momentum TP1 partials, metals, swing SMC 4H/1H + isolated M5 scalp + isolated M15 momentum, no EA trailing): reads Common/Files/cmd_*.txt, trades, writes res_<id>.txt and snapshot.json. Demo only.
+// SimpleBridge v14: read-only broker deal media events and chart capture; trading/stop management unchanged. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
 // - One position at a time: a new entry while one is open replies "already_open".
 #property strict
 #include <Trade/Trade.mqh>
 CTrade trade;
+long mediaChart = 0; string mediaRequest = ""; datetime mediaStarted = 0; bool mediaShot = false;
 input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string SilverSymbol = "XAGUSD.INZO";
@@ -42,10 +43,12 @@ int OnInit() {
    if (!EventSetTimer(1)) { Print("SimpleBridge: timer failed, retrying on ticks"); }
    SymbolSelect(CandleSymbol, true); SymbolSelect(SilverSymbol, true);
    WriteSnapshot();
+   int mh = FileOpen("media_capable.txt", FILE_WRITE | FILE_TXT | FILE_COMMON);
+   if (mh != INVALID_HANDLE) { FileWriteString(mh, "14"); FileClose(mh); }
    return INIT_SUCCEEDED; // never fail init: keeps the EA on the chart
 }
 void OnTick() { if (GetTickCount64() - lastRun >= 1000) OnTimer(); } // at most once per second
-void OnDeinit(const int r) { EventKillTimer(); Print("SimpleBridge removed, reason=", r); }
+void OnDeinit(const int r) { EventKillTimer(); FileDelete("media_capable.txt", FILE_COMMON); if (mediaChart > 0) ChartClose(mediaChart); Print("SimpleBridge removed, reason=", r); }
 
 string Get(string &keys[], string &vals[], string k) {
    for (int i = 0; i < ArraySize(keys); i++) if (keys[i] == k) return vals[i];
@@ -246,6 +249,106 @@ void Handle(string file) {
    WriteSnapshot();
 }
 
+// Media owns no orders/stops. Transaction callback only persists a deal ID, then exits.
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result) {
+   if (trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0 || (trans.symbol != CandleSymbol && trans.symbol != SilverSymbol)) return;
+   int h = FileOpen("media_deal_" + IntegerToString((long)trans.deal) + ".txt", FILE_WRITE | FILE_TXT | FILE_COMMON);
+   if (h != INVALID_HANDLE) { FileWriteString(h, IntegerToString((long)trans.deal)); FileClose(h); }
+}
+void MediaDeals() {
+   string name; long search = FileFindFirst("media_deal_*.txt", name, FILE_COMMON);
+   if (search == INVALID_HANDLE) return;
+   string picked = name; FileFindClose(search);
+   int h = FileOpen(picked, FILE_READ | FILE_TXT | FILE_COMMON);
+   if (h == INVALID_HANDLE) return;
+   ulong deal = (ulong)StringToInteger(FileReadString(h)); FileClose(h);
+   if (!HistoryDealSelect(deal)) return;
+   ulong pos = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID);
+   string sy = HistoryDealGetString(deal, DEAL_SYMBOL);
+   long entry = HistoryDealGetInteger(deal, DEAL_ENTRY), reason = HistoryDealGetInteger(deal, DEAL_REASON);
+   long kind = HistoryDealGetInteger(deal, DEAL_TYPE);
+   double price = HistoryDealGetDouble(deal, DEAL_PRICE), volume = HistoryDealGetDouble(deal, DEAL_VOLUME);
+   double profit = HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_SWAP);
+   datetime stamp = (datetime)HistoryDealGetInteger(deal, DEAL_TIME);
+   if ((sy != CandleSymbol && sy != SilverSymbol) || (kind != DEAL_TYPE_BUY && kind != DEAL_TYPE_SELL) || (entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_OUT_BY)) { FileDelete(picked, FILE_COMMON); return; }
+   bool bot = false, mixed = false;
+   if (HistorySelectByPosition(pos)) for (int i = 0; i < HistoryDealsTotal(); i++) {
+      ulong d = HistoryDealGetTicket(i);
+      if (HistoryDealGetInteger(d, DEAL_ENTRY) == DEAL_ENTRY_IN) {
+         if (StringFind(HistoryDealGetString(d, DEAL_COMMENT), "brain") == 0) bot = true; else mixed = true;
+      }
+   }
+   if (!bot || mixed) { FileDelete(picked, FILE_COMMON); return; }
+   bool opened = false;
+   for(int i=0;i<PositionsTotal();i++) { if(PositionGetSymbol(i)==sy && (ulong)PositionGetInteger(POSITION_IDENTIFIER)==pos) {opened=true;break;} }
+   string event = entry == DEAL_ENTRY_IN ? "entry" : opened ? "partial" : reason == DEAL_REASON_TP ? "tp" : "close";
+   long offset = (long)MathRound((TimeTradeServer()-TimeGMT())/1800.0)*1800;
+   string js = "{\"event\":\""+event+"\",\"deal\":"+IntegerToString((long)deal)+",\"ticket\":"+IntegerToString((long)pos)+",\"symbol\":\""+(sy == CandleSymbol ? "XAUUSD" : "XAGUSD")+"\",\"price\":"+DoubleToString(price,8)+",\"volume\":"+DoubleToString(volume,8)+",\"profit\":"+DoubleToString(profit,2)+",\"time\":"+IntegerToString((long)stamp-offset)+"}";
+   string target = "media_event_"+IntegerToString((long)deal)+".json";
+   h = FileOpen(target+".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if (h == INVALID_HANDLE) return;
+   FileWriteString(h, js); FileClose(h);
+   if (FileMove(target+".tmp", FILE_COMMON, target, FILE_COMMON | FILE_REWRITE)) FileDelete(picked, FILE_COMMON);
+}
+void MediaLine(long chart, string key, double value, color col) {
+   if (value <= 0) return;
+   string name = "DIAB_MEDIA_"+key;
+   ObjectCreate(chart, name, OBJ_HLINE, 0, 0, value);
+   ObjectSetInteger(chart, name, OBJPROP_COLOR, col); ObjectSetInteger(chart, name, OBJPROP_WIDTH, 2);
+   ObjectSetString(chart, name, OBJPROP_TEXT, key+" "+DoubleToString(value, 3));
+}
+void MediaCapture() {
+   if (mediaChart > 0) {
+      if (TimeLocal()-mediaStarted > 7) { ChartClose(mediaChart); mediaChart=0; mediaRequest=""; return; }
+      if (!mediaShot && TimeLocal()-mediaStarted >= 1) {
+         mediaShot = ChartScreenShot(mediaChart, "media_shot_"+mediaRequest+".png", 1216, 565, ALIGN_RIGHT);
+      }
+      // ChartScreenShot writes into terminal Files, not Common. Copy only the chart PNG.
+      string local = "media_shot_"+mediaRequest+".png";
+      if (mediaShot && FileIsExist(local, 0) && FileCopy(local, 0, local, FILE_COMMON | FILE_REWRITE)) {
+         FileDelete(local, 0); ChartClose(mediaChart); mediaChart=0; mediaRequest="";
+      }
+      return;
+   }
+   string name; long search = FileFindFirst("media_req_*.txt", name, FILE_COMMON);
+   if (search == INVALID_HANDLE) return; FileFindClose(search);
+   int h=FileOpen(name, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if (h == INVALID_HANDLE) return;
+   string keys[], vals[];
+   while (!FileIsEnding(h)) { string line=FileReadString(h); int p=StringFind(line,"="); if(p<=0) continue; int n=ArraySize(keys); ArrayResize(keys,n+1); ArrayResize(vals,n+1); keys[n]=StringSubstr(line,0,p); vals[n]=StringSubstr(line,p+1); }
+   FileClose(h); FileDelete(name,FILE_COMMON);
+   string id=Get(keys,vals,"id"), sy=Get(keys,vals,"symbol"), strategy=Get(keys,vals,"strategy");
+   if (StringLen(id)!=36 || (sy!=CandleSymbol && sy!=SilverSymbol)) return;
+   for (int i=0;i<StringLen(id);i++) { ushort c=StringGetCharacter(id,i); if(!((c>=48 && c<=57)||(c>=97 && c<=102)||c==45)) return; }
+   ENUM_TIMEFRAMES tf=strategy=="swing"?PERIOD_H1:strategy=="momentum"?PERIOD_M15:PERIOD_M5;
+   mediaChart=ChartOpen(sy,tf); if(mediaChart<=0) return;
+   ChartSetInteger(mediaChart, CHART_MODE, CHART_CANDLES); ChartSetInteger(mediaChart, CHART_SHOW_TRADE_LEVELS, false);
+   ChartSetInteger(mediaChart, CHART_COLOR_BACKGROUND, C'17,24,28'); ChartSetInteger(mediaChart, CHART_COLOR_FOREGROUND, clrWhite);
+   ChartSetInteger(mediaChart, CHART_COLOR_CANDLE_BULL, clrMediumSeaGreen); ChartSetInteger(mediaChart, CHART_COLOR_CANDLE_BEAR, clrTomato);
+   MediaLine(mediaChart,"ENTRY",StringToDouble(Get(keys,vals,"entry")),clrGold);
+   MediaLine(mediaChart,"SL",StringToDouble(Get(keys,vals,"sl")),clrTomato);
+   MediaLine(mediaChart,"TP",StringToDouble(Get(keys,vals,"tp")),clrDeepSkyBlue);
+   MqlRates rates[]; int got=CopyRates(sy,tf,1,12,rates);
+   if(got>=3) {
+      double lo=rates[0].low, hi=rates[0].high;
+      for(int i=1;i<got;i++) {lo=MathMin(lo,rates[i].low);hi=MathMax(hi,rates[i].high);}
+      ObjectCreate(mediaChart,"DIAB_MEDIA_FIB_GUIDE",OBJ_FIBO,0,rates[0].time,lo,rates[got-1].time,hi);
+      ObjectSetInteger(mediaChart,"DIAB_MEDIA_FIB_GUIDE",OBJPROP_COLOR,clrSilver);
+      // Outlined candle-only FVG candidates; guides do not drive strategy decisions.
+      for(int i=2;i<got;i++) {
+         double upper=0,lower=0;
+         if(rates[i].low>rates[i-2].high) {upper=rates[i].low;lower=rates[i-2].high;}
+         else if(rates[i].high<rates[i-2].low) {upper=rates[i-2].low;lower=rates[i].high;}
+         if(upper>lower) {
+            string zone="DIAB_MEDIA_FVG_GUIDE_"+IntegerToString(i);
+            ObjectCreate(mediaChart,zone,OBJ_RECTANGLE,0,rates[i-2].time,upper,rates[got-1].time,lower);
+            ObjectSetInteger(mediaChart,zone,OBJPROP_COLOR,clrSlateGray);ObjectSetInteger(mediaChart,zone,OBJPROP_FILL,false);
+         }
+      }
+   }
+   ChartRedraw(mediaChart); mediaRequest=id; mediaStarted=TimeLocal(); mediaShot=false;
+}
+
 void OnTimer() {
    if (busy) return; busy = true; lastRun = GetTickCount64();
    string names[]; string name; long hf = FileFindFirst("cmd_*.txt", name, FILE_COMMON);
@@ -256,5 +359,7 @@ void OnTimer() {
    for (int i = 0; i < ArraySize(names); i++) Handle(names[i]);
    if (TimeLocal() - lastSnap >= 3) { WriteSnapshot(); lastSnap = TimeLocal(); }
    if (TimeLocal() - lastCandles >= 10) { WriteCandles(); lastCandles = TimeLocal(); }
+   // Orders, snapshot and candles have priority; media is bounded to one request/deal per tick.
+   MediaDeals(); MediaCapture();
    ResetLastError(); busy = false;
 }

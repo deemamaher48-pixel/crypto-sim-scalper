@@ -1,5 +1,12 @@
 // Whitelisted VPS maintenance tasks run by relay_simple.py — never arbitrary shell.
-export const VPS_TASKS = ["HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY"] as const;
+export const VPS_TASKS = [
+  "HEALTH",
+  "LOGS",
+  "RESTART_MT5",
+  "UPDATE_EA",
+  "UPDATE_RELAY",
+  "MEDIA_SETUP",
+] as const;
 export type VpsTask = (typeof VPS_TASKS)[number];
 export const VPS_TASK_AR: Record<VpsTask, string> = {
   HEALTH: "📊 فحص موارد السيرفر",
@@ -7,6 +14,7 @@ export const VPS_TASK_AR: Record<VpsTask, string> = {
   RESTART_MT5: "⚡ إعادة تشغيل MT5",
   UPDATE_EA: "🔄 تحديث الإكسبرت",
   UPDATE_RELAY: "🚀 تحديث الريلي",
+  MEDIA_SETUP: "🧰 تجهيز الصور والفيديو",
 };
 /** Tasks that interrupt MT5 need a second confirmation tap. */
 export const VPS_NEEDS_CONFIRM: ReadonlySet<VpsTask> = new Set([

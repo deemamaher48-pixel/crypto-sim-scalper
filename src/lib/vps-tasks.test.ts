@@ -17,4 +17,9 @@ describe("VPS task whitelist", () => {
     expect(VPS_NEEDS_CONFIRM.has("UPDATE_EA")).toBe(true);
     expect(VPS_NEEDS_CONFIRM.has("HEALTH")).toBe(false);
   });
+  it("media setup never restarts MT5 or accepts arbitrary commands", () => {
+    expect(isVpsTask("MEDIA_SETUP")).toBe(true);
+    expect(VPS_NEEDS_CONFIRM.has("MEDIA_SETUP")).toBe(false);
+    expect(isVpsTask("pip install anything")).toBe(false);
+  });
 });

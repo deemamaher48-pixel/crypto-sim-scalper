@@ -13,6 +13,7 @@ import { MOMENTUM } from "@/lib/brain/momentum";
 import { HTF } from "@/lib/brain/htf";
 import { tradingState } from "@/lib/trading-session.server";
 import { VPS_NEEDS_CONFIRM, VPS_TASK_AR, isVpsTask, type VpsTask } from "@/lib/vps-tasks";
+import { mediaPanel, requestChart } from "@/lib/mt5-media.server";
 
 type Kb = { text: string; callback_data: string; style?: "success" | "danger" | "primary" }[][];
 type Panel = { text: string; kb: Kb; parse_mode?: "HTML" };
@@ -173,6 +174,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     [
       { text: "⚙️ الإعدادات", style: "primary", callback_data: "mt5:settings" },
       { text: "🖥 VPS", style: "primary", callback_data: "mt5:vps" },
+      { text: "🎬 الوسائط", style: "primary", callback_data: "mt5:media" },
     ],
     [
       {
@@ -385,6 +387,36 @@ export async function mt5Action(a: string): Promise<Panel> {
   const d = await db();
   const now = new Date().toISOString();
   const [k, v] = a.split(":");
+  if (k === "media") return mediaPanel();
+  if (k === "shot") {
+    if (v !== "XAUUSD" && v !== "XAGUSD") return mediaPanel("⚠️ رمز غير صالح");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: allowed, error } = await supabaseAdmin.rpc("mt5_rate_hit", {
+      p_bucket: `media-shot:${v}`,
+      p_max: 1,
+      p_window_sec: 10,
+    });
+    if (error || !allowed) return mediaPanel("⏳ استنّي شوي قبل طلب صورة ثانية");
+    try {
+      await requestChart(v);
+    } catch (e) {
+      return mediaPanel((e as Error).message);
+    }
+    return mediaPanel("📨 انطلبت الصورة — بتوصلك بعد تأكيد التصوير، مو بمجرد الطلب");
+  }
+  if (k === "mediaon" || k === "mediavideo" || k === "mediaaudio") {
+    if (v !== "0" && v !== "1") return mediaPanel("⚠️ زر غير صالح");
+    const field =
+      k === "mediaon" ? "enabled" : k === "mediavideo" ? "video_enabled" : "audio_enabled";
+    const { data, error } = await d
+      .from("mt5_media_settings")
+      .update({ [field]: v === "1", updated_at: now })
+      .eq("id", 1)
+      .select(field)
+      .single();
+    if (error || data?.[field] !== (v === "1")) throw new Error("ما انحفظ إعداد الوسائط");
+    return mediaPanel("✅ انحفظ إعداد التوثيق؛ التداول ما تغيّر");
+  }
   if (k === "mom") {
     const enabled = parseMomentumSwitch(a);
     if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");

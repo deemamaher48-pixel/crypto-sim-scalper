@@ -332,6 +332,119 @@ export type Database = {
         }
         Relationships: []
       }
+      mt5_media_deliveries: {
+        Row: {
+          chat_id: number
+          created_at: string
+          error: string | null
+          job_id: string
+          kind: string
+          message_id: number | null
+          status: string
+        }
+        Insert: {
+          chat_id: number
+          created_at?: string
+          error?: string | null
+          job_id: string
+          kind: string
+          message_id?: number | null
+          status?: string
+        }
+        Update: {
+          chat_id?: number
+          created_at?: string
+          error?: string | null
+          job_id?: string
+          kind?: string
+          message_id?: number | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mt5_media_deliveries_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "mt5_media_jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mt5_media_jobs: {
+        Row: {
+          completed_at: string | null
+          context: Json
+          created_at: string
+          event: string
+          event_key: string
+          expires_at: string
+          id: string
+          leased_at: string | null
+          result: string | null
+          status: string
+          symbol: string
+          ticket: number | null
+        }
+        Insert: {
+          completed_at?: string | null
+          context?: Json
+          created_at?: string
+          event: string
+          event_key: string
+          expires_at?: string
+          id?: string
+          leased_at?: string | null
+          result?: string | null
+          status?: string
+          symbol: string
+          ticket?: number | null
+        }
+        Update: {
+          completed_at?: string | null
+          context?: Json
+          created_at?: string
+          event?: string
+          event_key?: string
+          expires_at?: string
+          id?: string
+          leased_at?: string | null
+          result?: string | null
+          status?: string
+          symbol?: string
+          ticket?: number | null
+        }
+        Relationships: []
+      }
+      mt5_media_settings: {
+        Row: {
+          audio_enabled: boolean
+          capabilities: Json
+          enabled: boolean
+          heartbeat_at: string | null
+          id: number
+          updated_at: string
+          video_enabled: boolean
+        }
+        Insert: {
+          audio_enabled?: boolean
+          capabilities?: Json
+          enabled?: boolean
+          heartbeat_at?: string | null
+          id?: number
+          updated_at?: string
+          video_enabled?: boolean
+        }
+        Update: {
+          audio_enabled?: boolean
+          capabilities?: Json
+          enabled?: boolean
+          heartbeat_at?: string | null
+          id?: number
+          updated_at?: string
+          video_enabled?: boolean
+        }
+        Relationships: []
+      }
       mt5_rate_limits: {
         Row: {
           bucket: string
