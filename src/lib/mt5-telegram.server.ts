@@ -1,4 +1,5 @@
 import { quotaStart } from "@/lib/trading-session";
+import { telegramWeekly } from "@/lib/telegram-weekly";
 // Telegram owner panel (metals, SMC): queues commands into mt5_commands; the brain manages its own lot and stops.
 import { SYMBOL_LABEL, BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
 import {
@@ -138,6 +139,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     startBal > 0 ? ` (${v >= 0 ? "+" : ""}${((v / startBal) * 100).toFixed(1)}%)` : "";
   const today = session.bot.all.todayPnl,
     week = session.bot.all.weekPnl;
+  const weekly = telegramWeekly(week, Date.now());
   const onOff = (on: boolean) => (on ? "🟢" : "⏸");
   const text = [
     "✦ 🧠 <b>MT5 X DIAB</b> ✦",
@@ -146,6 +148,12 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     `💼 الرصيد  <b>${bal}</b>`,
     `${pnlDot(today)} اليوم  <b>${sign(today)}</b>${pct(today)}`,
     `${pnlDot(week)} الأسبوع  <b>${sign(week)}</b>${pct(week)}`,
+    ...(weekly.manual
+      ? [
+          `📝 إضافة يدوية للأسبوع  <b>${sign(weekly.manual)}</b>`,
+          `💰 الأسبوع مع الإضافة  <b>${sign(weekly.total)}</b>`,
+        ]
+      : []),
     LINE,
     "📊 <b>صفقات اليوم</b>",
     `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
@@ -197,6 +205,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
     s = await tradingState(d),
     silver = await tradingState(d, "XAGUSD"),
     c = s.c;
+  const weekly = telegramWeekly(s.bot.all.weekPnl, Date.now());
   const lines = (v: string | null | undefined) =>
     (v ?? "بانتظار أول فحص").split("\n").map((x: string) => `• ${html(x)}`);
   const st = (x: typeof s) =>
@@ -247,6 +256,12 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       row("🏛 سوينغ", s.bot.swing.weekPnl),
       row("⚡ سكالب", s.bot.scalp.weekPnl),
       row("🚀 انفجار", s.bot.momentum.weekPnl),
+      ...(weekly.manual
+        ? [
+            row("📝 إضافة يدوية منفصلة", weekly.manual),
+            row("💰 الأسبوع مع الإضافة", weekly.total),
+          ]
+        : []),
       LINE,
       `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
       row("صافي المرحلة", s.bot.all.totalPnl),
@@ -261,6 +276,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
 async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
   const d = await db(),
     s = await tradingState(d);
+  const weekly = telegramWeekly(s.bot.all.weekPnl, Date.now());
   const { data: last, error } = await d
     .from("brain_signals")
     .select("symbol,side,type,entry,stop,target,why,created_at")
@@ -282,6 +298,12 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
       `السكالب: اليوم ${sign(s.bot.scalp.todayPnl)} · الأسبوع ${sign(s.bot.scalp.weekPnl)}`,
       `الانفجار: اليوم ${sign(s.bot.momentum.todayPnl)} · الأسبوع ${sign(s.bot.momentum.weekPnl)}`,
       "نتائج مغلقة مؤكدة من MT5 فقط",
+      ...(weekly.manual
+        ? [
+            `إضافة يدوية للأسبوع: ${sign(weekly.manual)}`,
+            `الأسبوع مع الإضافة: ${sign(weekly.total)}`,
+          ]
+        : []),
       LINE,
       "الاتجاه: 4H / 1H · الدخول: SMC + ICT",
       "FVG / Order Block · سحب سيولة + MSS",
