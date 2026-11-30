@@ -48,7 +48,8 @@ export function fibPlan(a: {
  * so a running wave is never cut by a fixed fib ceiling (≤8R).
  * SL (structure, tighten only, ≥0.5 ATR from price, moves < 0.25 ATR ignored):
  *  - from +0.5R: behind the last 3-bar swing low/high, may still sit before entry (cuts the loss if structure breaks);
- *  - from +1R: same structure trail but never before entry, riding the wave for the runner. */
+ *  - from +1R: same structure trail but never before entry, riding the wave for the runner;
+ *  - from +2R: also locks ≥ +1R and trails 1.5 ATR behind price (whichever is tighter). */
 export function fibAdjust(a: {
   side: Side;
   entry: number;
@@ -80,6 +81,12 @@ export function fibAdjust(a: {
     const swing = a.side === "long" ? Math.min(...last.map((b) => b.low)) : Math.max(...last.map((b) => b.high));
     let sl = r(swing - d * 0.1 * a.atr);
     if (profit >= a.slPts && (sl - a.entry) * d < 0) sl = r(a.entry);
+    // From +2R: lock at least +1R and trail 1.5 ATR behind price so a one-candle spike is not given back.
+    if (profit >= 2 * a.slPts) {
+      const lock = a.entry + d * a.slPts,
+        atrTrail = a.price - d * 1.5 * a.atr;
+      for (const c of [lock, atrTrail]) if ((c - sl) * d > 0) sl = r(c);
+    }
     const orig = a.entry - d * a.slPts;
     const tighter = (sl - orig) * d > 0 && (!(a.curSl > 0) || (sl - a.curSl) * d >= 0.25 * a.atr);
     if (tighter && (a.price - sl) * d >= 0.5 * a.atr) out.sl = sl;

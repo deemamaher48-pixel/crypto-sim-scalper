@@ -47,7 +47,14 @@ describe("fibAdjust", () => {
     const b = [bar(100, 102), bar(103.5, 108), bar(104, 108)];
     expect(fibAdjust({ ...base, bars: b, price: 108, curSl: 103.4, curTp: 113 }).sl).toBe(105);
     const up = [bar(106, 109), bar(106.5, 110), bar(107, 110)];
-    expect(fibAdjust({ ...base, bars: up, price: 110, curSl: 105, curTp: 113 }).sl).toBe(105.9);
-    expect(fibAdjust({ ...base, bars: up, price: 110, curSl: 106, curTp: 113 }).sl).toBeNull();
+    expect(fibAdjust({ ...base, bars: up, price: 108.5, curSl: 105, curTp: 113 }).sl).toBe(105.9);
+    expect(fibAdjust({ ...base, bars: up, price: 108.5, curSl: 106, curTp: 113 }).sl).toBeNull();
+  });
+  it("from +2R locks at least +1R even when structure lags a spike", () => {
+    // entry 105, 1R=2, price 111 (+3R), 3-bar low 104 lags; atr 1 → trail 109.5 beats lock 107
+    const b = [bar(104, 106), bar(105, 111), bar(110, 111)];
+    expect(fibAdjust({ ...base, bars: b, price: 111, curSl: 105, curTp: 115 }).sl).toBe(109.5);
+    const wide = { ...base, atr: 3 }; // trail 106.5 < lock 107
+    expect(fibAdjust({ ...wide, bars: b, price: 111, curSl: 105, curTp: 115 }).sl).toBe(107);
   });
 });
