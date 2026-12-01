@@ -12,6 +12,7 @@ import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
 import { withCoordinatedEntry } from "./entry-policy.server";
+import { classifyRegime, regimeLine, regimeVerdict } from "./regime";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
 const FRESH = 60_000;
@@ -76,6 +77,8 @@ export async function scalpTick(db: any) {
   for (const sym of BOT_SYMBOLS) {
     const tag = AR[sym];
     const fr = frames(p, sym, now);
+    // Shadow regime: labelled and logged only; never blocks or sizes orders.
+    const rg = fr ? classifyRegime(fr.h4, fr.h1) : null;
     // 1) Resolve this symbol's open scalps from ticket-confirmed broker P&L (live) or candles (shadow).
     const { data: open, error: oe } = await scalps().eq("symbol", sym).is("outcome", null);
     if (oe) throw oe;
@@ -308,7 +311,10 @@ export async function scalpTick(db: any) {
         sl_pts: s.slPts,
         score: s.score,
         lot: s.lot,
-        why: s.why.join(" | "),
+        why: [
+          ...s.why,
+          ...(rg ? [regimeLine(rg), `مراقبة: ${regimeVerdict(rg, s.side) ?? "مسموح"}`] : []),
+        ].join(" | "),
       });
       if (se?.code === "23505") return; // another tick already took this M5 bar
       if (se) throw se;
