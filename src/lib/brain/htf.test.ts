@@ -117,6 +117,14 @@ describe("MT5 X DIAB v2 rules", () => {
 
 import { outcomeOfPnl as oop } from "./htf";
 describe("secured trades", () => {
+  it("treats the reported scalp stop and broker total as secured within 2 dollars", () => {
+    expect(oop(-1.08)).toBe("closed");
+    expect(oop(-1.24)).toBe("closed");
+    expect(oop(-2)).toBe("closed");
+    expect(oop(2)).toBe("closed");
+    expect(oop(-2.01)).toBe("loss");
+    expect(oop(2.01)).toBe("win");
+  });
   it("a breakeven close is neither a loss nor a win", () => {
     expect(oop(-0.4)).toBe("closed");
     expect(oop(0.6)).toBe("closed");

@@ -369,9 +369,9 @@ export function shadowOutcome(
   return null;
 }
 
-/** Broker P&L → outcome. A trade closed within ±1$ ended at its secured (breakeven) stop:
+/** Broker P&L → outcome. A trade closed within ±2$ is treated as a secured close:
  *  "closed" — never a loss and never counted as a daily entry. */
-export const SECURED_USD = 1;
+export const SECURED_USD = 2;
 export function outcomeOfPnl(pnl: number): "win" | "loss" | "closed" {
   if (Math.abs(pnl) <= SECURED_USD) return "closed";
   return pnl > 0 ? "win" : "loss";
