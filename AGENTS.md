@@ -36,6 +36,6 @@
 - Metals share account loss brakes but keep per-symbol candles, cooldowns, hourly reservations and controls; silver sizing requires broker tick metadata and a second EA-side risk check to prevent gold contract assumptions.
 - Telegram close alerts come only from bot-opened tickets (executed "brain" commands); manual MT5 trades are ignored everywhere — owner trades them independently.
 - Telegram P&L shows all bot strategies (daily/weekly, per-strategy) from mt5_trade_pnl; swing brakes still use swing rows only.
-- Telegram manual weekly adjustments live in the presentation-only telegram-weekly helper, are scoped to explicit UTC weeks and displayed separately from broker-confirmed profit; never write them to the broker ledger or use them for risk, quotas or bot performance percentages.
+- Telegram manual weekly adjustments (presentation-only telegram-weekly helper, explicit UTC weeks) are folded into the displayed weekly total; never in the broker ledger, risk or quotas.
 - Owner "reset trade counters" writes reset:<ISO> into mt5_control.strategy (retired column, no migration tool); quotaStart() makes daily quotas/per-day loss stops count from it while P&L and account loss brakes are untouched.
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.

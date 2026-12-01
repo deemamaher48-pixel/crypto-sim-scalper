@@ -136,14 +136,8 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     `<b>${mode}</b> ┃ ${online ? "🟢 متصل" : "🔴 غير متصل"}`,
     LINE,
     `💼 الرصيد  <b>${bal}</b>`,
-    `${pnlDot(today)} اليوم  <b>${sign(today)}</b>${pct(today)}`,
-    `${pnlDot(week)} الأسبوع  <b>${sign(week)}</b>${pct(week)}`,
-    ...(weekly.manual
-      ? [
-          `📝 إضافة يدوية للأسبوع  <b>${sign(weekly.manual)}</b>`,
-          `💰 الأسبوع مع الإضافة  <b>${sign(weekly.total)}</b>`,
-        ]
-      : []),
+    `${pnlDot(today)} ربح اليوم    <b>${sign(today)}</b>${pct(today)}`,
+    `${pnlDot(weekly.total)} ربح الأسبوع  <b>${sign(weekly.total)}</b>${pct(weekly.total)}`,
     LINE,
     "📊 <b>صفقات اليوم</b>",
     `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
@@ -239,13 +233,10 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       row("🚀 انفجار", s.bot.momentum.todayPnl),
       "",
       "<b>🗓 الأسبوع</b>",
-      row("الكل", s.bot.all.weekPnl),
+      row("الكل", weekly.total),
       row("🏛 سوينغ", s.bot.swing.weekPnl),
       row("⚡ سكالب", s.bot.scalp.weekPnl),
       row("🚀 انفجار", s.bot.momentum.weekPnl),
-      ...(weekly.manual
-        ? [row("📝 إضافة يدوية منفصلة", weekly.manual), row("💰 الأسبوع مع الإضافة", weekly.total)]
-        : []),
       LINE,
       `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
       row("صافي المرحلة", s.bot.all.totalPnl),
@@ -277,17 +268,11 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
       LINE,
       `رصيد البداية: ${Number(s.c.starting_balance ?? 0).toFixed(2)}$`,
       `صافي المرحلة (كل البوت): ${sign(s.bot.all.totalPnl)}`,
-      `اليوم: ${sign(s.bot.all.todayPnl)} · الأسبوع: ${sign(s.bot.all.weekPnl)}`,
+      `اليوم: ${sign(s.bot.all.todayPnl)} · الأسبوع: ${sign(weekly.total)}`,
       `السوينغ: اليوم ${sign(s.bot.swing.todayPnl)} · الأسبوع ${sign(s.bot.swing.weekPnl)}`,
       `السكالب: اليوم ${sign(s.bot.scalp.todayPnl)} · الأسبوع ${sign(s.bot.scalp.weekPnl)}`,
       `الانفجار: اليوم ${sign(s.bot.momentum.todayPnl)} · الأسبوع ${sign(s.bot.momentum.weekPnl)}`,
       "نتائج مغلقة مؤكدة من MT5 فقط",
-      ...(weekly.manual
-        ? [
-            `إضافة يدوية للأسبوع: ${sign(weekly.manual)}`,
-            `الأسبوع مع الإضافة: ${sign(weekly.total)}`,
-          ]
-        : []),
       LINE,
       "الاتجاه: 4H / 1H · الدخول: SMC + ICT",
       "FVG / Order Block · سحب سيولة + MSS",
