@@ -23,6 +23,7 @@ export type HtfSignal = {
 
 export const HTF = {
   riskPct: 0.015, // risk per trade (SMC reference)
+  riskBaseBalance: 1000, // owner: size all strategies as if balance were at least 1000$
   bosLookback: 24, // BOS must be within the last 24 1H bars
   maxPerDay: 3, // max trades per UTC day (confluence engine)
   dailyLossPct: 0.03,

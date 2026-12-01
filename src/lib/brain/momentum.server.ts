@@ -1,3 +1,4 @@
+import { HTF } from "./htf";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
@@ -254,7 +255,7 @@ export async function momentumTick(db: any) {
       h4: fr.h4,
       peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "15m", now),
       nowSec,
-      balance,
+      balance: Math.max(balance, HTF.riskBaseBalance),
       tradesToday,
       lossesToday,
       symbol: sym,
@@ -271,7 +272,7 @@ export async function momentumTick(db: any) {
       h1: fr.h1,
       h4: fr.h4,
       nowSec,
-      balance,
+      balance: Math.max(balance, HTF.riskBaseBalance),
       tradesToday,
       lossesToday,
       symbol: sym,

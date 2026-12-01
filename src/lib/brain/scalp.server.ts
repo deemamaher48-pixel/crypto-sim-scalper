@@ -1,3 +1,4 @@
+import { HTF } from "./htf";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
@@ -251,7 +252,7 @@ export async function scalpTick(db: any) {
       ...fr,
       peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "5m", now),
       nowSec,
-      balance,
+      balance: Math.max(balance, HTF.riskBaseBalance),
       tradesToday,
       lossesToday,
       symbol: sym,
@@ -266,7 +267,7 @@ export async function scalpTick(db: any) {
     const needsPeer = !decideScalp({
       ...fr,
       nowSec,
-      balance,
+      balance: Math.max(balance, HTF.riskBaseBalance),
       tradesToday,
       lossesToday,
       symbol: sym,

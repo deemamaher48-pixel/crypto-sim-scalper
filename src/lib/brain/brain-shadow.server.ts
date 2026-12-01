@@ -346,7 +346,7 @@ export async function brainShadowTick(db: any) {
         peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "1h", Date.now()),
         m15: m15.slice(0, -1),
         nowSec,
-        balance,
+        balance: Math.max(balance, HTF.riskBaseBalance),
         tradesToday: tradesToday ?? 0,
         stopped,
         symbol: sym,
@@ -363,7 +363,7 @@ export async function brainShadowTick(db: any) {
         h1,
         m15: m15.slice(0, -1),
         nowSec,
-        balance,
+        balance: Math.max(balance, HTF.riskBaseBalance),
         tradesToday: tradesToday ?? 0,
         stopped,
         symbol: sym,
@@ -407,7 +407,7 @@ export async function brainShadowTick(db: any) {
           const { silverSizing } = await import("@/lib/silver-risk");
           if (
             !silverSizing(
-              Number(latest.payload?.balance),
+              Math.max(Number(latest.payload?.balance) || 0, HTF.riskBaseBalance),
               s.slPts,
               latest.payload?.instruments?.XAGUSD,
             )
