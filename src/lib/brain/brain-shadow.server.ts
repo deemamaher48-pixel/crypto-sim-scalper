@@ -221,8 +221,7 @@ export async function brainShadowTick(db: any) {
               .from("mt5_commands")
               .select("id")
               .eq("ticket", pos.ticket)
-              .eq("action", "CLOSE_PARTIAL")
-              .eq("comment", comment)
+              .eq("action", "CLOSE_PARTIAL") // one partial per ticket (basket take may have done it)
               .limit(1);
             if (!existing?.length) {
               const { error: pErr } = await db.from("mt5_commands").insert({

@@ -159,8 +159,7 @@ export async function scalpTick(db: any) {
             .from("mt5_commands")
             .select("id")
             .eq("ticket", pos.ticket)
-            .eq("action", "CLOSE_PARTIAL")
-            .eq("comment", pc)
+            .eq("action", "CLOSE_PARTIAL") // one partial per ticket (basket take may have done it)
             .limit(1);
           if (!done?.length) {
             const { error } = await db.from("mt5_commands").insert({
