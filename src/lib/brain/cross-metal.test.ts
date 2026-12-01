@@ -134,6 +134,7 @@ describe("strategy integration preserves original rules", () => {
   const a = setup("leader", 900, 121);
   const args = {
     m15: a.own,
+    h1: bars(120, 3600).map((b) => ({ ...b, open: 100, high: 101, low: 99, close: 100 })),
     h4: bars(60, 14400),
     peer: a.peer,
     nowSec: NOW,

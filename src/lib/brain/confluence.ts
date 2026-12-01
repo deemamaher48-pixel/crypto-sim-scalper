@@ -3,6 +3,7 @@
 import { silverSizing, validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { crossMetal } from "./cross-metal";
+import { hourlyBias, hourlyEntryBlock } from "./entry-policy";
 import {
   HTF,
   atrSeries,
@@ -72,15 +73,6 @@ export function ictSetup(m15: Bar[], nowSec: number): { side: Side; level: strin
   return null;
 }
 
-/** H1 structure bias when 4H is unclear: last two swings. */
-function h1Bias(h1: Bar[]): Side | null {
-  const { hi, lo } = swings(h1.slice(-60));
-  if (hi.length < 2 || lo.length < 2) return null;
-  const [a, b] = hi.slice(-2) as [number, number],
-    [c, d] = lo.slice(-2) as [number, number];
-  return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
-}
-
 export function decideConfluence(a: {
   h4: Bar[];
   h1: Bar[];
@@ -100,8 +92,11 @@ export function decideConfluence(a: {
     ict = ictSetup(a.m15, a.nowSec),
     ses = session(a.nowSec);
   if (t4 && ict && ict.side !== t4) return no("نموذج ICT عكس اتجاه 4H");
-  const side = t4 ?? ict?.side ?? h1Bias(a.h1);
+  const hb = hourlyBias(a.h1)?.side;
+  const side = t4 ?? ict?.side ?? hb;
   if (!side) return no("ما في اتجاه ولا نموذج");
+  const directionBlock = hourlyEntryBlock(a.h1, a.m15, side);
+  if (directionBlock) return no(directionBlock);
   const atrs = atrSeries(a.h1),
     atr = atrs.at(-1)!,
     d = side === "long" ? 1 : -1;
@@ -115,7 +110,7 @@ export function decideConfluence(a: {
   if (t4) {
     score += 2;
     why.push(`📐 اتجاه 4H ${side === "long" ? "صاعد" : "هابط"} (+2)`);
-  } else if (h1Bias(a.h1) === side) {
+  } else if (hb === side) {
     score += 1;
     why.push("📐 هيكل 1H بنفس الاتجاه (+1)");
   }

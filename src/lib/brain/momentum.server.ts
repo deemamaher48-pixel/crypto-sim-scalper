@@ -11,6 +11,7 @@ import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
+import { withCoordinatedEntry } from "./entry-policy.server";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
 const FRESH = 60_000;
@@ -18,10 +19,11 @@ const FRESH = 60_000;
 function frames(payload: unknown, sym: BotSymbol, now: number) {
   const f = (i: string) => parseBrokerCandles(payload, i, now, FRESH, sym);
   const m15 = f("15m"),
+    h1 = f("1h"),
     h4 = f("4h"),
     m1 = f("1m");
-  if (!m15 || !h4) return null;
-  return { m15: m15.slice(0, -1), h4: h4.slice(0, -1), px: m1?.at(-1)?.close ?? m15.at(-1)?.close };
+  if (!m15 || !h1 || !h4) return null;
+  return { m15: m15.slice(0, -1), h1: h1.slice(0, -1), h4: h4.slice(0, -1), px: m1?.at(-1)?.close ?? m15.at(-1)?.close };
 }
 
 export async function momentumTick(db: any) {
@@ -158,7 +160,7 @@ export async function momentumTick(db: any) {
             .from("mt5_commands")
             .select("id")
             .eq("ticket", pos.ticket)
-            .eq("action", "CLOSE_PARTIAL") // one partial per ticket (basket take may have done it)
+            .eq("action", "CLOSE_PARTIAL") // one partial per ticket
             .limit(1);
           if (!done?.length) {
             const { error } = await db.from("mt5_commands").insert({
@@ -225,7 +227,7 @@ export async function momentumTick(db: any) {
       continue;
     }
     if (!fr) {
-      notes.push(`${tag}: شموع 15د/4H غير حديثة — حدّثي الإكسبرت`);
+      notes.push(`${tag}: شموع 15د/1H/4H غير حديثة — حدّثي الإكسبرت`);
       continue;
     }
     const lastBar = fr.m15.at(-1)!,
@@ -244,6 +246,7 @@ export async function momentumTick(db: any) {
     ).length;
     const d = decideMomentum({
       m15: fr.m15,
+      h1: fr.h1,
       h4: fr.h4,
       peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "15m", now),
       nowSec,
@@ -261,6 +264,7 @@ export async function momentumTick(db: any) {
       commandId = live ? crypto.randomUUID() : null;
     const needsPeer = !decideMomentum({
       m15: fr.m15,
+      h1: fr.h1,
       h4: fr.h4,
       nowSec,
       balance,
@@ -290,48 +294,56 @@ export async function momentumTick(db: any) {
         continue;
       }
     }
-    const signalId = crypto.randomUUID();
-    const { error: se } = await db.from("brain_signals").insert({
-      id: signalId,
-      command_id: commandId,
-      execution_mode: mode,
-      strategy: "momentum",
-      bar_time: s.barTime,
-      symbol: sym,
-      side: s.side,
-      type: "breakout",
-      regime: s.side === "long" ? "trend_up" : "trend_down",
-      entry: s.entry,
-      stop: s.stop,
-      target: s.target,
-      sl_pts: s.slPts,
-      score: s.score,
-      lot: s.lot,
-      why: s.why.join(" | "),
-    });
-    if (se?.code === "23505") continue; // another tick already took this M15 bar
-    if (se) throw se;
-    if (live) {
-      const digits = sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2;
-      const { error } = await db.from("mt5_commands").insert({
-        id: commandId,
-        action: s.side === "long" ? "BUY" : "SELL",
+    const publish = async () => {
+      const signalId = crypto.randomUUID();
+      const { error: se } = await db.from("brain_signals").insert({
+        id: signalId,
+        command_id: commandId,
+        execution_mode: mode,
+        strategy: "momentum",
+        bar_time: s.barTime,
         symbol: sym,
+        side: s.side,
+        type: "breakout",
+        regime: s.side === "long" ? "trend_up" : "trend_down",
+        entry: s.entry,
+        stop: s.stop,
+        target: s.target,
+        sl_pts: s.slPts,
+        score: s.score,
         lot: s.lot,
-        sl: s.stop,
-        tp: s.target,
-        status: "pending",
-        comment: `brain mom ${ptsTag(s.entry, s, digits)}`,
-        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        why: s.why.join(" | "),
       });
-      if (error) {
-        await db
-          .from("brain_signals")
-          .update({ outcome: "rejected", resolved_at: new Date().toISOString() })
-          .eq("id", signalId);
-        throw error;
+      if (se?.code === "23505") return; // another tick already took this M15 bar
+      if (se) throw se;
+      if (live) {
+        const digits = sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2;
+        const { error } = await db.from("mt5_commands").insert({
+          id: commandId,
+          action: s.side === "long" ? "BUY" : "SELL",
+          symbol: sym,
+          lot: s.lot,
+          sl: s.stop,
+          tp: s.target,
+          status: "pending",
+          comment: `brain mom ${ptsTag(s.entry, s, digits)}`,
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+        });
+        if (error) {
+          await db
+            .from("brain_signals")
+            .update({ outcome: "rejected", resolved_at: new Date().toISOString() })
+            .eq("id", signalId);
+          throw error;
+        }
       }
-    }
+    };
+    if (live) {
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish)) {
+        notes.push(`${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
+        continue;
+      }
+    } else await publish();
     notes.push(`${tag}: ${live ? "إشارة انفجار — بانتظار تأكيد MT5" : "إشارة انفجار مراقبة"}`);
     if (!live)
       await notifyOwners(

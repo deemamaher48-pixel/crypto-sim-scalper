@@ -8,6 +8,7 @@ import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
 import { recordSessionDeals, tradingState } from "@/lib/trading-session.server";
+import { withCoordinatedEntry } from "./entry-policy.server";
 
 const SYMS = BOT_SYMBOLS;
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -221,7 +222,7 @@ export async function brainShadowTick(db: any) {
               .from("mt5_commands")
               .select("id")
               .eq("ticket", pos.ticket)
-              .eq("action", "CLOSE_PARTIAL") // one partial per ticket (basket take may have done it)
+              .eq("action", "CLOSE_PARTIAL") // one partial per ticket
               .limit(1);
             if (!existing?.length) {
               const { error: pErr } = await db.from("mt5_commands").insert({
@@ -424,45 +425,53 @@ export async function brainShadowTick(db: any) {
         }
       }
       // Reserve the hourly signal before queuing. A unique index prevents concurrent ticks from sending duplicates.
-      const signalId = crypto.randomUUID();
-      const { error: signalError } = await db.from("brain_signals").insert({
-        id: signalId,
-        command_id: commandId,
-        execution_mode: mode,
-        symbol: sym,
-        side: s.side,
-        type: s.type,
-        regime: s.side === "long" ? "trend_up" : "trend_down",
-        entry: s.entry,
-        stop: s.stop,
-        target: s.target,
-        sl_pts: s.slPts,
-        score: s.score,
-        lot: s.lot,
-        why: s.why.join(" | "),
-      });
-      if (signalError?.code === "23505") continue;
-      if (signalError) throw signalError;
-      if (live) {
-        const { error } = await db.from("mt5_commands").insert({
-          id: commandId,
-          action: s.side === "long" ? "BUY" : "SELL",
+      const publish = async () => {
+        const signalId = crypto.randomUUID();
+        const { error: signalError } = await db.from("brain_signals").insert({
+          id: signalId,
+          command_id: commandId,
+          execution_mode: mode,
           symbol: sym,
+          side: s.side,
+          type: s.type,
+          regime: s.side === "long" ? "trend_up" : "trend_down",
+          entry: s.entry,
+          stop: s.stop,
+          target: s.target,
+          sl_pts: s.slPts,
+          score: s.score,
           lot: s.lot,
-          sl: s.stop,
-          tp: s.target,
-          status: "pending",
-          comment: `brain ${s.type} ${ptsTag(s.entry, { stop: s.stop, target: s.target }, sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2)}`,
-          expires_at: new Date(Date.now() + 60_000).toISOString(),
+          why: s.why.join(" | "),
         });
-        if (error) {
-          await db
-            .from("brain_signals")
-            .update({ outcome: "rejected", resolved_at: new Date().toISOString() })
-            .eq("id", signalId);
-          throw error;
+        if (signalError?.code === "23505") return;
+        if (signalError) throw signalError;
+        if (live) {
+          const { error } = await db.from("mt5_commands").insert({
+            id: commandId,
+            action: s.side === "long" ? "BUY" : "SELL",
+            symbol: sym,
+            lot: s.lot,
+            sl: s.stop,
+            tp: s.target,
+            status: "pending",
+            comment: `brain ${s.type} ${ptsTag(s.entry, { stop: s.stop, target: s.target }, sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2)}`,
+            expires_at: new Date(Date.now() + 60_000).toISOString(),
+          });
+          if (error) {
+            await db
+              .from("brain_signals")
+              .update({ outcome: "rejected", resolved_at: new Date().toISOString() })
+              .eq("id", signalId);
+            throw error;
+          }
         }
-      }
+      };
+      if (live) {
+        if (!await withCoordinatedEntry(db, sym, s.side, state.started, publish)) {
+          await status("انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق");
+          continue;
+        }
+      } else await publish();
       await status(
         live ? "إشارة معتمدة — بانتظار تأكيد التنفيذ من MT5" : "إشارة مراقبة مسجلة بلا تداول فعلي",
       );

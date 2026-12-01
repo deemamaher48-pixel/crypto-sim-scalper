@@ -7,6 +7,7 @@ import { keyLevels } from "./confluence";
 import { fitLot, killzone, valuePerLot } from "./scalp";
 import { fibPlan } from "./fib";
 import { crossMetal, breakoutThreshold } from "./cross-metal";
+import { hourlyEntryBlock } from "./entry-policy";
 
 export const MOMENTUM = {
   lot: 0.01,
@@ -21,6 +22,7 @@ export const MOMENTUM = {
   slAtrMin: 0.5,
   slAtrMax: 2.5,
   minRR: 2,
+  maxRR: 3,
   newsAtr: 2.5, // news spike candle ≥ 2.5× ATR
   boxBars: 24, // 6h M15 range
   boxMinAtr: 2,
@@ -43,6 +45,7 @@ export type MomentumSignal = {
 
 type MomArgs = {
   m15: Bar[]; // closed bars only
+  h1: Bar[];
   h4: Bar[];
   nowSec: number;
   balance: number;
@@ -83,6 +86,8 @@ function decideBreakout(a: MomArgs): Decision {
     return no("شمعة الانفجار فيها رفض/ذيل", 1);
   const t4 = trend4h(a.h4);
   if (t4 && t4 !== side) return no("الانفجار عكس اتجاه 4H", 1);
+  const directionBlock = hourlyEntryBlock(a.h1, a.m15, side);
+  if (directionBlock) return no(directionBlock, 1);
   const lv = keyLevels(a.m15.slice(0, -1), a.nowSec),
     prior = a.m15.slice(-1 - MOMENTUM.rangeBars, -1);
   const levels: [string, number | undefined][] =
@@ -140,7 +145,7 @@ function decideBreakout(a: MomArgs): Decision {
   const target = round(
     entry +
       d *
-        Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) *
+        momentumTargetPts(slPts, fib.targetPts * (slPts / fib.slPts), tick) *
         tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
@@ -167,6 +172,12 @@ function decideBreakout(a: MomArgs): Decision {
 }
 
 /** Shared sizing for reversal/range: fixed lot, ≤4% risk, ≥2R, broker tick rounding. */
+export function momentumTargetPts(slPts: number, desired: number, tick: number): number {
+  // Return tick units; ceil the minimum and floor the maximum so rounding never breaches 3R.
+  return Math.min(Math.floor((MOMENTUM.maxRR * slPts + 1e-9) / tick),
+    Math.ceil(Math.max(MOMENTUM.minRR * slPts, desired) / tick - 1e-9));
+}
+
 function sized(
   a: MomArgs,
   side: Side,
@@ -177,6 +188,8 @@ function sized(
   why: string[],
 ): Decision {
   const no = (reason: string) => ({ signal: null, reason, score });
+  const directionBlock = hourlyEntryBlock(a.h1, a.m15, side);
+  if (directionBlock) return no(directionBlock);
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument))
     return no("مواصفات عقد الفضة غير واصلة من MT5");
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
@@ -210,12 +223,9 @@ function sized(
       tick,
   );
   slPts = Math.abs(entry - stop);
-  const minT =
-    entry +
-    d *
-      Math.ceil(Math.max(MOMENTUM.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) *
-      tick;
-  if (target != null && (target - minT) * d < 0) return no("الهدف أقل من 2R");
+  const available = target == null ? fib.targetPts * (slPts / fib.slPts) : (target - entry) * d;
+  if (target != null && available < MOMENTUM.minRR * slPts) return no("الهدف أقل من 2R");
+  const minT = entry + d * momentumTargetPts(slPts, available, tick) * tick;
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
@@ -228,7 +238,7 @@ function sized(
       side,
       entry,
       stop,
-      target: round(target ?? minT),
+      target: round(minT),
       slPts: round(slPts),
       lot,
       riskUsd: +riskUsd.toFixed(2),
@@ -277,7 +287,7 @@ export function rangeBounce(a: MomArgs): Decision | null {
     target = side === "long" ? hi - 0.1 * atr : lo + 0.1 * atr;
   return sized(a, side, Math.abs(k.close - ext) + 0.1 * atr, atr, target, 3, [
     `📦 نطاق عرضي ${w.toFixed(2)} (4H محايد)`,
-    `🪤 كسر كاذب ${side === "long" ? "للقاع" : "للقمة"} ورجوع جوّا — الهدف الحد المقابل`,
+    `🪤 كسر كاذب ${side === "long" ? "للقاع" : "للقمة"} ورجوع جوّا — هدف نحو الحد المقابل ضمن 2–3R`,
   ]);
 }
 
@@ -291,6 +301,10 @@ export function decideMomentum(a: MomArgs): Decision {
     !killzone(a.nowSec)
   )
     return b;
-  for (const alt of [newsReversal(a), rangeBounce(a)]) if (alt?.signal) return alt;
-  return b;
+  let setupBlock: Decision | null = null;
+  for (const alt of [newsReversal(a), rangeBounce(a)]) {
+    if (alt?.signal) return alt;
+    if (alt) setupBlock = alt;
+  }
+  return setupBlock ?? b;
 }

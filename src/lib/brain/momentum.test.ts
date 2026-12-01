@@ -35,6 +35,7 @@ const flatH4: Bar[] = Array.from({ length: 60 }, (_, i) => ({
 const base = (o: Partial<Parameters<typeof decideMomentum>[0]> = {}) => ({
   m15: m15Burst(LONDON),
   h4: flatH4,
+  h1: flatH4.map((b, i) => ({ ...b, time: LONDON - (60 - i) * 3600 })),
   nowSec: LONDON,
   balance: 1000,
   tradesToday: 0,
@@ -67,6 +68,12 @@ describe("momentum breakout", () => {
   });
   it("silver needs broker contract data", () => {
     expect(decideMomentum(base({ symbol: "XAGUSD" })).signal).toBeNull();
+  });
+  it("caps breakout targets at 3R without dropping the 2R minimum", () => {
+    const s = decideMomentum(base()).signal;
+    if (!s) throw new Error("Expected breakout");
+    expect(Math.abs(s.target - s.entry)).toBeLessThanOrEqual(3 * s.slPts + 1e-9);
+    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 1e-9);
   });
 });
 
@@ -109,6 +116,12 @@ describe("news reversal and range bounce (no contradiction with 4H)", () => {
     expect(Math.abs(d.signal!.target - d.signal!.entry)).toBeGreaterThanOrEqual(
       2 * d.signal!.slPts - 0.011,
     );
+  });
+  it("caps a distant range-edge target at 3R", () => {
+    const s = decideMomentum(base({ m15: [...box(), fake] })).signal;
+    if (!s) throw new Error("Expected range bounce");
+    expect(Math.abs(s.target - s.entry)).toBeLessThanOrEqual(3 * s.slPts + 1e-9);
+    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 1e-9);
   });
   it("range bounce never trades when 4H has a clear trend", () => {
     const down4h = up4h.map((b) => ({

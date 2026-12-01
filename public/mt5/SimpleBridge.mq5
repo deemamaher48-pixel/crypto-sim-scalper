@@ -1,7 +1,7 @@
-// SimpleBridge v14: read-only broker deal media events and chart capture; trading/stop management unchanged. Demo only.
+// SimpleBridge v15: cross-strategy same-side entries require existing broker stops at entry or better. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
-// - One position at a time: a new entry while one is open replies "already_open".
+// - One position per strategy; another strategy on the same side waits for broker-confirmed protection.
 #property strict
 #include <Trade/Trade.mqh>
 CTrade trade;
@@ -71,8 +71,7 @@ int StrategyOf(string c) {
    if (StringFind(c, "brain mom") == 0) return 2;
    return 0;
 }
-// Counts only bot positions of the same strategy. Manual trades never block bot entries,
-// and swing/scalp/momentum never block each other.
+// Counts only bot positions of the same strategy. Manual trades never block bot entries.
 int CountOn(string sym, int strat) {
    int n = 0;
    for (int i = PositionsTotal() - 1; i >= 0; i--) {
@@ -82,6 +81,19 @@ int CountOn(string sym, int strat) {
       if (StrategyOf(c) == strat) n++;
    }
    return n;
+}
+
+// Final execution-side guard: catches two commands delivered together or a stale cloud snapshot.
+bool UnprotectedSameSide(string sym, bool buy) {
+   for (int i = PositionsTotal() - 1; i >= 0; i--) {
+      if (PositionGetSymbol(i) != sym) continue;
+      if (StringFind(PositionGetString(POSITION_COMMENT), "brain") != 0) continue;
+      bool existingBuy = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
+      if (existingBuy != buy) continue;
+      double entry = PositionGetDouble(POSITION_PRICE_OPEN), sl = PositionGetDouble(POSITION_SL);
+      if (sl <= 0 || (buy ? sl < entry : sl > entry)) return true;
+   }
+   return false;
 }
 
 // Today's closed positions with real broker net profit (profit + commission + swap), keyed by position id.
@@ -199,6 +211,7 @@ void Handle(string file) {
       if (lot <= 0 || lot > MaxLot) { Reply(id, false, 0, 0, "risk_rules_lot"); return; }
       if (CountOn(sym, StrategyOf(cmt)) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
+      if (StringFind(cmt, "brain") == 0 && UnprotectedSameSide(sym, buy)) { Reply(id, false, 0, 0, "same_side_unsecured"); return; }
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
       if (spr > MaxSpreadPts) { Reply(id, false, 0, 0, "spread_wide"); return; }
       double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);

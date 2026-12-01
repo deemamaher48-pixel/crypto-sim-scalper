@@ -60,6 +60,7 @@ export function fibAdjust(a: {
   bars: Bar[];
   atr: number;
   digits: number;
+  maxTpRR?: number;
 }): { tp: number | null; sl: number | null } {
   const out = { tp: null as number | null, sl: null as number | null };
   const leg = a.bars.slice(-FIB.legBars);
@@ -74,6 +75,7 @@ export function fibAdjust(a: {
   const ext = a.side === "long" ? lo + FIB.extLevel * range : hi - FIB.extLevel * range;
   let tpPts = Math.min((ext - a.entry) * d, FIB.maxRR * a.slPts);
   if (profit >= a.slPts) tpPts = Math.min(Math.max(tpPts, profit + a.atr), 2 * FIB.maxRR * a.slPts);
+  if (a.maxTpRR != null) tpPts = Math.min(tpPts, a.maxTpRR * a.slPts);
   const tp = r(a.entry + d * tpPts);
   if (a.curTp > 0 && (tp - a.curTp) * d >= 0.25 * a.atr && (tp - a.price) * d >= 0.3 * a.atr) out.tp = tp;
   if (profit >= 0.5 * a.slPts) {

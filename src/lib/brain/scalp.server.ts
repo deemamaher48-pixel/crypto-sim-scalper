@@ -11,6 +11,7 @@ import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
+import { withCoordinatedEntry } from "./entry-policy.server";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
 const FRESH = 60_000;
@@ -159,7 +160,7 @@ export async function scalpTick(db: any) {
             .from("mt5_commands")
             .select("id")
             .eq("ticket", pos.ticket)
-            .eq("action", "CLOSE_PARTIAL") // one partial per ticket (basket take may have done it)
+            .eq("action", "CLOSE_PARTIAL") // one partial per ticket
             .limit(1);
           if (!done?.length) {
             const { error } = await db.from("mt5_commands").insert({
@@ -289,48 +290,56 @@ export async function scalpTick(db: any) {
         continue;
       }
     }
-    const signalId = crypto.randomUUID();
-    const { error: se } = await db.from("brain_signals").insert({
-      id: signalId,
-      command_id: commandId,
-      execution_mode: mode,
-      strategy: "scalp",
-      bar_time: s.barTime,
-      symbol: sym,
-      side: s.side,
-      type: "fvg",
-      regime: s.side === "long" ? "trend_up" : "trend_down",
-      entry: s.entry,
-      stop: s.stop,
-      target: s.target,
-      sl_pts: s.slPts,
-      score: s.score,
-      lot: s.lot,
-      why: s.why.join(" | "),
-    });
-    if (se?.code === "23505") continue; // another tick already took this M5 bar
-    if (se) throw se;
-    if (live) {
-      const digits = sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2;
-      const { error } = await db.from("mt5_commands").insert({
-        id: commandId,
-        action: s.side === "long" ? "BUY" : "SELL",
+    const publish = async () => {
+      const signalId = crypto.randomUUID();
+      const { error: se } = await db.from("brain_signals").insert({
+        id: signalId,
+        command_id: commandId,
+        execution_mode: mode,
+        strategy: "scalp",
+        bar_time: s.barTime,
         symbol: sym,
+        side: s.side,
+        type: "fvg",
+        regime: s.side === "long" ? "trend_up" : "trend_down",
+        entry: s.entry,
+        stop: s.stop,
+        target: s.target,
+        sl_pts: s.slPts,
+        score: s.score,
         lot: s.lot,
-        sl: s.stop,
-        tp: s.target,
-        status: "pending",
-        comment: `brain scalp ${ptsTag(s.entry, s, digits)}`,
-        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        why: s.why.join(" | "),
       });
-      if (error) {
-        await db
-          .from("brain_signals")
-          .update({ outcome: "rejected", resolved_at: new Date().toISOString() })
-          .eq("id", signalId);
-        throw error;
+      if (se?.code === "23505") return; // another tick already took this M5 bar
+      if (se) throw se;
+      if (live) {
+        const digits = sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2;
+        const { error } = await db.from("mt5_commands").insert({
+          id: commandId,
+          action: s.side === "long" ? "BUY" : "SELL",
+          symbol: sym,
+          lot: s.lot,
+          sl: s.stop,
+          tp: s.target,
+          status: "pending",
+          comment: `brain scalp ${ptsTag(s.entry, s, digits)}`,
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+        });
+        if (error) {
+          await db
+            .from("brain_signals")
+            .update({ outcome: "rejected", resolved_at: new Date().toISOString() })
+            .eq("id", signalId);
+          throw error;
+        }
       }
-    }
+    };
+    if (live) {
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish)) {
+        notes.push(`${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
+        continue;
+      }
+    } else await publish();
     notes.push(`${tag}: ${live ? "إشارة سكالب — بانتظار تأكيد MT5" : "إشارة سكالب مراقبة"}`);
     if (!live)
       await notifyOwners(

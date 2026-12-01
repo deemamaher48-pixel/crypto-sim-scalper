@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { withCoordinatedEntry } from "./entry-policy.server";
+
+const START = "2026-12-01T00:00:00Z";
+function database() {
+  const now = Date.now();
+  const rows: Record<string, any[]> = {
+    mt5_status: [{ id: 1, updated_at: new Date(now).toISOString(), payload: {
+      connected: true, candles_at: now, candles: {}, positions: [],
+    } }],
+    brain_signals: [], mt5_commands: [], mt5_trade_pnl: [], mt5_rate_limits: [],
+  };
+  const db = { from(table: string) {
+    const filters: ((r: any) => boolean)[] = [];
+    let op = "select", single = false, values: any;
+    const run = () => {
+      const list = rows[table];
+      if (!list) throw new Error(`Unexpected table ${table}`);
+      if (op === "insert") {
+        if (table === "mt5_rate_limits" && list.some((r) => r.bucket === values.bucket))
+          return { data: null, error: { code: "23505" } };
+        list.push(values);
+        return { data: null, error: null };
+      }
+      const result = list.filter((r) => filters.every((f) => f(r)));
+      if (op === "delete") rows[table] = list.filter((r) => !result.includes(r));
+      return { data: single ? result[0] ?? null : result, error: null };
+    };
+    const q: any = {
+      select() { return q; }, limit() { return q; },
+      eq(k: string, v: unknown) { filters.push((r) => r[k] === v); return q; },
+      is(k: string, v: unknown) { filters.push((r) => r[k] === v); return q; },
+      gte(k: string, v: string) { filters.push((r) => r[k] >= v); return q; },
+      lt(k: string, v: string) { filters.push((r) => r[k] < v); return q; },
+      in(k: string, vs: unknown[]) { filters.push((r) => vs.includes(r[k])); return q; },
+      maybeSingle() { single = true; return q; },
+      insert(v: any) { op = "insert"; values = v; return q; },
+      delete() { op = "delete"; return q; },
+      then(resolve: (v: any) => unknown, reject: (e: unknown) => unknown) { return Promise.resolve().then(run).then(resolve, reject); },
+    };
+    return q;
+  } };
+  const position = (sl: number) => {
+    rows['brain_signals']?.push({ symbol: "XAUUSD", side: "short", execution_mode: "live", created_at: START, outcome: null, command_id: "first" });
+    rows['mt5_commands']?.push({ id: "first", status: "executed", result: { ticket: 1 } });
+    const status = rows['mt5_status']?.[0];
+    if (!status) throw new Error("Missing snapshot");
+    status.payload.positions.push({ ticket: 1, symbol: "XAUUSD.INZO", price_open: 100, sl });
+  };
+  return { db, rows, position };
+}
+
+describe("durable cross-strategy admission", () => {
+  it("concurrent strategies cannot both publish an unprotected same-side entry", async () => {
+    const { db, rows } = database();
+    let published = 0;
+    const publish = async () => {
+      published++;
+      rows['brain_signals']?.push({ symbol: "XAUUSD", side: "short", execution_mode: "live", created_at: START, outcome: null, command_id: "new" });
+      rows['mt5_commands']?.push({ id: "new", status: "pending" });
+    };
+    await Promise.all([withCoordinatedEntry(db, "XAUUSD", "short", START, publish), withCoordinatedEntry(db, "XAUUSD", "short", START, publish)]);
+    expect(published).toBe(1);
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, publish)).toBe(false);
+    expect(rows['mt5_rate_limits']).toHaveLength(0);
+  });
+  it("a broker-secured first trade permits immediate admission without a 120-second choke", async () => {
+    const { db, position } = database(); position(100);
+    let published = 0;
+    const publish = async () => { published++; };
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, publish)).toBe(true);
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, publish)).toBe(true);
+    expect(published).toBe(2);
+  });
+  it("queued BE is not enough: the broker stop must actually be at entry", async () => {
+    const { db, position } = database(); position(101);
+    let published = false;
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, async () => { published = true; })).toBe(false);
+    expect(published).toBe(false);
+  });
+  it("ignores a manual ticket that has no bot entry command", async () => {
+    const { db, rows } = database();
+    const status = rows['mt5_status']?.[0];
+    if (!status) throw new Error("Missing snapshot");
+    status.payload.positions.push({ ticket: 999, symbol: "XAUUSD.INZO", price_open: 100, sl: 101 });
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, async () => {})).toBe(true);
+  });
+  it("releases its lease even when publication fails", async () => {
+    const { db, rows } = database();
+    await expect(withCoordinatedEntry(db, "XAUUSD", "short", START, async () => { throw new Error("Queue unavailable"); })).rejects.toThrow("Queue unavailable");
+    expect(rows['mt5_rate_limits']).toHaveLength(0);
+  });
+});

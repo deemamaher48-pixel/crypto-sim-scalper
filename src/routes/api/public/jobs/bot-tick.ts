@@ -19,13 +19,6 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
           scalpTick(supabaseAdmin),
           momentumTick(supabaseAdmin),
         ]);
-        // Basket take runs after the silos so a same-tick strategy partial is seen and never doubled.
-        try {
-          const { basketTick } = await import("@/lib/brain/basket.server");
-          await basketTick(supabaseAdmin);
-        } catch (e) {
-          console.error("basket take", e);
-        }
         // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
         try {
           const { data: st } = await supabaseAdmin

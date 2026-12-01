@@ -6,6 +6,7 @@ import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "
 import { keyLevels } from "./confluence";
 import { fibPlan } from "./fib";
 import { crossMetal } from "./cross-metal";
+import { hourlyBias, hourlyEntryBlock } from "./entry-policy";
 
 export const SCALP = {
   lot: 0.01,
@@ -40,11 +41,10 @@ export function killzone(sec: number): "london" | "ny" | null {
   return h >= 7 && h < 12 ? "london" : h >= 12 && h < 17 ? "ny" : null;
 }
 
-function h1Bias(h1: Bar[]): Side | null {
-  const { hi, lo } = swings(h1.slice(-60));
-  if (hi.length < 2 || lo.length < 2) return null;
-  const [a, b] = hi.slice(-2) as [number, number],
-    [c, d] = lo.slice(-2) as [number, number];
+function m15Structure(bars: Bar[]): Side | null {
+  const { hi, lo } = swings(bars.slice(-60));
+  const a = hi.at(-2), b = hi.at(-1), c = lo.at(-2), d = lo.at(-1);
+  if (a == null || b == null || c == null || d == null) return null;
   return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
 }
 
@@ -80,10 +80,14 @@ export function decideScalp(a: {
   if (!kz) return no("خارج أوقات السكالب (10:00–20:00 دمشق)");
   if (a.m5.length < 60 || a.h1.length < 60) return no("شموع 5د أو الساعة ما بتكفي");
   const t4 = trend4h(a.h4),
-    hb = h1Bias(a.h1),
-    mb = t4 || hb ? null : h1Bias(a.m15), // M15 structure only when 4H and 1H are both neutral
-    side = t4 ?? hb ?? mb;
+    hb = hourlyBias(a.h1)?.side,
+    mb = t4 || hb ? null : m15Structure(a.m15), // unchanged neutral-market fallback
+    opposite: Side | null = hb ? hb === "long" ? "short" : "long" : null,
+    reversal = opposite && a.m15.length && !hourlyEntryBlock(a.h1, a.m15, opposite) ? opposite : null,
+    side = t4 ?? reversal ?? hb ?? mb;
   if (!side) return no("ما في اتجاه واضح على 4H أو 1H أو 15د");
+  const directionBlock = hourlyEntryBlock(a.h1, a.m15, side);
+  if (directionBlock) return no(directionBlock);
   const d = side === "long" ? 1 : -1,
     k = a.m5.at(-1)!,
     atr = atrSeries(a.m5).at(-1)!,
@@ -94,8 +98,10 @@ export function decideScalp(a: {
     score += 2;
     why.push(`📐 اتجاه 4H ${side === "long" ? "صاعد" : "هابط"} (+2)`);
   } else if (hb) {
-    score += 1;
-    why.push("📐 هيكل 1H بنفس الاتجاه (+1)");
+    if (hb === side) {
+      score += 1;
+      why.push("📐 هيكل 1H بنفس الاتجاه (+1)");
+    } else why.push("📐 انعكاس مؤكد بكسر هيكل 15د بعد اتجاه 1H (+0)");
   } else {
     why.push("📐 4H و1H محايدين — اتجاه هيكل 15د (+0)");
   }

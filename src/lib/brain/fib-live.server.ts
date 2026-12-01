@@ -2,6 +2,7 @@
 // SL follows structure from +0.5R (never before entry after +1R) (BREAKEVEN with sl, EA SafeSL is tighten-only). Silent; at most one of each per ticket per minute.
 import { atrSeries, type Bar, type Side } from "./htf";
 import { fibAdjust } from "./fib";
+import { MOMENTUM } from "./momentum";
 
 export async function fibManage(
   db: any,
@@ -18,6 +19,7 @@ export async function fibManage(
     bars: a.bars,
     atr,
     digits: a.digits,
+    ...(a.tag === "mom" ? { maxTpRR: MOMENTUM.maxRR } : {}),
   });
   const now = Date.now();
   const send = async (action: "SET_TP" | "BREAKEVEN", field: "tp" | "sl", value: number) => {

@@ -35,6 +35,11 @@ describe("fibAdjust", () => {
   it("lets a running wave push TP beyond 4R after +1R", () => {
     expect(fibAdjust({ ...base, bars, price: 113, curSl: 105, curTp: 113 }).tp).toBe(114);
   });
+  it("momentum's live TP cannot exceed its 3R ceiling while scalp stays uncapped by it", () => {
+    expect(fibAdjust({ ...base, bars, price: 109, curSl: 105, curTp: 109, maxTpRR: 3 }).tp).toBe(111);
+    expect(fibAdjust({ ...base, bars, price: 111, curSl: 105, curTp: 111, maxTpRR: 3 }).tp).toBeNull();
+    expect(fibAdjust({ ...base, bars, price: 111, curSl: 105, curTp: 111 }).tp).toBe(113);
+  });
   it("no stop move before +0.5R", () => {
     const b = [bar(103.6, 104), bar(103.5, 106), bar(104, 106)];
     expect(fibAdjust({ ...base, bars: b, price: 105.8, curSl: 103, curTp: 113 }).sl).toBeNull();
