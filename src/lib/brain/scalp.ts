@@ -51,7 +51,9 @@ function m15Structure(bars: Bar[]): Side | null {
 /** Full configured lot when its stop fits the budget, otherwise skip; no smaller fallback. */
 export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02): number {
   // Always the full lot (two targets: TP1 closes half at +1R, the rest is secured); never a smaller fallback.
-  return slPts * maxLot * v <= budget + 1e-9 ? maxLot : 0;
+  // Owner: balance never blocks an entry; the structural stop decides the risk.
+  void slPts; void v; void budget;
+  return maxLot;
 }
 
 /** Account-currency value of a 1.00 price move for one lot; broker data first, gold fallback only for gold. */

@@ -13,8 +13,8 @@ describe("silver broker risk", () => {
     expect(SILVER_LOT).toBe(0.01);
     expect(silverSizing(1000, 0.2, spec)).toEqual({ lot: 0.01, riskUsd: 10 });
   });
-  it("retains the 1.5 percent cap with broker tick value", () => {
-    expect(silverSizing(1000, 0.301, spec)).toBeNull();
+  it("balance never blocks silver; risk from broker tick value", () => {
+    expect(silverSizing(100, 0.301, spec)?.lot).toBe(0.01);
     expect(silverSizing(1000, 0.3, spec)?.riskUsd).toBe(15);
   });
   it("never guesses a missing contract or rounds volume up", () => {

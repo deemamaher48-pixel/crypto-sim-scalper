@@ -28,11 +28,11 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(HTF.riskPct).toBe(0.015);
     expect(goldLot(1000, 5)).toBe(0.03);
   });
-  it("gold skips when even 0.01 risks over 1.5%", () => {
-    expect(goldLot(300, 40)).toBe(0);
+  it("small balance still gets the minimum 0.01 lot", () => {
+    expect(goldLot(300, 40)).toBe(0.01);
   });
-  it("does not round 550.21 dollars up to a 10 dollar minimum-lot risk", () => {
-    expect(goldLot(550.21, 10)).toBe(0);
+  it("550.21 with 10 pts stop uses minimum lot", () => {
+    expect(goldLot(550.21, 10)).toBe(0.01);
   });
   it("daily loss brake at 3%, weekly at 6%", () => {
     const base = { balance: 1000, lastTwoLossAt: null, nowSec: 0 };

@@ -76,8 +76,7 @@ describe("MT5 X DIAB scalp rules", () => {
   it("aims at least 2R and never risks more than 2% of the balance", () => {
     const s = decideScalp(base()).signal!;
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
-    expect(s.riskUsd).toBeLessThanOrEqual(1000 * SCALP.riskPct);
-    expect(decideScalp(base({ balance: 100 })).signal).toBeNull();
+    expect(decideScalp(base({ balance: 100 })).signal?.lot).toBe(0.02);
   });
   it("never trades against the bias: a mirrored bearish pattern under a rising H1 gives no short", () => {
     const flip = m5Sweep(LONDON).map((b) => ({
@@ -100,9 +99,9 @@ describe("MT5 X DIAB scalp rules", () => {
 
 import { fitLot as _fitLot } from "./scalp";
 describe("fitLot (max 0.02)", () => {
-  it("always 0.02, never a 0.01 fallback", () => {
+  it("always 0.02 whatever the balance", () => {
     expect(_fitLot(3, 100, 9)).toBe(0.02);
-    expect(_fitLot(5, 100, 9)).toBe(0);
-    expect(_fitLot(10, 100, 9)).toBe(0);
+    expect(_fitLot(5, 100, 9)).toBe(0.02);
+    expect(_fitLot(10, 100, 9)).toBe(0.02);
   });
 });

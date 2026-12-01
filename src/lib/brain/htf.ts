@@ -145,7 +145,7 @@ export function goldLot(balance: number, slPts: number) {
   if (!Number.isFinite(balance) || !Number.isFinite(slPts) || balance <= 0 || slPts <= 0) return 0;
   const raw = (balance * HTF.riskPct) / (slPts * HTF.valuePerLotPt);
   const lot = Math.floor(raw * 100) / 100;
-  return lot >= 0.01 ? lot : 0; // never round up beyond the approved 1.5% budget
+  return Math.max(lot, 0.01); // owner: balance never blocks; minimum lot when budget is small
 }
 
 /** Account brakes from realised results (USD, negative = loss). */

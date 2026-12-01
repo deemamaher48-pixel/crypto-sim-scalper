@@ -31,6 +31,6 @@ export function silverSizing(balance: number, stopDistance: number, instrument: 
   const units = SILVER_LOT / instrument.volume_step;
   if (SILVER_LOT < instrument.volume_min || Math.abs(units - Math.round(units)) > 1e-8) return null;
   const riskUsd = (stopDistance / instrument.tick_size) * instrument.tick_value_loss * SILVER_LOT;
-  if (!Number.isFinite(riskUsd) || riskUsd > balance * 0.015 + 1e-9) return null;
+  if (!Number.isFinite(riskUsd) || riskUsd <= 0) return null; // owner: balance never blocks
   return { lot: SILVER_LOT, riskUsd };
 }

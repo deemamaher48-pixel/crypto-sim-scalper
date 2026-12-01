@@ -154,11 +154,11 @@ describe("strategy integration preserves original rules", () => {
     expect(s.target - s.entry).toBeGreaterThanOrEqual(2 * s.slPts - 0.001);
     expect(decideMomentum({ ...args, symbol: "XAUUSD" }).signal).toBeNull();
   });
-  it("peer strength cannot override quotas, losses, sessions or affordability", () => {
+  it("peer strength cannot override quotas, losses, or sessions; balance never blocks", () => {
     expect(decideMomentum({ ...args, tradesToday: 2 }).signal).toBeNull();
     expect(decideMomentum({ ...args, lossesToday: 1 }).signal).toBeNull();
     expect(decideMomentum({ ...args, nowSec: NOW + 4 * 3600 }).signal).toBeNull();
-    expect(decideMomentum({ ...args, balance: 100 }).signal).toBeNull();
+    expect(decideMomentum({ ...args, balance: 100 }).signal?.lot).toBe(0.02);
   });
   it("an absent peer leaves all three original engines unchanged", () => {
     const scalp = {
