@@ -21,57 +21,73 @@ def closed_bars(frames, timeframe, now):
 
 def chart_image(bars, context, symbol, event, source="BROKER CANDLES", base=None):
     from PIL import Image, ImageDraw, ImageFont
-    font_path = "C:/Windows/Fonts/segoeui.ttf" if os.name == "nt" else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-    def font(size):
-        try: return ImageFont.truetype(font_path, size)
+    bold = "C:/Windows/Fonts/segoeuib.ttf" if os.name == "nt" else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    regular = "C:/Windows/Fonts/segoeui.ttf" if os.name == "nt" else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    def font(size, b=False):
+        try: return ImageFont.truetype(bold if b else regular, size)
         except OSError: return ImageFont.load_default()
-    im = Image.new("RGB", (1280, 900), PALETTE["bg"]); d = ImageDraw.Draw(im)
-    d.text((32, 20), "MT5 X DIAB", font=font(28), fill=PALETTE["text"])
-    d.text((32, 64), f"{symbol}  /  {context.get('strategy', 'LIVE')}  /  {event.upper()}", font=font(19), fill=PALETTE["gold"])
-    d.text((820, 30), time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), font=font(17), fill=PALETTE["muted"])
+    W, H = 1600, 1000; CL, CR, CT, CB = 40, 1360, 140, 780
+    im = Image.new("RGB", (W, H), PALETTE["bg"]); d = ImageDraw.Draw(im)
+    side = context.get("side", "-"); closing = event not in ("snapshot", "entry", "tracking")
+    pnl = float(context.get("profit") or 0)
+    d.text((40, 24), "MT5 X DIAB", font=font(34, True), fill=PALETTE["text"])
+    tag = {"entry": "ENTRY", "partial": "PARTIAL CLOSE", "tp": "TARGET HIT", "close": "CLOSED", "tracking": "LIVE", "snapshot": "SNAPSHOT"}.get(event, event.upper())
+    d.text((40, 76), f"{symbol}  |  {str(context.get('strategy', 'live')).upper()}  |  {side}  |  {tag}", font=font(24, True), fill=PALETTE["gold"])
+    d.text((1180, 34), time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), font=font(20), fill=PALETTE["muted"])
+    if closing:
+        col = PALETTE["up"] if pnl >= 0 else PALETTE["down"]
+        label = ("TP HIT  " if event == "tp" else "STOP HIT  " if pnl < 0 else "") + f"{pnl:+.2f} $"
+        tw = d.textlength(label, font=font(44, True))
+        d.rounded_rectangle((W-tw-80, 66, W-40, 128), radius=14, fill=col)
+        d.text((W-tw-60, 70), label, font=font(44, True), fill="#0b1013")
     if base is not None:
-        original = Image.open(base).convert("RGB"); original.thumbnail((1216, 565))
-        im.paste(original, (32, 115))
+        original = Image.open(base).convert("RGB"); original.thumbnail((W-80, CB-CT))
+        im.paste(original, (40, CT))
     else:
         if len(bars) < 3: raise ValueError("شموع الوسيط غير كافية للصورة")
-        values = [x for b in bars for x in b[2:4]]
-        for key in ("entry", "sl", "tp"):
-            value = context.get(key)
-            if isinstance(value, (int, float)) and value > 0: values.append(value)
-        low, high = min(values), max(values); pad = max((high-low)*.1, .001); low -= pad; high += pad
-        y = lambda px: 650 - (px-low)/(high-low)*510
-        step = 1100/len(bars)
-        for n in range(6):
-            px = low + (high-low)*n/5; yy = y(px)
-            d.line((45, yy, 1140, yy), fill=PALETTE["grid"])
-            d.text((1150, yy-10), f"{px:.3f}", font=font(15), fill=PALETTE["muted"])
-        # Candle-only FVG candidates; never claim these are the strategy's traded zone.
-        for i in range(max(2, len(bars)-12), len(bars)):
-            a, b = bars[i-2], bars[i]
-            gap = (a[2], b[3]) if b[3] > a[2] else (b[2], a[3]) if b[2] < a[3] else None
-            if gap:
-                d.rectangle((45+(i-2)*step, y(gap[1]), 1140, y(gap[0])), outline=PALETTE["grid"])
+        bars = bars[-50:]
+        exit_px = context.get("price") if closing else None
+        levels = [(k, context.get(k)) for k in ("tp", "entry", "sl")] + ([("exit", exit_px)] if exit_px else [])
+        levels = [(k, float(v)) for k, v in levels if isinstance(v, (int, float)) and v > 0]
+        values = [x for b in bars for x in b[2:4]] + [v for _, v in levels]
+        low, high = min(values), max(values); pad = max((high-low)*.08, .001); low -= pad; high += pad
+        y = lambda px: CB - (px-low)/(high-low)*(CB-CT)
+        prec = 3 if symbol == "XAGUSD" else 2
+        for n in range(7):
+            px = low + (high-low)*n/6; yy = y(px)
+            d.line((CL, yy, CR, yy), fill=PALETTE["grid"])
+            d.text((CR+10, yy-11), f"{px:.{prec}f}", font=font(17), fill=PALETTE["muted"])
+        ent = dict(levels).get("entry"); tp = dict(levels).get("tp"); sl = dict(levels).get("sl")
+        # Shaded profit (entry->TP) and risk (entry->SL) zones, MT5 position-tool style.
+        overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); o = ImageDraw.Draw(overlay)
+        if ent and tp: o.rectangle((CL, min(y(ent), y(tp)), CR, max(y(ent), y(tp))), fill=(57, 214, 161, 38))
+        if ent and sl: o.rectangle((CL, min(y(ent), y(sl)), CR, max(y(ent), y(sl))), fill=(239, 113, 129, 38))
+        im.paste(Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")); d = ImageDraw.Draw(im)
+        step = (CR-CL)/len(bars)
         for i, b in enumerate(bars):
-            x = 45+(i+.5)*step; col = PALETTE["up"] if b[4] >= b[1] else PALETTE["down"]
-            d.line((x, y(b[2]), x, y(b[3])), fill=col, width=1)
-            d.rectangle((x-max(2,step*.28), min(y(b[1]), y(b[4])), x+max(2,step*.28), max(y(b[1]), y(b[4]))), fill=col)
-        leg = bars[-12:]; lo = min(b[3] for b in leg); hi = max(b[2] for b in leg)
-        for i, ratio in enumerate((.382, .5, .618, .786)):
-            level = hi-(hi-lo)*ratio if context.get("side") != "SELL" else lo+(hi-lo)*ratio
-            d.line((850, y(level), 1135, y(level)), fill=PALETTE["muted"])
-            d.text((810+i*100, 104), f"Fib {ratio:.3f}", font=font(13), fill=PALETTE["muted"])
-        for key, role in (("entry", "gold"), ("sl", "down"), ("tp", "target")):
-            px = context.get(key)
-            if isinstance(px, (int, float)) and px > 0:
-                d.line((45, y(px), 1140, y(px)), fill=PALETTE[role], width=2)
-                d.text((55, y(px)-22), f"{key.upper()} {px:.3f}", font=font(16), fill=PALETTE[role])
-    d.rectangle((0, 700, 1280, 900), fill=PALETTE["panel"])
-    d.text((32, 718), f"{source}  |  CLOSED BARS  |  FIB / FVG: VISUAL GUIDES ONLY", font=font(15), fill=PALETTE["muted"])
-    d.text((32, 755), f"TICKET {context.get('ticket', '-')}     {context.get('side', '-')}     LOT {context.get('lot', '-')}", font=font(23), fill=PALETTE["text"])
-    d.text((32, 797), f"ENTRY {context.get('entry', '-')}     SL {context.get('sl', '-')}     TP {context.get('tp', '-')}", font=font(19), fill=PALETTE["text"])
-    if event not in ("snapshot", "entry"):
-        pnl = float(context.get("profit", 0)); d.text((32, 840), f"BROKER DEAL NET {pnl:+.2f} USD  |  NOT FLOATING PROFIT", font=font(20), fill=PALETTE["up"] if pnl >= 0 else PALETTE["down"])
-    else: d.text((32, 840), "READ-ONLY TRADE RECEIPT  /  NO CHANGES TO ORDERS", font=font(17), fill=PALETTE["muted"])
+            x = CL+(i+.5)*step; col = PALETTE["up"] if b[4] >= b[1] else PALETTE["down"]
+            d.line((x, y(b[2]), x, y(b[3])), fill=col, width=2)
+            top, bot = min(y(b[1]), y(b[4])), max(y(b[1]), y(b[4]))
+            d.rectangle((x-max(2, step*.32), top, x+max(2, step*.32), max(bot, top+1)), fill=col)
+        names = {"tp": ("TP", "target"), "entry": ("ENTRY", "gold"), "sl": ("SL", "down"), "exit": ("EXIT", "text")}
+        for k, v in levels:
+            name, role = names[k]; yy = y(v)
+            for xx in range(CL, CR, 18): d.line((xx, yy, xx+10, yy), fill=PALETTE[role], width=3)
+            label = f" {name} {v:.{prec}f} "; tw = d.textlength(label, font=font(20, True))
+            d.rounded_rectangle((CR-tw-8, yy-16, CR, yy+16), radius=6, fill=PALETTE[role])
+            d.text((CR-tw-4, yy-13), label, font=font(20, True), fill="#0b1013")
+        if exit_px:
+            xx, yy = CL+(len(bars)-.5)*step, y(float(exit_px))
+            ring = PALETTE["up"] if pnl >= 0 else PALETTE["down"]
+            d.ellipse((xx-16, yy-16, xx+16, yy+16), outline=ring, width=5)
+            d.text((xx-150, yy-56), "TARGET HIT" if event == "tp" else "STOP HIT" if pnl < 0 else "EXIT", font=font(26, True), fill=ring)
+    d.rectangle((0, 810, W, H), fill=PALETTE["panel"])
+    d.text((40, 828), f"TICKET {context.get('ticket', '-')}    {side}    LOT {context.get('lot', '-')}", font=font(28, True), fill=PALETTE["text"])
+    d.text((40, 878), f"ENTRY {context.get('entry', '-')}     SL {context.get('sl', '-')}     TP {context.get('tp', '-')}" + (f"     EXIT {context.get('price')}" if closing else ""), font=font(24), fill=PALETTE["text"])
+    if closing:
+        d.text((40, 930), f"RESULT  {pnl:+.2f} USD  (broker deal)", font=font(30, True), fill=PALETTE["up"] if pnl >= 0 else PALETTE["down"])
+    else:
+        d.text((40, 934), f"{source}  |  read-only receipt", font=font(20), fill=PALETTE["muted"])
     return im
 
 def sound_file(path, event):
@@ -89,9 +105,9 @@ def sound_file(path, event):
 
 def video_file(frames, output, audio=None):
     import imageio_ffmpeg
-    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-threads", "1", "-framerate", str(max(1, len(frames)/5)), "-i", str(output.parent / "frame_%03d.png")]
+    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-threads", "1", "-framerate", str(max(2, len(frames)/4)), "-i", str(output.parent / "frame_%03d.png")]
     if audio: cmd += ["-i", str(audio)]
-    cmd += ["-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-vf", "scale=960:674", "-t", "5", "-movflags", "+faststart"]
+    cmd += ["-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-vf", "tpad=stop_mode=clone:stop_duration=2,scale=1280:800", "-crf", "20", "-t", "6", "-movflags", "+faststart"]
     if audio: cmd += ["-c:a", "aac", "-af", "apad"]
     cmd += [str(output)]
     r = subprocess.run(cmd, capture_output=True, timeout=45)
