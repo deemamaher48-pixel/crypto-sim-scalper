@@ -12,7 +12,7 @@ import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
-import { withCoordinatedEntry } from "./entry-policy.server";
+import { smartEntryBlock, withCoordinatedEntry } from "./entry-policy.server";
 import { classifyRegime, regimeLine, regimeVerdict } from "./regime";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -267,6 +267,11 @@ export async function momentumTick(db: any) {
     }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
+    const smart = await smartEntryBlock(db, sym, s.side, fr.m15, s.slPts, nowSec);
+    if (smart) {
+      notes.push(`${tag}: ${smart}`);
+      continue;
+    }
     const needsPeer = !decideMomentum({
       m15: fr.m15,
       h1: fr.h1,

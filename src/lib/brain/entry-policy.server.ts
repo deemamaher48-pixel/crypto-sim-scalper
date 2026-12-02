@@ -1,7 +1,7 @@
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import type { BotSymbol } from "@/lib/symbol-config";
-import type { Side } from "./htf";
-import { unprotectedSameSide, type CoordinatedPosition } from "./entry-policy";
+import type { Bar, Side } from "./htf";
+import { overextendedBlock, postTargetBlock, SMART, stopCapBlock, unprotectedSameSide, type CoordinatedPosition } from "./entry-policy";
 
 /** Exposure is re-read while a uniquely inserted database lease is held through publication.
  * Release after publication: secured trades do not suffer an arbitrary timed cooldown. */
@@ -58,4 +58,18 @@ async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, start
   }
   if (unprotectedSameSide(positions, symbol, side)) return false;
   return true;
+}
+/** Shared smart guard for all runners: stop cap (fixed-lot systems), overextension, post-target cooldown. */
+export async function smartEntryBlock(db: any, symbol: BotSymbol, side: Side, bars: Bar[], slPts: number | null, nowSec: number): Promise<string | null> {
+  const cap = slPts == null ? null : stopCapBlock(symbol, slPts);
+  if (cap) return cap;
+  const ext = overextendedBlock(bars, side);
+  if (ext) return ext;
+  const { data, error } = await db.from("brain_signals").select("resolved_at")
+    .eq("symbol", symbol).eq("side", side).eq("execution_mode", "live").eq("outcome", "win")
+    .gte("resolved_at", new Date((nowSec - SMART.cooldownSec) * 1000).toISOString())
+    .order("resolved_at", { ascending: false }).limit(1);
+  if (error) throw error;
+  const at = data?.[0]?.resolved_at ? Math.floor(Date.parse(data[0].resolved_at) / 1000) : null;
+  return postTargetBlock(bars, side, at, nowSec);
 }

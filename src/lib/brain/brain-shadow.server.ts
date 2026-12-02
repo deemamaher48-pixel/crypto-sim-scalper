@@ -8,7 +8,7 @@ import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
 import { recordSessionDeals, tradingState } from "@/lib/trading-session.server";
-import { withCoordinatedEntry } from "./entry-policy.server";
+import { smartEntryBlock, withCoordinatedEntry } from "./entry-policy.server";
 
 const SYMS = BOT_SYMBOLS;
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -358,6 +358,12 @@ export async function brainShadowTick(db: any) {
         continue;
       }
       const s = d.signal;
+      // Swing keeps its structural stop (no cap); overextension and post-target cooldown apply.
+      const smart = await smartEntryBlock(db, sym, s.side, h1, null, nowSec);
+      if (smart) {
+        await status(`انتظار فرصة: ${smart}`);
+        continue;
+      }
       const needsPeer = !decideConfluence({
         h4,
         h1,

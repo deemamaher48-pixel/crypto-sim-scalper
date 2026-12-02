@@ -53,3 +53,47 @@ export function unprotectedSameSide(positions: CoordinatedPosition[], symbol: st
   return positions.some((p) => symbolOf(p.symbol) === symbolOf(symbol) && p.side === side &&
     (!(p.entry > 0) || !(p.sl > 0) || (p.sl - p.entry) * d < 0));
 }
+/** Smart entry guards (owner): reject suicidal stops, buying a climax top / selling a
+ * capitulation low, and re-riding a wave that just paid its target without a real pullback. */
+export const SMART = {
+  maxStop: { XAUUSD: 7, XAGUSD: 0.3 } as Record<string, number>,
+  extAtr: 2.5, // price farther than this × ATR from EMA20 = overextended
+  pullbackAtr: 1, // after a win, need a ≥1 ATR pullback before same-side re-entry
+  cooldownSec: 6 * 3600,
+};
+
+export function stopCapBlock(symbol: string, slPts: number): string | null {
+  const cap = SMART.maxStop[symbolOf(symbol) ?? ""];
+  return cap != null && slPts > cap ? `ستوب ${slPts.toFixed(2)} أكبر من السقف ${cap} — مخاطرة غير مقبولة` : null;
+}
+
+function atrOf(bars: Bar[], n = 14): number {
+  const tr = bars.slice(-n - 1).map((b, i, a) => i === 0 ? b.high - b.low
+    : Math.max(b.high - b.low, Math.abs(b.high - a[i - 1]!.close), Math.abs(b.low - a[i - 1]!.close))).slice(1);
+  return tr.length ? tr.reduce((s, x) => s + x, 0) / tr.length : 0;
+}
+
+export function overextendedBlock(bars: Bar[], side: Side): string | null {
+  if (bars.length < 25) return null;
+  const k = 2 / 21;
+  let ema = bars[0]!.close;
+  for (const b of bars) ema = b.close * k + ema * (1 - k);
+  const atr = atrOf(bars), last = bars.at(-1)!.close, d = side === "long" ? 1 : -1;
+  if (!(atr > 0)) return null;
+  const dist = ((last - ema) * d) / atr;
+  return dist > SMART.extAtr ? `السعر ممتد ${dist.toFixed(1)}× ATR عن EMA20 — انتظار تصحيح/إعادة اختبار` : null;
+}
+
+export function postTargetBlock(bars: Bar[], side: Side, winCloseSec: number | null, nowSec: number): string | null {
+  if (winCloseSec == null || nowSec - winCloseSec > SMART.cooldownSec) return null;
+  const since = bars.filter((b) => b.time >= winCloseSec);
+  const atr = atrOf(bars);
+  let ext = side === "long" ? -Infinity : Infinity;
+  for (const b of since) {
+    // Measure against the extreme of EARLIER bars: one bar's own wick is not a pullback.
+    const pulled = side === "long" ? ext - b.low : b.high - ext;
+    if (atr > 0 && Number.isFinite(pulled) && pulled >= SMART.pullbackAtr * atr) return null;
+    ext = side === "long" ? Math.max(ext, b.high) : Math.min(ext, b.low);
+  }
+  return "الموجة حققت هدفها — انتظار تصحيح حقيقي قبل دخول جديد بنفس الاتجاه";
+}
