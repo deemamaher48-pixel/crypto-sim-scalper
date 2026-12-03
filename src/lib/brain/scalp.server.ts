@@ -1,11 +1,10 @@
-import { HTF } from "./htf";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
 // switch (scalp_enabled), own limits and P&L; it never reads or blocks swing positions, and swing never blocks it.
-import { decideScalp, SCALP } from "@/lib/brain/scalp";
+import { decideScalp, SCALP, fitLot, valuePerLot } from "@/lib/brain/scalp";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
-import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
+import { htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
 import { fibManage } from "@/lib/brain/fib-live.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
@@ -23,9 +22,10 @@ function frames(payload: unknown, sym: BotSymbol, now: number) {
   const m5 = f("5m"),
     m15 = f("15m"),
     h1 = f("1h"),
-    h4 = f("4h");
+    h4 = f("4h"),
+    m1 = f("1m");
   if (!m5 || !m15 || !h1 || !h4) return null;
-  return { m5: m5.slice(0, -1), m15: m15.slice(0, -1), h1: h1.slice(0, -1), h4: h4.slice(0, -1) };
+  return { m5: m5.slice(0, -1), m15: m15.slice(0, -1), h1: h1.slice(0, -1), h4: h4.slice(0, -1), px: m1?.at(-1)?.close };
 }
 
 export async function scalpTick(db: any) {
@@ -140,16 +140,8 @@ export async function scalpTick(db: any) {
       const pos = positions.find(
         (x) => own && Number(x.ticket) === own && symbolOf(x.symbol) === sym,
       );
-      const px = fr.m5.at(-1)?.close;
+      const px = Number(pos?.price_current) || fr.px;
       if (pos && px) {
-        const be = htfBreakEven({
-          side: sig.side,
-          entry: Number(pos.price_open) || Number(sig.entry),
-          slPts: Number(sig.sl_pts),
-          price: px,
-          curSl: Number(pos.sl) || 0,
-          digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
-        });
         // TP1: close half (0.01 of 0.02) once at +1R; the rest runs to the broker TP.
         const partial = htfPartialLot({
           side: sig.side,
@@ -193,28 +185,7 @@ export async function scalpTick(db: any) {
           bars: fr.m5,
           digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
         });
-        if (be != null) {
-          const { data: recent } = await db
-            .from("mt5_commands")
-            .select("id")
-            .eq("ticket", pos.ticket)
-            .eq("action", "BREAKEVEN")
-            .gte("created_at", new Date(now - 300_000).toISOString())
-            .limit(1);
-          if (!recent?.length) {
-            const { error } = await db.from("mt5_commands").insert({
-              action: "BREAKEVEN",
-              symbol: sym,
-              ticket: pos.ticket,
-              sl: be,
-              status: "pending",
-              comment: `brain scalp be ${pos.ticket}`,
-              expires_at: new Date(now + 30_000).toISOString(),
-            });
-            if (error) throw error;
-            // BE is silent (owner rule): only failures alert.
-          }
-        }
+
       }
     }
     if (sig) {
@@ -252,7 +223,7 @@ export async function scalpTick(db: any) {
       ...fr,
       peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "5m", now),
       nowSec,
-      balance: Math.max(balance, HTF.riskBaseBalance),
+      balance,
       tradesToday,
       lossesToday,
       symbol: sym,
@@ -272,7 +243,7 @@ export async function scalpTick(db: any) {
     const needsPeer = !decideScalp({
       ...fr,
       nowSec,
-      balance: Math.max(balance, HTF.riskBaseBalance),
+      balance,
       tradesToday,
       lossesToday,
       symbol: sym,
@@ -300,6 +271,12 @@ export async function scalpTick(db: any) {
       }
     }
     const publish = async () => {
+      if (live) {
+        const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+        const spec = latest?.payload?.instruments?.[sym];
+        const v = valuePerLot(sym, spec);
+        if (riskError || entryDataBlock(latest, Date.now()) || !v || fitLot(s.slPts, v, Number(latest?.payload?.balance) * 0.04, s.lot, spec) !== s.lot) throw new Error("تغيّرت ميزانية المخاطرة — لم يُرسل الدخول");
+      }
       const signalId = crypto.randomUUID();
       const { error: se } = await db.from("brain_signals").insert({
         id: signalId,

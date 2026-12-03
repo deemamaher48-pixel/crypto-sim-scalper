@@ -39,3 +39,4 @@
 - Telegram manual weekly adjustments (presentation-only telegram-weekly helper, explicit UTC weeks) are folded into the displayed weekly total; never in the broker ledger, risk or quotas.
 - Owner "reset trade counters" writes reset:<ISO> into mt5_control.strategy (retired column, no migration tool); quotaStart() makes daily quotas/per-day loss stops count from it while P&L and account loss brakes are untouched.
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.
+- Shared profit-policy/stop-manager prevent competing protection commands.

@@ -1,5 +1,5 @@
 // MT5 X DIAB Momentum (pure, metals): catches explosive M15 breakouts the pullback engines skip by design.
-// Own silo: fixed 0.02 within 4% risk, TP1 partial at +1R, 2 entries/day per symbol; one loss stops that symbol, never against clear 4H.
+// Own silo: adaptive 0.01–0.02 within 4% risk, TP1 partial at +1R, 2 entries/day per symbol; one loss stops that symbol, never against clear 4H.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
@@ -149,7 +149,7 @@ function decideBreakout(a: MomArgs): Decision {
         tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
-  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
+  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة الانفجار", score);
   if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
@@ -227,7 +227,7 @@ function sized(
   if (target != null && available < MOMENTUM.minRR * slPts) return no("الهدف أقل من 2R");
   const minT = entry + d * momentumTargetPts(slPts, available, tick) * tick;
   const v = valuePerLot(a.symbol, a.instrument);
-  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot) : 0;
+  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
   if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`);

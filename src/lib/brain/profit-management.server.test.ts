@@ -1,0 +1,34 @@
+import { describe, expect, it, vi } from "vitest";
+import { fibManage } from "./fib-live.server";
+import { sendManagedStop } from "./stop-manager.server";
+
+function database(pending = false) {
+  const inserted: Record<string, unknown>[] = [];
+  const chain: any = {};
+  for (const method of ["select", "eq", "in"]) chain[method] = vi.fn(() => chain);
+  chain.limit = vi.fn(async () => ({ data: pending ? [{ id: "queued" }] : [], error: null }));
+  chain.insert = vi.fn(async (row: Record<string, unknown>) => { inserted.push(row); return { error: null }; });
+  return { db: { from: vi.fn(() => chain) }, inserted };
+}
+describe("strategy management publication", () => {
+  const a = { tag: "scalp" as const, sym: "XAUUSD", pos: { ticket: 123, sl: 90, tp: 120, volume: 0.02 }, side: "long" as const,
+    entry: 100, slPts: 10, price: 118, bars: [{ time: 0, open: 100, low: 100, high: 118, close: 118 }], digits: 2 };
+  it("scalp publishes one harvest stop at 117 without moving target 120", async () => {
+    const { db, inserted } = database(); await fibManage(db, a);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ action: "BREAKEVEN", ticket: 123, sl: 117 });
+  });
+  it("momentum does not extend the finish line once harvest triggers", async () => {
+    const { db, inserted } = database(); await fibManage(db, { ...a, tag: "mom" });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]?.['action']).toBe("BREAKEVEN");
+  });
+  it("does not duplicate a pending stop", async () => {
+    const { db, inserted } = database(true); await sendManagedStop(db, { ticket: 123, symbol: "XAUUSD", sl: 117, comment: "brain protect" });
+    expect(inserted).toHaveLength(0);
+  });
+  it("0.01 still secures entry at 1R", async () => {
+    const { db, inserted } = database(); await fibManage(db, { ...a, price: 110, pos: { ...a.pos, volume: 0.01 } });
+    expect(inserted[0]).toMatchObject({ action: "BREAKEVEN", sl: 100 });
+  });
+});

@@ -32,8 +32,11 @@ describe("fibAdjust", () => {
   it("never shrinks TP", () => {
     expect(fibAdjust({ ...base, bars, price: 105.5, curSl: 103, curTp: 114 }).tp).toBeNull();
   });
-  it("lets a running wave push TP beyond 4R after +1R", () => {
-    expect(fibAdjust({ ...base, bars, price: 113, curSl: 105, curTp: 113 }).tp).toBe(114);
+  it("scalp keeps its original target even when Fibonacci suggests a farther extension", () => {
+    expect(fibAdjust({ ...base, bars, price: 109, curSl: 105, curTp: 109, extendTp: false }).tp).toBeNull();
+  });
+  it("does not push TP beyond 4R after +1R", () => {
+    expect(fibAdjust({ ...base, bars, price: 113, curSl: 105, curTp: 113 }).tp).toBeNull();
   });
   it("momentum's live TP cannot exceed its 3R ceiling while scalp stays uncapped by it", () => {
     expect(fibAdjust({ ...base, bars, price: 109, curSl: 105, curTp: 109, maxTpRR: 3 }).tp).toBe(111);

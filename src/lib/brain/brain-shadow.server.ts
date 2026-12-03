@@ -1,9 +1,12 @@
+import { protectedStop } from "./profit-policy";
+import { sendManagedStop } from "./stop-manager.server";
+import { parseBrokerCandles } from "@/lib/broker-candles";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB SMC runner (metals): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
-import { htfBreakEven, htfPartialLot, htfTrail, shadowOutcome, HTF } from "@/lib/brain/htf";
+import { htfPartialLot, htfTrail, shadowOutcome, HTF } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
@@ -194,7 +197,8 @@ export async function brainShadowTick(db: any) {
         const sig = open[0],
           lastBar = m15.at(-1);
         if (!sig || !lastBar) continue;
-        const px = lastBar.close;
+        const px = parseBrokerCandles(p, "1m", Date.now(), 60_000, sym)?.at(-1)?.close;
+        if (!px) continue;
         const { data: entryCmd } = await db
           .from("mt5_commands")
           .select("status,result,ticket")
@@ -212,8 +216,8 @@ export async function brainShadowTick(db: any) {
             digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
             curSl: Number(pos.sl) || 0,
           };
-          const be = htfBreakEven(base),
-            nsl = htfTrail({ ...base, h1 }) ?? be;
+          const nsl = protectedStop({ ...base, price: Number(pos.price_current) || px, target: Number(pos.tp) || 0,
+            volume: Number(pos.volume) || 0, structure: htfTrail({ ...base, h1 }) }).sl;
           const partial = htfPartialLot({ ...base, volume: Number(pos.volume) || 0 });
           if (partial != null) {
             const comment = `brain partial ${sig.id}`;
@@ -237,27 +241,7 @@ export async function brainShadowTick(db: any) {
               if (pErr) throw pErr;
             }
           }
-          if (nsl != null) {
-            const { data: recent } = await db
-              .from("mt5_commands")
-              .select("id")
-              .eq("ticket", pos.ticket)
-              .eq("action", "BREAKEVEN")
-              .gte("created_at", new Date(Date.now() - 300_000).toISOString())
-              .limit(1);
-            if (!recent?.length) {
-              const { error: mErr } = await db.from("mt5_commands").insert({
-                action: "BREAKEVEN",
-                symbol: sym,
-                ticket: pos.ticket,
-                sl: nsl,
-                status: "pending",
-                comment: `brain trail ${pos.ticket}`,
-                expires_at: new Date(Date.now() + 30_000).toISOString(),
-              });
-              if (mErr) throw mErr;
-            }
-          }
+          await sendManagedStop(db, { ticket: Number(pos.ticket), symbol: sym, sl: nsl, comment: `brain protect ${pos.ticket}` });
         }
       }
       // New entries: one per symbol, at most 2 open overall, only right after an hourly close.

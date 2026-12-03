@@ -1,0 +1,34 @@
+import type { Side } from "./htf";
+
+export const PROFIT = { scalpMaxRR: 3.5, swingMaxRR: 4, harvestAt: 0.9, harvestFloor: 0.85, maxRiskUsd: 20 };
+
+/** Tick-rounded targets never sacrifice the strategy's minimum reward/risk. */
+export function boundedTarget(slPts: number, desired: number, tick: number, minRR: number, maxRR: number): number {
+  if (![slPts, desired, tick].every(Number.isFinite) || slPts <= 0 || tick <= 0) return 0;
+  const min = Math.ceil((minRR * slPts - 1e-9) / tick);
+  const max = Math.floor((maxRR * slPts + 1e-9) / tick);
+  return min <= max ? Math.min(max, Math.max(min, Math.ceil((desired - 1e-9) / tick))) * tick : 0;
+}
+
+/** One stop decision: never loosen a manual/broker stop; harvest outranks slower structure. */
+export function protectedStop(a: { side: Side; entry: number; price: number; target: number; slPts: number; curSl: number; volume: number; digits: number; structure?: number | null }): { sl: number | null; harvesting: boolean } {
+  const d = a.side === "long" ? 1 : -1;
+  if (![a.entry, a.price, a.target, a.slPts, a.curSl, a.volume].every(Number.isFinite) || a.entry <= 0 || a.price <= 0 || a.slPts <= 0) return { sl: null, harvesting: false };
+  const profit = (a.price - a.entry) * d, distance = (a.target - a.entry) * d;
+  const harvesting = distance > 0 && profit >= PROFIT.harvestAt * distance - 1e-9;
+  const candidates: number[] = [];
+  if (a.structure != null) candidates.push(a.structure);
+  if (profit >= a.slPts) candidates.push(a.entry);
+  if (a.volume <= 0.01000001 && profit >= 2 * a.slPts) candidates.push(a.entry + d * a.slPts);
+  if (a.volume <= 0.01000001 && profit >= 3 * a.slPts) candidates.push(a.entry + d * 2 * a.slPts);
+  if (harvesting) candidates.push(a.entry + d * PROFIT.harvestFloor * distance);
+  let sl: number | null = null;
+  for (const candidate of candidates) {
+    // Round away from market, not through the broker price.
+    const scale = 10 ** a.digits;
+    const rounded = (d === 1 ? Math.floor(candidate * scale + 1e-8) : Math.ceil(candidate * scale - 1e-8)) / scale;
+    if (!Number.isFinite(rounded) || rounded <= 0 || (a.price - rounded) * d <= 0 || (a.curSl > 0 && (rounded - a.curSl) * d <= 0)) continue;
+    if (sl == null || (rounded - sl) * d > 0) sl = rounded;
+  }
+  return { sl, harvesting };
+}

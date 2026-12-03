@@ -2,6 +2,8 @@
 // SL follows structure from +0.5R (never before entry after +1R) (BREAKEVEN with sl, EA SafeSL is tighten-only). Silent; at most one of each per ticket per minute.
 import { atrSeries, type Bar, type Side } from "./htf";
 import { fibAdjust } from "./fib";
+import { protectedStop } from "./profit-policy";
+import { sendManagedStop } from "./stop-manager.server";
 import { MOMENTUM } from "./momentum";
 
 export async function fibManage(
@@ -19,7 +21,7 @@ export async function fibManage(
     bars: a.bars,
     atr,
     digits: a.digits,
-    ...(a.tag === "mom" ? { maxTpRR: MOMENTUM.maxRR } : {}),
+    ...(a.tag === "mom" ? { maxTpRR: MOMENTUM.maxRR } : { extendTp: false }),
   });
   const now = Date.now();
   const send = async (action: "SET_TP" | "BREAKEVEN", field: "tp" | "sl", value: number) => {
@@ -42,7 +44,9 @@ export async function fibManage(
     });
     if (error) throw error;
   };
-  if (adj.tp != null) await send("SET_TP", "tp", adj.tp);
-  // Structure stop (tighten only; before entry allowed between +0.5R and +1R). EA SafeSL rejects looser stops.
-  if (adj.sl != null) await send("BREAKEVEN", "sl", adj.sl);
+  const protection = protectedStop({ ...a, target: Number(a.pos.tp) || 0, curSl: Number(a.pos.sl) || 0,
+    volume: Number(a.pos.volume) || 0, structure: adj.sl });
+  // Harvest is evaluated against the broker TP BEFORE any extension; never move the finish line at 90%.
+  if (!protection.harvesting && adj.tp != null) await send("SET_TP", "tp", adj.tp);
+  await sendManagedStop(db, { ticket: Number(a.pos.ticket), symbol: a.sym, sl: protection.sl, comment: `brain ${a.tag} protect ${a.pos.ticket}` });
 }

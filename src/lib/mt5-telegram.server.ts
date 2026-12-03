@@ -212,7 +212,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       LINE,
       ...lines(c.scalp_analysis_status),
       LINE,
-      `<i>0.02 بهدفين · ≤${SCALP.riskPct * 100}% · ${SCALP.maxPerDay} لكل معدن يومياً</i>`,
+      `<i>0.01–0.02 حسب الستوب · سقف 20$ و≤${SCALP.riskPct * 100}% · ${SCALP.maxPerDay} لكل معدن يومياً</i>`,
     ];
   else if (view === "momv")
     text = [
@@ -220,7 +220,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       LINE,
       ...lines(c.momentum_analysis_status),
       LINE,
-      `<i>0.02 بهدفين · ≤${MOMENTUM.riskPct * 100}% · ${MOMENTUM.maxPerDay} لكل معدن يومياً</i>`,
+      `<i>0.01–0.02 حسب الستوب · سقف 20$ و≤${MOMENTUM.riskPct * 100}% · ${MOMENTUM.maxPerDay} لكل معدن يومياً</i>`,
     ];
   else
     text = [
@@ -279,18 +279,19 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
       `المخاطرة: ${HTF.riskPct * 100}% · الهدف: ≥${HTF.minRR}R`,
       `حماية الخسارة: ${HTF.dailyLossPct * 100}% يومياً / ${HTF.weeklyLossPct * 100}% أسبوعياً`,
       "+1R: إغلاق 50% إذا سمح اللوت + تعادل",
-      "+1.5R: ملاحقة قمم / قيعان 1H",
+      "+1.5R: ملاحقة قمم / قيعان 1H · 0.01: عند 2R قفل 1R، وعند 3R قفل 2R",
+      "حصاد: عند 90% من الهدف طلب حماية 85%؛ الهدف يبقى كامل",
       LINE,
       "⚡ السكالب M5 (مستقل تماماً)",
       "متواصل 10:00–20:00 (دمشق) · لندن + نيويورك",
       `سحب سيولة / كسر هيكل 5د · مع اتجاه 4H/1H (أو 15د إذا محايدين)`,
-      `مخاطرة ≤${SCALP.riskPct * 100}% · هدف ${SCALP.minRR}R · +1R: سكّر 0.01 وتعادل`,
+      `مخاطرة ≤${SCALP.riskPct * 100}% · هدف 2–3.5R ثابت · +1R: جزئي إذا سمح اللوت وتعادل`,
       `حد ${SCALP.maxPerDay} لكل رمز يومياً · خسارة وحدة توقفه لليوم`,
       LINE,
       "🚀 الانفجارات M15 (مستقلة تماماً)",
       `شمعة ≥${MOMENTUM.rangeAtr}× ATR بجسم ≥${MOMENTUM.minBody * 100}% تكسر قمة/قاع أمس أو آسيا أو النطاق`,
       "متواصل 10:00–20:00 (دمشق) · ما بتعاكس اتجاه 4H الواضح",
-      `ستوب نص جسم الشمعة · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف ${MOMENTUM.minRR}R · +1R: سكّر 0.01 وتعادل`,
+      `ستوب نص جسم الشمعة · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف 2–3R · +1R: جزئي إذا سمح اللوت وتعادل`,
       "📰 ارتداد الأخبار: شمعة خبر عكس 4H وارتدت ← دخول مع 4H",
       "📦 النطاق العرضي: كسر كاذب لحد النطاق ← بس إذا 4H محايد",
       `حد ${MOMENTUM.maxPerDay} لكل رمز يومياً (للتلاتة سوا) · خسارة وحدة توقفها لليوم`,
@@ -455,7 +456,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "settings") {
     const c = await control();
     return {
-      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · سوينغ 0.01 · سكالب/انفجار 0.02\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالانفجارات M15: ${c.momentum_enabled ? "شغّالة" : "مطفية"} · مستقلة\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
+      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · سوينغ 0.01 · سكالب/انفجار 0.01–0.02\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالانفجارات M15: ${c.momentum_enabled ? "شغّالة" : "مطفية"} · مستقلة\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
       kb: [
         [
           {

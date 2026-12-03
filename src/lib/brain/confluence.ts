@@ -2,6 +2,7 @@
 // except: never against a clear 4H trend, stop/target valid (>= minRR), lot affordable, and never re-enter a stopped zone.
 import { silverSizing, validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
+import { PROFIT, boundedTarget } from "./profit-policy";
 import { crossMetal } from "./cross-metal";
 import { hourlyBias, hourlyEntryBlock } from "./entry-policy";
 import {
@@ -188,7 +189,7 @@ export function decideConfluence(a: {
     (x) => (x - entry) * d > 0,
   );
   const liq = opp.length ? (side === "long" ? Math.min(...opp) : Math.max(...opp)) : null;
-  const tgtDist = Math.max(HTF.minRR * slPts, liq != null ? Math.abs(liq - entry) : 0);
+  const tgtDist = liq != null ? Math.abs(liq - entry) : HTF.minRR * slPts;
   const silver = a.symbol === "XAGUSD";
   if (silver && !validInstrument(a.instrument))
     return no("مواصفات عقد الفضة غير واصلة من MT5", score);
@@ -211,9 +212,9 @@ export function decideConfluence(a: {
         : "الرصيد ما بيتحمل أقل لوت",
       score,
     );
-  const target = silver
-    ? round(entry + d * Math.ceil(Math.max(tgtDist, HTF.minRR * distance) / tick) * tick)
-    : r2(entry + d * tgtDist);
+  const targetDistance = boundedTarget(distance, tgtDist, tick, HTF.minRR, PROFIT.swingMaxRR);
+  if (!targetDistance) return no("الهدف غير صالح بعد تقريب الوسيط", score);
+  const target = round(entry + d * targetDistance);
   why.push(`⭐ التقييم ${score} (الحد ${CONF.minScore})`, `📏 ATR ${r2(atr)}`);
   return {
     reason: "ok",

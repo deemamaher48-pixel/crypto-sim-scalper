@@ -1,16 +1,17 @@
 // MT5 X DIAB Scalp (pure, metals): M5 entries inside continuous 07-17 UTC hours, always with the 4H (or 1H) bias.
-// Fully isolated from swing: fixed 0.02 lot within its own 4% risk budget, own daily limits.
+// Fully isolated from swing: adaptive 0.01–0.02 lot within its own 4% risk budget, own daily limits.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
 import { fibPlan } from "./fib";
 import { crossMetal } from "./cross-metal";
+import { PROFIT, boundedTarget } from "./profit-policy";
 import { hourlyBias, hourlyEntryBlock } from "./entry-policy";
 
 export const SCALP = {
   lot: 0.01,
-  maxLot: 0.02, // always 0.02 (skip if it breaks the 4% budget), so 0.01 can close at +1R (TP1)
+  maxLot: 0.02, // prefer 0.02; 0.01 fallback has protection without partial close
   riskPct: 0.04, // max loss per scalp: 4% of balance (owner choice)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
@@ -48,12 +49,16 @@ function m15Structure(bars: Bar[]): Side | null {
   return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
 }
 
-/** Full configured lot when its stop fits the budget, otherwise skip; no smaller fallback. */
-export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02): number {
-  // Always the full lot (two targets: TP1 closes half at +1R, the rest is secured); never a smaller fallback.
-  // Owner: balance never blocks an entry; the structural stop decides the risk.
-  void slPts; void v; void budget;
-  return maxLot;
+/** Prefer 0.02, fall back to 0.01, or reject if neither fits real risk/broker steps. */
+export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02, instrument?: BrokerInstrument): number {
+  if (![slPts, v, budget, maxLot].every(Number.isFinite) || slPts <= 0 || v <= 0 || budget <= 0) return 0;
+  const limit = Math.min(budget, PROFIT.maxRiskUsd);
+  for (const lot of [0.02, 0.01]) {
+    if (lot > maxLot) continue;
+    if (instrument && (lot < instrument.volume_min || Math.abs(lot / instrument.volume_step - Math.round(lot / instrument.volume_step)) > 1e-8)) continue;
+    if (slPts * v * lot <= limit + 1e-9) return lot;
+  }
+  return 0;
 }
 
 /** Account-currency value of a 1.00 price move for one lot; broker data first, gold fallback only for gold. */
@@ -216,11 +221,10 @@ export function decideScalp(a: {
   const target = round(
     entry +
       d *
-        Math.ceil(Math.max(SCALP.minRR * slPts, fib.targetPts * (slPts / fib.slPts)) / tick) *
-        tick,
+        boundedTarget(slPts, fib.targetPts * (slPts / fib.slPts), tick, SCALP.minRR, PROFIT.scalpMaxRR),
   );
   const v = valuePerLot(a.symbol, a.instrument);
-  const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot) : 0;
+  const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
   if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);

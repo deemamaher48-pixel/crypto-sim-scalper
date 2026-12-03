@@ -56,7 +56,7 @@ export function unprotectedSameSide(positions: CoordinatedPosition[], symbol: st
 /** Smart entry guards (owner): reject suicidal stops, buying a climax top / selling a
  * capitulation low, and re-riding a wave that just paid its target without a real pullback. */
 export const SMART = {
-  maxStop: { XAUUSD: 7, XAGUSD: 0.3 } as Record<string, number>,
+  maxStop: { XAUUSD: 15 } as Record<string, number>,
   extAtr: 2.5, // price farther than this × ATR from EMA20 = overextended
   pullbackAtr: 1, // after a win, need a ≥1 ATR pullback before same-side re-entry
   cooldownSec: 6 * 3600,

@@ -7,10 +7,11 @@ const bar = (i: number, o: number, c: number, r = 1): Bar =>
 const flat = Array.from({ length: 30 }, (_, i) => bar(i, 100, 100.2));
 
 describe("smart entry guards", () => {
-  it("rejects a gold stop above 7 points and silver above 0.30", () => {
+  it("allows gold up to 15 and leaves silver to broker-based monetary sizing", () => {
     expect(stopCapBlock("XAUUSD", 15.8)).not.toBeNull();
     expect(stopCapBlock("XAUUSD", 6)).toBeNull();
-    expect(stopCapBlock("XAGUSD", 0.45)).not.toBeNull();
+    expect(stopCapBlock("XAUUSD", 14)).toBeNull();
+    expect(stopCapBlock("XAGUSD", 0.45)).toBeNull();
   });
   it("blocks buying a climax far above EMA20 but allows a normal trend", () => {
     const climb = [...flat, ...Array.from({ length: 6 }, (_, i) => bar(30 + i, 100 + i * 3, 103 + i * 3))];

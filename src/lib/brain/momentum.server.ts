@@ -1,11 +1,11 @@
-import { HTF } from "./htf";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
+import { fitLot, valuePerLot } from "./scalp";
 import { decideMomentum, MOMENTUM } from "@/lib/brain/momentum";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
-import { htfBreakEven, htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
+import { htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
 import { fibManage } from "@/lib/brain/fib-live.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
@@ -141,16 +141,8 @@ export async function momentumTick(db: any) {
       const pos = positions.find(
         (x) => own && Number(x.ticket) === own && symbolOf(x.symbol) === sym,
       );
-      const px = fr.px;
+      const px = Number(pos?.price_current) || fr.px;
       if (pos && px) {
-        const be = htfBreakEven({
-          side: sig.side,
-          entry: Number(pos.price_open) || Number(sig.entry),
-          slPts: Number(sig.sl_pts),
-          price: px,
-          curSl: Number(pos.sl) || 0,
-          digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
-        });
         // TP1: close half (0.01 of 0.02) once at +1R; the rest runs to the broker TP.
         const partial = htfPartialLot({
           side: sig.side,
@@ -194,28 +186,7 @@ export async function momentumTick(db: any) {
           bars: fr.m15,
           digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
         });
-        if (be != null) {
-          const { data: recent } = await db
-            .from("mt5_commands")
-            .select("id")
-            .eq("ticket", pos.ticket)
-            .eq("action", "BREAKEVEN")
-            .gte("created_at", new Date(now - 300_000).toISOString())
-            .limit(1);
-          if (!recent?.length) {
-            const { error } = await db.from("mt5_commands").insert({
-              action: "BREAKEVEN",
-              symbol: sym,
-              ticket: pos.ticket,
-              sl: be,
-              status: "pending",
-              comment: `brain mom be ${pos.ticket}`,
-              expires_at: new Date(now + 30_000).toISOString(),
-            });
-            if (error) throw error;
-            // BE is silent (owner rule): only failures alert.
-          }
-        }
+
       }
     }
     if (sig) {
@@ -255,7 +226,7 @@ export async function momentumTick(db: any) {
       h4: fr.h4,
       peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "15m", now),
       nowSec,
-      balance: Math.max(balance, HTF.riskBaseBalance),
+      balance,
       tradesToday,
       lossesToday,
       symbol: sym,
@@ -277,7 +248,7 @@ export async function momentumTick(db: any) {
       h1: fr.h1,
       h4: fr.h4,
       nowSec,
-      balance: Math.max(balance, HTF.riskBaseBalance),
+      balance,
       tradesToday,
       lossesToday,
       symbol: sym,
@@ -305,6 +276,12 @@ export async function momentumTick(db: any) {
       }
     }
     const publish = async () => {
+      if (live) {
+        const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+        const spec = latest?.payload?.instruments?.[sym];
+        const v = valuePerLot(sym, spec);
+        if (riskError || entryDataBlock(latest, Date.now()) || !v || fitLot(s.slPts, v, Number(latest?.payload?.balance) * 0.04, s.lot, spec) !== s.lot) throw new Error("تغيّرت ميزانية المخاطرة — لم يُرسل الدخول");
+      }
       const signalId = crypto.randomUUID();
       const { error: se } = await db.from("brain_signals").insert({
         id: signalId,
