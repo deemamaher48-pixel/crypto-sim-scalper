@@ -5,6 +5,7 @@ import { SYMBOL_LABEL, BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-
 import {
   parseGoldSwitch,
   parseMomentumSwitch,
+  parseNewsSwitch,
   parseScalpSwitch,
   parseSilverSwitch,
 } from "@/lib/mt5-telegram-controls";
@@ -50,6 +51,7 @@ async function control() {
     silver_enabled: boolean;
     scalp_enabled: boolean;
     momentum_enabled: boolean;
+    nas_enabled: boolean;
   };
 }
 
@@ -143,6 +145,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
     `${onOff(c.scalp_enabled)} ⚡ سكالب   <b>${scalpCount ?? 0}/${scalpMax}</b>`,
     `${onOff(c.momentum_enabled)} 🚀 انفجار   <b>${momCount ?? 0}/${momMax}</b>`,
+    `${onOff(c.nas_enabled)} 📰 أخبار   <b>صفقة لكل خبر</b>`,
     LINE,
     pos.length
       ? `📂 مفتوحة <b>${pos.length}</b> · عائم ${pnlDot(floating)} <b>${sign(floating)}</b>`
@@ -156,6 +159,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
       { text: "⚡ السكالب", style: "primary", callback_data: "mt5:scalpv" },
       { text: "🚀 الانفجار", style: "primary", callback_data: "mt5:momv" },
     ],
+    [{ text: "📰 نظام الأخبار", style: "primary", callback_data: "mt5:newsv" }],
     [
       { text: "📊 الأرباح", style: "success", callback_data: "mt5:pnl" },
       { text: "📂 الصفقات", style: "success", callback_data: "mt5:positions" },
@@ -179,6 +183,49 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     ],
   ];
   return { text, kb, parse_mode: "HTML" };
+}
+
+async function newsPanel(note?: string): Promise<Panel> {
+  const c = await control();
+  const { newsCalendar } = await import("@/lib/brain/news.server");
+  const { nextEvent, NEWS } = await import("@/lib/brain/news");
+  const events = await newsCalendar();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const upcoming = (events ?? []).filter((e) => e.at + NEWS.endSec >= nowSec).slice(0, 4);
+  const n = events ? nextEvent(events, nowSec) : null;
+  const text = [
+    `📰 <b>نظام الأخبار</b> · ${c.nas_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+    LINE,
+    events == null
+      ? "⚠️ تعذّر جلب أجندة الأخبار — النظام ما بيدخل"
+      : upcoming.length
+        ? ["🗓 <b>الأخبار القوية الجاية (USD):</b>", ...upcoming.map((e) => `• ${html(e.title)} — <b>${dam(new Date(e.at * 1000).toISOString())}</b> دمشق`)].join("\n")
+        : "ما في أخبار قوية باقي هالأسبوع",
+    ...(n && n.at <= nowSec ? ["🔴 <b>نافذة الخبر مفتوحة هلق</b>"] : []),
+    LINE,
+    "🧠 <b>كيف بيفكر:</b>",
+    "• 🗺️ بيرسم سيولة آخر 30 دقيقة قبل الخبر",
+    "• ⛔ الدقيقة الأولى ممنوع (سبريد وانزلاق)",
+    "• 🪤 مصيدة: سحب القمة/القاع ورجع جوّا ← دخول عكسي",
+    "• 🚀 كسر حقيقي بجسم مليان ← بينتظر إعادة الاختبار وبيدخل",
+    "• ⏱️ النافذة 10 دقائق بس · صفقة وحدة لكل خبر ولكل معدن",
+    `• 🛑 ستوب ثابت 10$ لكل 0.01 · هدف ${NEWS.minRR}–${NEWS.maxRR}R · تعادل عند +1R`,
+    ...(note ? [LINE, `💬 ${html(note)}`] : []),
+  ].join("\n");
+  return {
+    text,
+    parse_mode: "HTML",
+    kb: [
+      [
+        {
+          text: c.nas_enabled ? "⏸ إيقاف الأخبار" : "📰 تفعيل الأخبار",
+          style: c.nas_enabled ? "danger" : "success",
+          callback_data: `mt5:news:${c.nas_enabled ? "0" : "1"}`,
+        },
+      ],
+      [{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:newsv" }, ...back],
+    ],
+  };
 }
 
 async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promise<Panel> {
@@ -212,7 +259,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       LINE,
       ...lines(c.scalp_analysis_status),
       LINE,
-      `<i>0.01–0.02 حسب الستوب · سقف 20$ و≤${SCALP.riskPct * 100}% · ${SCALP.maxPerDay} لكل معدن يومياً</i>`,
+      `<i>ستوب ثابت 10$ لكل 0.01 (ذهب 10 نقاط) · لوت 0.01–0.02 ≤${SCALP.riskPct * 100}% · ${SCALP.maxPerDay} لكل معدن يومياً</i>`,
     ];
   else if (view === "momv")
     text = [
@@ -220,7 +267,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       LINE,
       ...lines(c.momentum_analysis_status),
       LINE,
-      `<i>0.01–0.02 حسب الستوب · سقف 20$ و≤${MOMENTUM.riskPct * 100}% · ${MOMENTUM.maxPerDay} لكل معدن يومياً</i>`,
+      `<i>ستوب ثابت 10$ لكل 0.01 (ذهب 10 نقاط) · لوت 0.01–0.02 ≤${MOMENTUM.riskPct * 100}% · ${MOMENTUM.maxPerDay} لكل معدن يومياً</i>`,
     ];
   else
     text = [
@@ -285,13 +332,13 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
       "⚡ السكالب M5 (مستقل تماماً)",
       "متواصل 10:00–20:00 (دمشق) · لندن + نيويورك",
       `سحب سيولة / كسر هيكل 5د · مع اتجاه 4H/1H (أو 15د إذا محايدين)`,
-      `مخاطرة ≤${SCALP.riskPct * 100}% · هدف 2–3.5R ثابت · +1R: جزئي إذا سمح اللوت وتعادل`,
+      `ستوب ثابت 10 نقاط ذهب لكل 0.01 · مخاطرة ≤${SCALP.riskPct * 100}% · هدف 2–3.5R ثابت · +1R: جزئي إذا سمح اللوت وتعادل`,
       `حد ${SCALP.maxPerDay} لكل رمز يومياً · خسارة وحدة توقفه لليوم`,
       LINE,
       "🚀 الانفجارات M15 (مستقلة تماماً)",
       `شمعة ≥${MOMENTUM.rangeAtr}× ATR بجسم ≥${MOMENTUM.minBody * 100}% تكسر قمة/قاع أمس أو آسيا أو النطاق`,
       "متواصل 10:00–20:00 (دمشق) · ما بتعاكس اتجاه 4H الواضح",
-      `ستوب نص جسم الشمعة · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف 2–3R · +1R: جزئي إذا سمح اللوت وتعادل`,
+      `ستوب ثابت 10 نقاط ذهب لكل 0.01 · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف 2–3R · +1R: جزئي إذا سمح اللوت وتعادل`,
       "📰 ارتداد الأخبار: شمعة خبر عكس 4H وارتدت ← دخول مع 4H",
       "📦 النطاق العرضي: كسر كاذب لحد النطاق ← بس إذا 4H محايد",
       `حد ${MOMENTUM.maxPerDay} لكل رمز يومياً (للتلاتة سوا) · خسارة وحدة توقفها لليوم`,
@@ -402,6 +449,19 @@ export async function mt5Action(a: string): Promise<Panel> {
       .single();
     if (error || data?.[field] !== (v === "1")) throw new Error("ما انحفظ إعداد الوسائط");
     return mediaPanel("✅ انحفظ إعداد التوثيق؛ التداول ما تغيّر");
+  }
+  if (k === "newsv") return newsPanel();
+  if (k === "news") {
+    const enabled = parseNewsSwitch(a);
+    if (enabled == null) return newsPanel("⚠️ زر غير صالح — حدّثي اللوحة");
+    const { data, error } = await d
+      .from("mt5_control")
+      .update({ nas_enabled: enabled, updated_at: now })
+      .eq("id", 1)
+      .select("nas_enabled")
+      .single();
+    if (error || data?.nas_enabled !== enabled) throw new Error("ما انحفظ تغيير نظام الأخبار");
+    return newsPanel(enabled ? "📰 نظام الأخبار ✅ تم تفعيله (مستقل)" : "📰 نظام الأخبار ⏸️ تم إيقافه — باقي الأنظمة ما تأثرت");
   }
   if (k === "mom") {
     const enabled = parseMomentumSwitch(a);

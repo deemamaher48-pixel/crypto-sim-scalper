@@ -58,10 +58,23 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                 .select("strategy,entry,stop,target,why")
                 .eq("command_id", c.id)
                 .maybeSingle();
-              const strat: Record<string, string> = { swing: "🏄 سوينغ H1", scalp: "⚡ سكالب M5", momentum: "🚀 انفجار M15" };
+              const strat: Record<string, string> = { swing: "🏄 سوينغ H1", scalp: "⚡ سكالب M5", momentum: "🚀 انفجار M15", news: "📰 أخبار M1" };
               const rr = sg && Math.abs(sg.entry - sg.stop) > 0 ? (Math.abs(sg.target - sg.entry) / Math.abs(sg.entry - sg.stop)).toFixed(1) : null;
               const why = sg?.why ? String(sg.why).split(" | ").filter(Boolean).map((w) => `• ${w}`).join("\n") : "";
-              const omsg = `✅ MT5 X DIAB ┃ تم فتح صفقة\n━━━━━━━━━━━━━━\n${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"} ${side} ┃ 📦 ${c.lot ?? "-"} لوت${sg ? `\n🧭 ${strat[sg.strategy] ?? sg.strategy}` : ""}\n💲 التنفيذ: ${r.price ?? "-"}${c.sl ? `\n🛑 ستوب: ${c.sl}` : ""}${c.tp ? `\n🏁 هدف: ${c.tp}` : ""}${rr ? ` ┃ 1:${rr}` : ""}${why ? `\n━━━━━━━━━━━━━━\n📋 سبب الدخول:\n${why}` : ""}\n━━━━━━━━━━━━━━\n🎫 ${r.ticket || "-"} ┃ ${kind}`;
+              const L = "━━━━━━━━━━━━━━";
+              const omsg = [
+                `✅ MT5 X DIAB ┃ تم فتح صفقة`,
+                L,
+                `${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"}  ·  ${side}  ·  📦 ${c.lot ?? "-"} لوت`,
+                ...(sg ? [`🧭 النظام: ${strat[sg.strategy] ?? sg.strategy}`] : []),
+                L,
+                `🎯 سعر التنفيذ: ${r.price ?? "-"}`,
+                ...(c.sl ? [`🛑 الستوب: ${c.sl}`] : []),
+                ...(c.tp ? [`🏁 الهدف: ${c.tp}${rr ? `  (${rr}R)` : ""}`] : []),
+                ...(why ? [L, "📋 سبب الدخول:", why] : []),
+                L,
+                `🎫 ${r.ticket || "-"}  ·  ${kind}`,
+              ].join("\n");
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
                 await notifyOwners(omsg);

@@ -1,3 +1,4 @@
+import { validInstrument } from "@/lib/silver-risk";
 import type { Side } from "./htf";
 
 export const PROFIT = { scalpMaxRR: 3.5, swingMaxRR: 4, harvestAt: 0.9, harvestFloor: 0.85, maxRiskUsd: 20 };
@@ -31,4 +32,14 @@ export function protectedStop(a: { side: Side; entry: number; price: number; tar
     if (sl == null || (rounded - sl) * d > 0) sl = rounded;
   }
   return { sl, harvesting };
+}
+/** Owner rule: scalp/momentum stops are always 10 USD of risk per 0.01 lot (gold = 10 points);
+ * silver converts through broker tick metadata. Returns price distance, or 0 when unknown. */
+export const FIXED_STOP_USD_PER_001 = 10;
+export function fixedStopPts(symbol: string, instrument?: unknown): number {
+  const v = validInstrument(instrument) ? instrument.tick_value_loss / instrument.tick_size : symbol === "XAUUSD" ? 100 : 0;
+  if (!(v > 0)) return 0;
+  const raw = FIXED_STOP_USD_PER_001 / (v * 0.01);
+  const tick = validInstrument(instrument) ? instrument.tick_size : 0.01;
+  return +(Math.round(raw / tick) * tick).toFixed(6);
 }

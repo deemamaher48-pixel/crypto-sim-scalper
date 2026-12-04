@@ -35,3 +35,16 @@ describe("profit policy", () => {
   it("swing caps a distant liquidity target at 4R", () => { expect(boundedTarget(10, 80, 0.01, 2, 4)).toBe(40); });
   it("target never violates minimum 2R", () => { expect(boundedTarget(10, 15, 0.01, 2, 4)).toBe(20); });
 });
+import { fixedStopPts } from "./profit-policy";
+describe("fixed scalp/momentum stop (owner: 10$ per 0.01)", () => {
+  it("gold stop is 10 points", () => {
+    expect(fixedStopPts("XAUUSD")).toBeCloseTo(10, 6);
+  });
+  it("silver converts by broker tick value: 5000$/lot per 1.00 → 0.20", () => {
+    const inst = { digits: 3, tick_size: 0.001, tick_value_loss: 5, tick_value: 5, volume_min: 0.01, volume_step: 0.01, volume_max: 100, contract_size: 5000 };
+    expect(fixedStopPts("XAGUSD", inst)).toBeCloseTo(0.2, 6);
+  });
+  it("silver without broker data has no stop", () => {
+    expect(fixedStopPts("XAGUSD")).toBe(0);
+  });
+});

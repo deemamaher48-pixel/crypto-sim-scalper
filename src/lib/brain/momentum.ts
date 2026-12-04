@@ -5,6 +5,7 @@ import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
 import { fitLot, killzone, valuePerLot } from "./scalp";
+import { fixedStopPts } from "./profit-policy";
 import { fibPlan } from "./fib";
 import { crossMetal, breakoutThreshold } from "./cross-metal";
 import { hourlyEntryBlock } from "./entry-policy";
@@ -125,7 +126,6 @@ function decideBreakout(a: MomArgs): Decision {
   const entry = k.close,
     mid = (k.open + k.close) / 2;
   let slPts = Math.max(Math.abs(entry - mid), MOMENTUM.slAtrMin * atr);
-  if (slPts > MOMENTUM.slAtrMax * atr) return no("ستوب الانفجار أبعد من اللازم", score);
   const fib = fibPlan({
     side,
     entry,
@@ -135,8 +135,11 @@ function decideBreakout(a: MomArgs): Decision {
     maxSl: MOMENTUM.slAtrMax * atr,
     minRR: MOMENTUM.minRR,
   });
-  slPts = fib.slPts;
-  why.push(fib.why);
+  const fixed = fixedStopPts(a.symbol, a.instrument);
+  if (!fixed) return no("تعذّر حساب ستوب الانفجار الثابت", score);
+  const fibSl = fib.slPts;
+  slPts = fixed;
+  why.push(fib.why, `🛑 ستوب ثابت ${fixed.toFixed(a.symbol === "XAGUSD" ? 3 : 2)} (10$ لكل 0.01)`);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
@@ -145,7 +148,7 @@ function decideBreakout(a: MomArgs): Decision {
   const target = round(
     entry +
       d *
-        momentumTargetPts(slPts, fib.targetPts * (slPts / fib.slPts), tick) *
+        momentumTargetPts(slPts, fib.targetPts * (slPts / fibSl), tick) *
         tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
@@ -198,7 +201,6 @@ function sized(
     d = side === "long" ? 1 : -1,
     entry = a.m15.at(-1)!.close;
   slPts = Math.max(slPts, MOMENTUM.slAtrMin * atr);
-  if (slPts > MOMENTUM.slAtrMax * atr) return no("الستوب أبعد من اللازم");
   const fib = fibPlan({
     side,
     entry,
@@ -208,7 +210,10 @@ function sized(
     maxSl: MOMENTUM.slAtrMax * atr,
     minRR: MOMENTUM.minRR,
   });
-  slPts = fib.slPts;
+  const fixed = fixedStopPts(a.symbol, a.instrument);
+  if (!fixed) return no("تعذّر حساب الستوب الثابت");
+  const fibSl = fib.slPts;
+  slPts = fixed;
   const evidence = crossMetal({
     own: a.m15,
     ...(a.peer ? { peer: a.peer } : {}),
@@ -223,7 +228,7 @@ function sized(
       tick,
   );
   slPts = Math.abs(entry - stop);
-  const available = target == null ? fib.targetPts * (slPts / fib.slPts) : (target - entry) * d;
+  const available = target == null ? fib.targetPts * (slPts / fibSl) : (target - entry) * d;
   if (target != null && available < MOMENTUM.minRR * slPts) return no("الهدف أقل من 2R");
   const minT = entry + d * momentumTargetPts(slPts, available, tick) * tick;
   const v = valuePerLot(a.symbol, a.instrument);

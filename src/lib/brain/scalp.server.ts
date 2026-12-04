@@ -332,7 +332,7 @@ export async function scalpTick(db: any) {
     notes.push(`${tag}: ${live ? "إشارة سكالب — بانتظار تأكيد MT5" : "إشارة سكالب مراقبة"}`);
     if (!live)
       await notifyOwners(
-        `⚡ MT5 X DIAB ┃ سكالب ${live ? "" : "(مراقبة)"}\n━━━━━━━━━━━━━━\n${tag} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ لوت ${s.lot}\n🎯 دخول ${s.entry}\n🛑 ستوب ${s.stop} ┃ ✅ هدف ${s.target}\n💵 مخاطرة ${s.riskUsd}$ ┃ 1:${SCALP.minRR}\n━━━━━━━━━━━━━━\n${s.why.join("\n")}${live ? "\n⏳ بانتظار تأكيد MT5" : ""}`,
+        `⚡ MT5 X DIAB ┃ صفقة سكالب جديدة${live ? "" : " (مراقبة)"}\n━━━━━━━━━━━━━━\n${tag}  ·  ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"}  ·  📦 ${s.lot} لوت\n━━━━━━━━━━━━━━\n🎯 الدخول: ${s.entry}\n🛑 الستوب: ${s.stop}\n🏁 الهدف: ${s.target}  (${(Math.abs(s.target - s.entry) / s.slPts).toFixed(1)}R)\n💵 المخاطرة: ${s.riskUsd}$\n━━━━━━━━━━━━━━\n📋 سبب الدخول:\n${s.why.map((w) => "• " + w).join("\n")}${live ? "\n━━━━━━━━━━━━━━\n⏳ بانتظار تأكيد MT5" : ""}`,
       ).catch(() => {});
   }
   await status(notes.join("\n") || "⚡ السكالب جاهز");

@@ -25,3 +25,6 @@
 - Profit policy is pure in brain/profit-policy.ts; all strategies merge structure, entry protection and harvest into one tighten-only stop published by stop-manager.server.ts, preventing competing stop commands.
 - Scalp/momentum sizing uses real account balance and broker contract/volume metadata, preferring 0.02 then 0.01; recheck the selected lot inside the entry lease before publication so stale balances cannot bypass risk.
 - New scalp targets are fixed and swing targets are tick-bounded relative to original risk; existing broker targets are not retroactively shortened, preserving open-trade execution.
+
+- Scalp/momentum stops are fixed by owner rule: 10 USD of risk per 0.01 lot (gold 10 points; silver via broker tick value, fixedStopPts in profit-policy.ts); ATR stop-width rejections are removed, fitLot still bounds the lot.
+- News engine (pure brain/news.ts, runner news.server.ts) trades USD high-impact releases from the ForexFactory weekly feed (fail-closed): pre-news 30-min liquidity map, no first minute, sweep fade or breakout-retest only, 10-min window, one trade per event per metal, same fixed stop, 2–3R. No migration tool: switch is the retired nas_enabled column and rows are strategy "momentum" + type "news" with "brain mom news" comments; momentum runner/counts exclude type "news".

@@ -71,6 +71,8 @@ const esc = (v: unknown) =>
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+const STRATEGY_AR: Record<string, string> = { swing: "🧭 سوينغ", scalp: "⚡ سكالب", momentum: "🚀 انفجار", news: "📰 أخبار" };
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v));
 export function mediaCaption(job: {
   event: string;
   symbol: string;
@@ -78,20 +80,48 @@ export function mediaCaption(job: {
   context: Record<string, unknown>;
 }) {
   const c = job.context;
+  const line = "━━━━━━━━━━━━━━";
+  const buy = c["side"] === "BUY";
+  const entry = num(c["entry"]), sl = num(c["sl"]), tp = num(c["tp"]), profit = num(c["profit"]);
+  const risk = Number.isFinite(entry) && Number.isFinite(sl) && sl > 0 ? Math.abs(entry - sl) : NaN;
+  const rr = risk > 0 && Number.isFinite(tp) && tp > 0 ? (Math.abs(tp - entry) / risk).toFixed(1) : null;
+  const closing = job.event !== "snapshot" && job.event !== "entry";
+  const head = closing
+    ? profit >= 0
+      ? `✅ <b>${MEDIA_EVENTS[job.event] ?? "تم الإغلاق"} — ربح</b>`
+      : `❌ <b>${MEDIA_EVENTS[job.event] ?? "تم الإغلاق"} — خسارة</b>`
+    : `📸 <b>${MEDIA_EVENTS[job.event] ?? "توثيق الصفقة"}</b>`;
+  const why = c["why"]
+    ? String(c["why"])
+        .split("|")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, 6)
+        .map((x) => `• ${esc(x)}`)
+    : [];
   return [
-    `📸 <b>MT5 X DIAB ┃ ${MEDIA_EVENTS[job.event] ?? "توثيق الصفقة"}</b>`,
-    `${job.symbol === "XAUUSD" ? "🥇 الذهب" : "🥈 الفضة"}${job.ticket ? ` ┃ 🎫 ${job.ticket}` : ""}`,
+    `<b>MT5 X DIAB</b> ┃ ${head}`,
+    line,
+    `${job.symbol === "XAUUSD" ? "🥇 <b>الذهب</b>" : "🥈 <b>الفضة</b>"}${job.ticket ? `  ·  🎫 <code>${job.ticket}</code>` : ""}`,
     ...(job.event !== "snapshot"
       ? [
-          `${c["side"] === "BUY" ? "🟢 شراء" : "🔴 بيع"} ┃ ${esc(c["strategy"])} ┃ ${esc(c["lot"])} لوت`,
-          `دخول ${esc(c["entry"])} · وقف ${esc(c["sl"])} · هدف ${esc(c["tp"])}`,
-          ...(job.event !== "entry"
-            ? [`تنفيذ الإغلاق ${esc(c["price"])} · صافي هذه الدفعة ${esc(c["profit"])}$`]
+          `${buy ? "🟢 <b>شراء</b>" : "🔴 <b>بيع</b>"}  ·  ${STRATEGY_AR[String(c["strategy"])] ?? esc(c["strategy"])}  ·  📦 ${esc(c["lot"])} لوت`,
+          line,
+          `🎯 الدخول: <code>${esc(c["entry"])}</code>`,
+          `🛑 الستوب: <code>${esc(c["sl"])}</code>`,
+          `🏁 الهدف: <code>${esc(c["tp"])}</code>${rr ? `  (${rr}R)` : ""}`,
+          ...(closing
+            ? [
+                line,
+                `🚪 سعر الإغلاق: <code>${esc(c["price"])}</code>`,
+                `💵 <b>النتيجة: ${Number.isFinite(profit) ? `${profit >= 0 ? "+" : ""}${profit.toFixed(2)}` : "—"}$</b>`,
+              ]
             : []),
         ]
       : []),
+    ...(why.length ? [line, "📋 <b>سبب الدخول:</b>", ...why] : []),
+    line,
     `🕒 ${esc(c["captured_at"])} UTC`,
-    ...(c["why"] ? [`📋 ${esc(String(c["why"]).slice(0, 300))}`] : []),
-    "<i>شموع الوسيط · مستويات الفيبو المرئية إرشادية وليست أوامر تداول</i>",
+    "<i>شموع الوسيط الحقيقية · الخطوط للتوضيح فقط</i>",
   ].join("\n");
 }

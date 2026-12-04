@@ -51,9 +51,9 @@ describe("momentum breakout", () => {
     expect(d.signal?.side).toBe("long");
     expect(d.signal?.lot).toBe(0.02);
   });
-  it("stop sits at the middle of the breakout body, target at least 2R, risk ≤ 4%", () => {
+  it("gold stop is always 10 points (10$ per 0.01), target at least 2R, risk ≤ 4%", () => {
     const s = decideMomentum(base()).signal!;
-    expect(s.stop).toBeCloseTo(2003.25, 1);
+    expect(s.entry - s.stop).toBeCloseTo(10, 2);
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
     expect(decideMomentum(base({ balance: 50 })).signal).toBeNull();
   });
@@ -104,11 +104,11 @@ describe("news reversal and range bounce (no contradiction with 4H)", () => {
   });
   function box(): Bar[] {
     return Array.from({ length: 121 }, (_, i) => {
-      const m = 2000 + Math.sin(i / 3) * 4;
-      return { time: LONDON - (123 - i) * 900, open: m, high: m + 1, low: m - 1, close: m + 0.2 };
+      const m = 2000 + Math.sin(i / 3) * 20;
+      return { time: LONDON - (123 - i) * 900, open: m, high: m + 3, low: m - 3, close: m + 0.2 };
     });
   }
-  const fake: Bar = { time: LONDON - 900, open: 1995.6, high: 1996.4, low: 1994.6, close: 1996.2 };
+  const fake: Bar = { time: LONDON - 900, open: 1978.6, high: 1979.4, low: 1976.6, close: 1979.2 };
   it("range bounce buys a fake break of the range low when 4H is neutral", () => {
     const d = decideMomentum(base({ m15: [...box(), fake] }));
     expect(d.signal?.side).toBe("long");

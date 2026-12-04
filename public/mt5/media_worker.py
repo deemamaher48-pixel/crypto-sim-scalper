@@ -41,11 +41,11 @@ def chart_image(bars, context, symbol, event, source="BROKER CANDLES", base=None
         d.rounded_rectangle((W-tw-80, 66, W-40, 128), radius=14, fill=col)
         d.text((W-tw-60, 70), label, font=font(44, True), fill="#0b1013")
     if base is not None:
-        original = Image.open(base).convert("RGB"); original.thumbnail((W-80, CB-CT))
+        original = Image.open(base).convert("RGB"); k = min((W-80)/original.width, (CB-CT)/original.height); original = original.resize((max(1, int(original.width*k)), max(1, int(original.height*k))), Image.LANCZOS)
         im.paste(original, (40, CT))
     else:
         if len(bars) < 3: raise ValueError("شموع الوسيط غير كافية للصورة")
-        bars = bars[-50:]
+        bars = bars[-36:]
         exit_px = context.get("price") if closing else None
         levels = [(k, context.get(k)) for k in ("tp", "entry", "sl")] + ([("exit", exit_px)] if exit_px else [])
         levels = [(k, float(v)) for k, v in levels if isinstance(v, (int, float)) and v > 0]
@@ -56,7 +56,7 @@ def chart_image(bars, context, symbol, event, source="BROKER CANDLES", base=None
         for n in range(7):
             px = low + (high-low)*n/6; yy = y(px)
             d.line((CL, yy, CR, yy), fill=PALETTE["grid"])
-            d.text((CR+10, yy-11), f"{px:.{prec}f}", font=font(17), fill=PALETTE["muted"])
+            d.text((CR+10, yy-13), f"{px:.{prec}f}", font=font(22, True), fill=PALETTE["muted"])
         ent = dict(levels).get("entry"); tp = dict(levels).get("tp"); sl = dict(levels).get("sl")
         # Shaded profit (entry->TP) and risk (entry->SL) zones, MT5 position-tool style.
         overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); o = ImageDraw.Draw(overlay)
@@ -66,16 +66,16 @@ def chart_image(bars, context, symbol, event, source="BROKER CANDLES", base=None
         step = (CR-CL)/len(bars)
         for i, b in enumerate(bars):
             x = CL+(i+.5)*step; col = PALETTE["up"] if b[4] >= b[1] else PALETTE["down"]
-            d.line((x, y(b[2]), x, y(b[3])), fill=col, width=2)
+            d.line((x, y(b[2]), x, y(b[3])), fill=col, width=3)
             top, bot = min(y(b[1]), y(b[4])), max(y(b[1]), y(b[4]))
             d.rectangle((x-max(2, step*.32), top, x+max(2, step*.32), max(bot, top+1)), fill=col)
         names = {"tp": ("TP", "target"), "entry": ("ENTRY", "gold"), "sl": ("SL", "down"), "exit": ("EXIT", "text")}
         for k, v in levels:
             name, role = names[k]; yy = y(v)
             for xx in range(CL, CR, 18): d.line((xx, yy, xx+10, yy), fill=PALETTE[role], width=3)
-            label = f" {name} {v:.{prec}f} "; tw = d.textlength(label, font=font(20, True))
-            d.rounded_rectangle((CR-tw-8, yy-16, CR, yy+16), radius=6, fill=PALETTE[role])
-            d.text((CR-tw-4, yy-13), label, font=font(20, True), fill="#0b1013")
+            label = f" {name} {v:.{prec}f} "; tw = d.textlength(label, font=font(26, True))
+            d.rounded_rectangle((CR-tw-8, yy-20, CR, yy+20), radius=8, fill=PALETTE[role])
+            d.text((CR-tw-4, yy-16), label, font=font(26, True), fill="#0b1013")
         if exit_px:
             xx, yy = CL+(len(bars)-.5)*step, y(float(exit_px))
             ring = PALETTE["up"] if pnl >= 0 else PALETTE["down"]

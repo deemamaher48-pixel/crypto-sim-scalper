@@ -13,11 +13,13 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         const { brainShadowTick } = await import("@/lib/brain/brain-shadow.server");
         const { scalpTick } = await import("@/lib/brain/scalp.server");
         const { momentumTick } = await import("@/lib/brain/momentum.server");
+        const { newsTick } = await import("@/lib/brain/news.server");
         // Swing, scalp and momentum run independently: one failing never stops the others.
         const results = await Promise.allSettled([
           brainShadowTick(supabaseAdmin),
           scalpTick(supabaseAdmin),
           momentumTick(supabaseAdmin),
+          newsTick(supabaseAdmin),
         ]);
         // VPS heartbeat watchdog: alert once when MT5 updates stop for 3+ min, and once on recovery.
         try {

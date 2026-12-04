@@ -6,7 +6,7 @@ import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "
 import { keyLevels } from "./confluence";
 import { fibPlan } from "./fib";
 import { crossMetal } from "./cross-metal";
-import { PROFIT, boundedTarget } from "./profit-policy";
+import { PROFIT, boundedTarget, fixedStopPts } from "./profit-policy";
 import { hourlyBias, hourlyEntryBlock } from "./entry-policy";
 
 export const SCALP = {
@@ -201,7 +201,6 @@ export function decideScalp(a: {
       : Math.max(...recent.map((x) => x.high));
   const entry = k.close;
   let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
-  if (slPts > SCALP.slAtrMax * atr) return no("ستوب السكالب أبعد من اللازم", score);
   const fib = fibPlan({
     side,
     entry,
@@ -211,8 +210,11 @@ export function decideScalp(a: {
     maxSl: SCALP.slAtrMax * atr,
     minRR: SCALP.minRR,
   });
-  slPts = fib.slPts;
-  why.push(fib.why);
+  const fixed = fixedStopPts(a.symbol, a.instrument);
+  if (!fixed) return no("تعذّر حساب ستوب السكالب الثابت", score);
+  const fibSl = fib.slPts;
+  slPts = fixed;
+  why.push(fib.why, `🛑 ستوب ثابت ${fixed.toFixed(a.symbol === "XAGUSD" ? 3 : 2)} (10$ لكل 0.01)`);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
@@ -221,7 +223,7 @@ export function decideScalp(a: {
   const target = round(
     entry +
       d *
-        boundedTarget(slPts, fib.targetPts * (slPts / fib.slPts), tick, SCALP.minRR, PROFIT.scalpMaxRR),
+        boundedTarget(slPts, fib.targetPts * (slPts / fibSl), tick, SCALP.minRR, PROFIT.scalpMaxRR),
   );
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot, a.instrument) : 0;
