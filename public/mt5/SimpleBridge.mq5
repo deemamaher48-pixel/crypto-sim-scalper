@@ -163,6 +163,7 @@ string InstrumentJson(string sy) {
           ",\"tick_value_loss\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_TRADE_TICK_VALUE_LOSS), 8) +
           ",\"volume_min\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_VOLUME_MIN), 8) +
           ",\"volume_step\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_VOLUME_STEP), 8) +
+          ",\"spread\":" + DoubleToString(SymbolInfoDouble(sy, SYMBOL_ASK) - SymbolInfoDouble(sy, SYMBOL_BID), 8) +
           ",\"digits\":" + IntegerToString((int)SymbolInfoInteger(sy, SYMBOL_DIGITS)) + "}";
 }
 string CandleFrames(string sy, long off) {

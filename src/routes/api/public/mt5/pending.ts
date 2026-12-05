@@ -14,6 +14,8 @@ export const Route = createFileRoute("/api/public/mt5/pending")({
           const denied = await verifyBridge(request);
           if (denied) return denied;
           const db = await bridgeDb();
+          const { newsProtectionTick, deliverableInNews } = await import("@/lib/brain/news-protocol.server");
+          const news = await newsProtectionTick(db);
           const now = new Date().toISOString();
           const { data: ctl } = await db
             .from("mt5_control")
@@ -30,6 +32,7 @@ export const Route = createFileRoute("/api/public/mt5/pending")({
             .limit(20);
           if (error) return Response.json({ error: "read_failed" }, { status: 500 });
           const commands = (data ?? [])
+            .filter((c: any) => deliverableInNews(c, news))
             .map((c: any) => {
               const p = parsePts(c.comment);
               return {

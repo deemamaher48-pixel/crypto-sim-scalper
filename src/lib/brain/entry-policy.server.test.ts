@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withCoordinatedEntry } from "./entry-policy.server";
+import { newsEntryBlock } from "./news-protocol.server";
+vi.mock("./news-protocol.server", () => ({ newsEntryBlock: vi.fn(async () => null) }));
+beforeEach(() => vi.mocked(newsEntryBlock).mockResolvedValue(null));
 
 const START = "2026-12-01T00:00:00Z";
 function database() {
@@ -51,6 +54,14 @@ function database() {
 }
 
 describe("durable cross-strategy admission", () => {
+  it("rechecks the news gate inside the lease before publication", async () => {
+    const { db, rows } = database();
+    vi.mocked(newsEntryBlock).mockResolvedValue("حماية الأخبار");
+    const publish = vi.fn(async () => {});
+    await expect(withCoordinatedEntry(db, "XAUUSD", "long", START, publish)).rejects.toThrow("حماية الأخبار");
+    expect(publish).not.toHaveBeenCalled();
+    expect(rows['mt5_rate_limits']).toHaveLength(0);
+  });
   it("concurrent strategies cannot both publish an unprotected same-side entry", async () => {
     const { db, rows } = database();
     let published = 0;

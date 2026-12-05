@@ -13,6 +13,7 @@ import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
 import { smartEntryBlock, withCoordinatedEntry } from "./entry-policy.server";
+import { newsEntryBlock } from "./news-protocol.server";
 import { classifyRegime, regimeLine, regimeVerdict } from "./regime";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -277,6 +278,8 @@ export async function momentumTick(db: any) {
       }
     }
     const publish = async () => {
+      const news = await newsEntryBlock();
+      if (news) throw new Error(news);
       if (live) {
         const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
         const spec = latest?.payload?.instruments?.[sym];

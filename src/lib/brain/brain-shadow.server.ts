@@ -12,6 +12,7 @@ import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
 import { recordSessionDeals, tradingState } from "@/lib/trading-session.server";
 import { smartEntryBlock, withCoordinatedEntry } from "./entry-policy.server";
+import { newsEntryBlock } from "./news-protocol.server";
 
 const SYMS = BOT_SYMBOLS;
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -416,6 +417,8 @@ export async function brainShadowTick(db: any) {
       }
       // Reserve the hourly signal before queuing. A unique index prevents concurrent ticks from sending duplicates.
       const publish = async () => {
+        const news = await newsEntryBlock();
+        if (news) throw new Error(news);
         const signalId = crypto.randomUUID();
         const { error: signalError } = await db.from("brain_signals").insert({
           id: signalId,

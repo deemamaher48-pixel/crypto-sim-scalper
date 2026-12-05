@@ -1,7 +1,7 @@
 // MT5 X DIAB News engine (pure, metals): trades only around scheduled high-impact USD releases.
 // Separate from scalp/momentum: own quota (one trade per event per metal), own rules, fixed 10$/0.01 stop.
 // Smart, not blind: maps pre-news liquidity, never trades the first minute (spread/slippage), separates
-// a liquidity sweep (fade) from a clean breakout (enter only on the retest), and expires after 10 minutes.
+// a liquidity sweep (fade) from a clean breakout; both require a retest after the 3-minute storm.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, type Bar, type Side } from "./htf";
@@ -10,7 +10,7 @@ import { boundedTarget, fixedStopPts } from "./profit-policy";
 
 export const NEWS = {
   preSec: 30 * 60, // liquidity map: the 30 minutes before the release
-  startSec: 60, // no entries in the first minute (spread spikes, requotes)
+  startSec: 3 * 60, // no entries in the first three minutes (spread spikes, requotes)
   endSec: 10 * 60, // the opportunity expires 10 minutes after the release
   entryWindowSec: 90, // act only right after an M1 close
   minBody: 0.6, // breakout candle body share
@@ -72,17 +72,19 @@ export function decideNews(a: {
   const no = (reason: string) => ({ signal: null, reason });
   const { event: ev } = a;
   if (a.traded) return no("صفقة هالخبر انفتحت — ممنوع التكرار");
-  if (a.nowSec < ev.at + NEWS.startSec) return no("الدقيقة الأولى للخبر — انتظار هدوء السبريد");
-  if (a.nowSec > ev.at + NEWS.endSec) return no("انتهت نافذة الخبر (10 دقائق)");
-  const cap = NEWS.maxSpread[a.symbol];
-  if (cap != null && a.spread != null && Number.isFinite(a.spread) && a.spread > cap)
-    return no(`السبريد ${a.spread} عالي — انتظار رجوعه طبيعي`);
+  if (a.nowSec < ev.at + NEWS.startSec) return no("أول 3 دقائق للخبر — انتظار هدوء الصدمة");
+  if (a.nowSec >= ev.at + NEWS.endSec) return no("انتهت نافذة الخبر (10 دقائق)");
+  const slPts = fixedStopPts(a.symbol, a.instrument);
+  if (!slPts) return no("تعذّر حساب الستوب الثابت");
+  const cap = slPts * 0.05;
+  if (a.spread == null || !Number.isFinite(a.spread) || a.spread < 0) return no("سبريد المعدن غير متاح — لا دخول");
+  if (a.spread > cap) return no(`السبريد ${a.spread} عالي — انتظار رجوعه طبيعي`);
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5");
   const pre = a.m1.filter((b) => b.time >= ev.at - NEWS.preSec && b.time < ev.at);
   const post = a.m1.filter((b) => b.time >= ev.at);
   if (pre.length < 15) return no("شموع ما قبل الخبر غير كافية لرسم السيولة");
   const k = post.at(-1);
-  if (!k || post.length < 2) return no("انتظار إغلاق شموع ما بعد الخبر");
+  if (!k || post.length < 3 || k.time + 60 > a.nowSec) return no("انتظار إغلاق شموع ما بعد الخبر");
   if (a.nowSec - (k.time + 60) > NEWS.entryWindowSec) return no("انتظار إغلاق شمعة 1د جديدة");
   const hi = Math.max(...pre.map((b) => b.high)),
     lo = Math.min(...pre.map((b) => b.low)),
@@ -97,17 +99,19 @@ export function decideNews(a: {
   const why: string[] = [`📰 ${ev.title}`, `🗺️ سيولة قبل الخبر ${lo}–${hi}`];
   const sweptHi = Math.max(...post.map((b) => b.high)) > hi,
     sweptLo = Math.min(...post.map((b) => b.low)) < lo;
-  // 1) Liquidity sweep: the spike took the pre-news high/low and the latest candle closed back inside.
-  if (sweptHi && k.close < hi && bear && !(sweptLo && k.close < lo)) {
+  // A reclaim alone isn't an entry: require a later test that holds the reclaimed level.
+  const reclaimHi = earlier.some((b) => b.high > hi && b.close < hi && b.close < b.open);
+  const reclaimLo = earlier.some((b) => b.low < lo && b.close > lo && b.close > b.open);
+  if (sweptHi && reclaimHi && k.high >= hi - NEWS.retestAtr * atr && k.close < hi && bear && !(sweptLo && k.close < lo)) {
     side = "short";
     kind = "sweep";
     extreme = Math.max(...post.map((b) => b.high));
-    why.push(`🪤 مصيدة: الخبر سحب قمة ${hi} ورجع جوّا — بيع مع الانعكاس`);
-  } else if (sweptLo && k.close > lo && bull && !(sweptHi && k.close > hi)) {
+    why.push(`🪤 مصيدة: سحب قمة ${hi} ورجع جوّا وأعاد اختبارها — بيع مع الانعكاس`);
+  } else if (sweptLo && reclaimLo && k.low <= lo + NEWS.retestAtr * atr && k.close > lo && bull && !(sweptHi && k.close > hi)) {
     side = "long";
     kind = "sweep";
     extreme = Math.min(...post.map((b) => b.low));
-    why.push(`🪤 مصيدة: الخبر سحب قاع ${lo} ورجع جوّا — شراء مع الانعكاس`);
+    why.push(`🪤 مصيدة: سحب قاع ${lo} ورجع جوّا وأعاد اختباره — شراء مع الانعكاس`);
   } else {
     // 2) Clean breakout: an earlier post-news candle closed beyond the level with a full body;
     //    never chase it — enter only when the latest candle retests the level and holds.
@@ -128,8 +132,6 @@ export function decideNews(a: {
   if (!side || !kind) return no("الخبر ما أعطى مصيدة واضحة ولا كسر مع إعادة اختبار");
   const d = side === "long" ? 1 : -1,
     entry = k.close;
-  const slPts = fixedStopPts(a.symbol, a.instrument);
-  if (!slPts) return no("تعذّر حساب الستوب الثابت");
   // The fixed stop must sit beyond the news wick, otherwise the next spike takes it.
   if ((entry - extreme) * d + 0.1 * atr > slPts) return no("ذيل الخبر أعرض من الستوب الثابت — تخطّي");
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,

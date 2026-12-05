@@ -2,10 +2,11 @@ import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import type { BotSymbol } from "@/lib/symbol-config";
 import type { Bar, Side } from "./htf";
 import { overextendedBlock, postTargetBlock, SMART, stopCapBlock, unprotectedSameSide, type CoordinatedPosition } from "./entry-policy";
+import { newsEntryBlock } from "./news-protocol.server";
 
 /** Exposure is re-read while a uniquely inserted database lease is held through publication.
  * Release after publication: secured trades do not suffer an arbitrary timed cooldown. */
-export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Side, started: string, publish: () => Promise<void>): Promise<boolean> {
+export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Side, started: string, publish: () => Promise<void>, news = false): Promise<boolean> {
   const bucket = `entry:coord:${started}:${symbol}:${side}`;
   const token = new Date().toISOString();
   const { error: pruneError } = await db.from("mt5_rate_limits").delete().eq("bucket", bucket)
@@ -16,6 +17,8 @@ export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Sid
   if (leaseError) throw leaseError;
   try {
     if (!await exposureAllowsEntry(db, symbol, side, started)) return false;
+    const block = await newsEntryBlock(news);
+    if (block) throw new Error(block);
     await publish();
     return true;
   } finally {
@@ -61,6 +64,8 @@ async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, start
 }
 /** Shared smart guard for all runners: stop cap (fixed-lot systems), overextension, post-target cooldown. */
 export async function smartEntryBlock(db: any, symbol: BotSymbol, side: Side, bars: Bar[], slPts: number | null, nowSec: number): Promise<string | null> {
+  const news = await newsEntryBlock();
+  if (news) return news;
   const cap = slPts == null ? null : stopCapBlock(symbol, slPts);
   if (cap) return cap;
   const ext = overextendedBlock(bars, side);

@@ -2,7 +2,10 @@
 // column, no schema change), own quota (one trade per event per metal), own rules in news.ts.
 // Rows share strategy "momentum" with type "news" because the database only allows three strategies;
 // the momentum runner ignores type "news", so quotas and management never mix.
-import { decideNews, nextEvent, activeEvent, parseCalendar, NEWS, type NewsEvent } from "./news";
+import { decideNews, nextEvent, NEWS } from "./news";
+import { newsCalendar } from "./news-calendar.server";
+import { currentNewsState, newsEntryBlock, botPositions } from "./news-protocol.server";
+export { newsCalendar } from "./news-calendar.server";
 import { fitLot, valuePerLot } from "./scalp";
 import { outcomeOfPnl } from "./htf";
 import { fibManage } from "./fib-live.server";
@@ -14,23 +17,6 @@ import { recordSessionDeals } from "@/lib/trading-session.server";
 import { withCoordinatedEntry } from "./entry-policy.server";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
-const FEED = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
-let cache: { at: number; events: NewsEvent[] } | null = null;
-
-/** Weekly calendar, refreshed at most every 30 minutes per worker; fail-closed (no events = no trades). */
-export async function newsCalendar(now = Date.now()): Promise<NewsEvent[] | null> {
-  if (cache && now - cache.at < 30 * 60_000) return cache.events;
-  try {
-    const r = await fetch(FEED, { headers: { "User-Agent": "Mozilla/5.0 MT5-X-DIAB" }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) throw new Error(String(r.status));
-    cache = { at: now, events: parseCalendar(await r.json()) };
-  } catch (e) {
-    console.error("news calendar", e);
-    if (!cache) return null;
-  }
-  return cache.events;
-}
-
 export async function newsTick(db: any): Promise<string> {
   const { data: c, error: ce } = await db.from("mt5_control").select("*").eq("id", 1).single();
   if (ce || !c) throw new Error("تعذّر قراءة حالة نظام الأخبار");
@@ -56,7 +42,8 @@ export async function newsTick(db: any): Promise<string> {
       .eq("execution_mode", mode)
       .gte("created_at", started);
   const { data: open } = await news().is("outcome", null);
-  const ev = activeEvent(events, nowSec);
+  const protocol = await currentNewsState(now);
+  const ev = protocol.newsAllowed ? protocol.event : null;
   if (!open?.length && !ev) {
     const n = nextEvent(events, nowSec);
     return n ? `📰 الخبر الجاي: ${n.title} — ${new Date(n.at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` : "📰 ما في أخبار قوية باقي هالأسبوع";
@@ -114,6 +101,7 @@ export async function newsTick(db: any): Promise<string> {
     }
     // 2) New entry only inside the event window.
     if (!ev) continue;
+    if (live && (await botPositions(db, positions, ev.at)).length) { notes.push(`${tag}: انتظار تأكيد إغلاق صفقات البوت السابقة للخبر`); continue; }
     if (c.emergency_stop) { notes.push(`${tag}: إيقاف الطوارئ مفعّل`); continue; }
     if (!c[enabledField(sym)]) { notes.push(`${tag}: الرمز مطفي`); continue; }
     if (!m1) { notes.push(`${tag}: شموع 1د غير حديثة`); continue; }
@@ -125,22 +113,28 @@ export async function newsTick(db: any): Promise<string> {
       balance,
       traded: !!done?.length,
       symbol: sym,
-      spread: sym === "XAUUSD" ? Number(p.spread) : null,
+      spread: Number(p.instruments?.[sym]?.spread ?? (sym === "XAUUSD" ? p.spread : NaN)),
       ...(p.instruments?.[sym] ? { instrument: p.instruments[sym] } : {}),
     });
     if (!d.signal) { notes.push(`${tag}: ${d.reason}`); continue; }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
     const publish = async () => {
+      const newsBlock = await newsEntryBlock(true);
+      if (newsBlock) throw new Error(newsBlock);
       if (live) {
         const [{ data: ctl }, { data: latest }] = await Promise.all([
           db.from("mt5_control").select("*").eq("id", 1).single(),
           db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle(),
         ]);
         const spec = latest?.payload?.instruments?.[sym];
+        const spread = Number(spec?.spread ?? (sym === "XAUUSD" ? latest?.payload?.spread : NaN));
         const v = valuePerLot(sym, spec);
+        if (Array.isArray(latest?.payload?.positions) && (await botPositions(db, latest.payload.positions, ev.at)).length)
+          throw new Error("صفقة بوت ما زالت مفتوحة — لا دخول أخبار قبل تأكيد الإغلاق");
         if (!ctl || ctl.trading_started_at !== started || ctl.emergency_stop || !ctl.nas_enabled || !ctl[enabledField(sym)] ||
           ctl.brain_mode !== "live" || entryDataBlock(latest, Date.now()) || !v ||
+          !Number.isFinite(spread) || spread < 0 || spread > s.slPts * 0.05 ||
           fitLot(s.slPts, v, Number(latest?.payload?.balance) * NEWS.riskPct, s.lot, spec) !== s.lot)
           throw new Error("تغيّرت الحالة أو الميزانية — لم يُرسل دخول الخبر");
       }
@@ -186,7 +180,7 @@ export async function newsTick(db: any): Promise<string> {
     };
     try {
       if (live) {
-        if (!(await withCoordinatedEntry(db, sym, s.side, started, publish))) {
+        if (!(await withCoordinatedEntry(db, sym, s.side, started, publish, true))) {
           notes.push(`${tag}: انتظار تأمين صفقة بنفس الاتجاه`);
           continue;
         }

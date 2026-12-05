@@ -14,6 +14,10 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         const { scalpTick } = await import("@/lib/brain/scalp.server");
         const { momentumTick } = await import("@/lib/brain/momentum.server");
         const { newsTick } = await import("@/lib/brain/news.server");
+        const { newsProtectionTick } = await import("@/lib/brain/news-protocol.server");
+        // Safety precedes all entry runners, and remains active when news entries are switched off.
+        try { await newsProtectionTick(supabaseAdmin); }
+        catch (e) { console.error("news protection", e); }
         // Swing, scalp and momentum run independently: one failing never stops the others.
         const results = await Promise.allSettled([
           brainShadowTick(supabaseAdmin),
