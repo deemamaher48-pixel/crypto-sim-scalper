@@ -1,5 +1,5 @@
 import { symbolOf } from "@/lib/symbol-config";
-import { newsCalendar } from "./news-calendar.server";
+import { newsCalendar, newsCalendarQuiet } from "./news-calendar.server";
 import { isNewsEntry, newsBlock, newsState, type NewsState } from "./news-protocol";
 
 export async function currentNewsState(now = Date.now()): Promise<NewsState> {
@@ -57,6 +57,7 @@ async function alert(db: any, key: string, text: string, now: number): Promise<v
  * Unknown/leased closes are not blindly retried; only fresh broker absence confirms flatness. */
 async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
   if (s.phase === "unavailable") {
+    if (newsCalendarQuiet(now)) return s;
     await alert(db, "calendar", "⚠️ حماية الأخبار ┃ أجندة الأخبار غير متاحة\nالدخول الجديد موقّف احتياطياً؛ إدارة الصفقات القائمة مستمرة.", now);
     return s;
   }

@@ -78,6 +78,24 @@ function database() {
 }
 
 describe("broker-confirmed pre-news safety", () => {
+  it("silences unavailable-calendar alerts during the closed weekend without authorizing entries", async () => {
+    const { db, closes, rows } = database();
+    const unavailable = newsState(null, Date.parse("2026-12-06T12:30:00Z") / 1000);
+    const result = await newsProtectionTick(db, Date.parse("2026-12-06T12:30:00Z"), unavailable);
+    expect(result.ordinaryAllowed).toBe(false);
+    expect(result.newsAllowed).toBe(false);
+    expect(notifyOwners).not.toHaveBeenCalled();
+    expect(rows("mt5_rate_limits")).toHaveLength(0);
+    expect(closes()).toHaveLength(0);
+  });
+  it("restores calendar-failure alerts before Sunday market reopening", async () => {
+    const { db, rows } = database();
+    const now = Date.parse("2026-12-06T20:00:00Z");
+    const result = await newsProtectionTick(db, now, newsState(null, now / 1000));
+    expect(result.ordinaryAllowed).toBe(false);
+    expect(rows("mt5_rate_limits").map((r) => r.bucket)).toEqual(["alert:news:calendar"]);
+    expect(notifyOwners).toHaveBeenCalledTimes(1);
+  });
   it("closes both profitable and losing bot metals across sessions, never manual tickets", async () => {
     const { db, closes, rows } = database();
     await newsProtectionTick(db, NOW, state);
