@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 const NOW = Date.parse("2026-12-05T14:57:00Z");
 const feed = [{ country: "USD", impact: "High", date: "2026-12-04T13:30:00Z", title: "NFP" }];

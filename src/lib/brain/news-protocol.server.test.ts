@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newsProtectionTick, botPositions } from "./news-protocol.server";
 import { newsState } from "./news-protocol";
