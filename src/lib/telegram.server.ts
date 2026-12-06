@@ -1,16 +1,20 @@
 const GW = "https://connector-gateway.lovable.dev/telegram";
 
-export async function tg(method: string, body: Record<string, unknown>) {
+/** Direct BotFather token survives workspace moves; the connector is only a fallback. */
+function target(method: string): { url: string; headers: Record<string, string> } {
+  const B = process.env["TELEGRAM_BOT_TOKEN"];
+  if (B) return { url: `https://api.telegram.org/bot${B}/${method}`, headers: {} };
   const L = process.env["LOVABLE_API_KEY"],
     T = process.env["TELEGRAM_API_KEY"];
   if (!L || !T) throw new Error("Telegram not configured");
-  const res = await fetch(`${GW}/${method}`, {
+  return { url: `${GW}/${method}`, headers: { Authorization: `Bearer ${L}`, "X-Connection-Api-Key": T } };
+}
+
+export async function tg(method: string, body: Record<string, unknown>) {
+  const t = target(method);
+  const res = await fetch(t.url, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${L}`,
-      "X-Connection-Api-Key": T,
-      "Content-Type": "application/json",
-    },
+    headers: { ...t.headers, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const j = await res.json().catch(() => ({}));
@@ -20,12 +24,10 @@ export async function tg(method: string, body: Record<string, unknown>) {
 
 /** Multipart media stays server-side; the gateway supplies the bot credentials. */
 export async function tgMultipart(method: string, body: FormData) {
-  const L = process.env["LOVABLE_API_KEY"],
-    T = process.env["TELEGRAM_API_KEY"];
-  if (!L || !T) throw new Error("Telegram not configured");
-  const res = await fetch(`${GW}/${method}`, {
+  const t = target(method);
+  const res = await fetch(t.url, {
     method: "POST",
-    headers: { Authorization: `Bearer ${L}`, "X-Connection-Api-Key": T },
+    headers: t.headers,
     body,
     signal: AbortSignal.timeout(25_000),
   });
