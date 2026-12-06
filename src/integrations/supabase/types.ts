@@ -22,6 +22,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           api_key: string
           api_secret: string
@@ -59,6 +60,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ema_fast?: number
           ema_slow?: number
@@ -125,6 +127,7 @@ export type Database = {
           type: string
           why: string
         }
+        ComputedFields: never
         Insert: {
           bar_time?: number | null
           broker_ticket?: number | null
@@ -191,6 +194,7 @@ export type Database = {
           tp: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           comment?: string | null
@@ -262,6 +266,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           allowed_symbols?: string[]
           analysis_at?: string | null
@@ -342,6 +347,7 @@ export type Database = {
           message_id: number | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           chat_id: number
           created_at?: string
@@ -373,7 +379,7 @@ export type Database = {
       mt5_media_jobs: {
         Row: {
           completed_at: string | null
-          context: Json
+          context: NonNullable<Json>
           created_at: string
           event: string
           event_key: string
@@ -385,9 +391,10 @@ export type Database = {
           symbol: string
           ticket: number | null
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
-          context?: Json
+          context?: NonNullable<Json>
           created_at?: string
           event: string
           event_key: string
@@ -401,7 +408,7 @@ export type Database = {
         }
         Update: {
           completed_at?: string | null
-          context?: Json
+          context?: NonNullable<Json>
           created_at?: string
           event?: string
           event_key?: string
@@ -418,16 +425,17 @@ export type Database = {
       mt5_media_settings: {
         Row: {
           audio_enabled: boolean
-          capabilities: Json
+          capabilities: NonNullable<Json>
           enabled: boolean
           heartbeat_at: string | null
           id: number
           updated_at: string
           video_enabled: boolean
         }
+        ComputedFields: never
         Insert: {
           audio_enabled?: boolean
-          capabilities?: Json
+          capabilities?: NonNullable<Json>
           enabled?: boolean
           heartbeat_at?: string | null
           id?: number
@@ -436,7 +444,7 @@ export type Database = {
         }
         Update: {
           audio_enabled?: boolean
-          capabilities?: Json
+          capabilities?: NonNullable<Json>
           enabled?: boolean
           heartbeat_at?: string | null
           id?: number
@@ -451,6 +459,7 @@ export type Database = {
           hits: number
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           bucket: string
           hits: number
@@ -466,17 +475,18 @@ export type Database = {
       mt5_status: {
         Row: {
           id: number
-          payload: Json
+          payload: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: number
-          payload?: Json
+          payload?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
           id?: number
-          payload?: Json
+          payload?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: []
@@ -490,6 +500,7 @@ export type Database = {
           ticket: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           day: string
           profit: number
@@ -508,6 +519,28 @@ export type Database = {
         }
         Relationships: []
       }
+      news_calendar_cache: {
+        Row: {
+          events: Json | null
+          fetched_at: string | null
+          id: number
+          tried_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          events?: Json | null
+          fetched_at?: string | null
+          id?: number
+          tried_at?: string | null
+        }
+        Update: {
+          events?: Json | null
+          fetched_at?: string | null
+          id?: number
+          tried_at?: string | null
+        }
+        Relationships: []
+      }
       paper_services: {
         Row: {
           enabled: boolean
@@ -515,16 +548,17 @@ export type Database = {
           last_tick_at: string | null
           lease_token: string | null
           lease_until: string | null
-          state: Json
+          state: NonNullable<Json>
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           enabled?: boolean
           last_message?: string
           last_tick_at?: string | null
           lease_token?: string | null
           lease_until?: string | null
-          state?: Json
+          state?: NonNullable<Json>
           user_id: string
         }
         Update: {
@@ -533,7 +567,7 @@ export type Database = {
           last_tick_at?: string | null
           lease_token?: string | null
           lease_until?: string | null
-          state?: Json
+          state?: NonNullable<Json>
           user_id?: string
         }
         Relationships: []
@@ -545,6 +579,7 @@ export type Database = {
           panel_message_id: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           chat_id: number
           created_at?: string
@@ -564,6 +599,7 @@ export type Database = {
           chat_id: number
           created_at: string
         }
+        ComputedFields: never
         Insert: {
           chat_id: number
           created_at?: string
@@ -582,6 +618,7 @@ export type Database = {
           used_at: string | null
           used_by: number | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -604,6 +641,7 @@ export type Database = {
           created_at: string
           expires_at: string
         }
+        ComputedFields: never
         Insert: {
           chat_id: number
           created_at?: string
@@ -635,6 +673,7 @@ export type Database = {
           target_price: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           closed_at?: string | null
           entry_price: number
@@ -679,6 +718,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -702,6 +742,7 @@ export type Database = {
           status: string
           task: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           expires_at?: string
@@ -750,7 +791,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      mt5_expire_commands: { Args: never; Returns: undefined }
+      mt5_expire_commands: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       mt5_lease_commands: {
         Args: { p_lease_sec?: number; p_limit?: number }
         Returns: {

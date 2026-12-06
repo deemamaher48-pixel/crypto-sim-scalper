@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/integrations/supabase/client.server", () => { throw new Error("no db in tests"); });
 const NOW = Date.parse("2026-12-04T14:57:00Z");
 const feed = [{ country: "USD", impact: "High", date: "2026-12-04T13:30:00Z", title: "NFP" }];
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
