@@ -15,7 +15,7 @@
 - Recent MT5 commands are displayed on the authenticated operations page, not the dashboard; both reuse the existing overview query to keep execution behavior unchanged.
 - Telegram recent commands live in the read-only history sub-panel with refresh/back callbacks, not the main owner panel, to keep controls concise without changing trade execution.
 - Telegram's main panel shows operational status and confirmed executed-entry counts; strategy details, positions and settings use separate sub-panels to keep the owner view concise without changing entry logic.
-- Telegram calls use TELEGRAM_BOT_TOKEN directly (api.telegram.org) with the connector as fallback, and the webhook secret derives from the same key — survives workspace moves.
+- Telegram uses TELEGRAM_BOT_TOKEN directly (connector fallback); webhook secret derives from it — survives workspace moves.
 - Telegram panel formatting travels with its view; HTML views escape dynamic text and the webhook preserves their parse mode so emphasis renders safely on sends and refreshes.
 - Telegram symbol controls use explicit desired states in the same mt5_control fields as the website, with read-back verification; operational requests remain broker-confirmed, never reported as executed on queue insertion.
 - Trade history is never truncated on insert; account reads paginate until exhausted, and src/lib/trade-history.ts shares outcome presentation.
@@ -40,4 +40,4 @@
 - Telegram manual weekly adjustments (presentation-only telegram-weekly helper, explicit UTC weeks) are folded into the displayed weekly total; never in the broker ledger, risk or quotas.
 - Owner "reset trade counters" writes reset:<ISO> into mt5_control.strategy (retired column, no migration tool); quotaStart() makes daily quotas/per-day loss stops count from it while P&L and account loss brakes are untouched.
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.
-- Shared profit-policy/stop-manager prevent competing protection commands.
+
