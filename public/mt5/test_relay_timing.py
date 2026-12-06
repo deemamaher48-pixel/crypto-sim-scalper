@@ -13,20 +13,20 @@ class StopLoop(BaseException):
 
 
 class RelayTimingTests(unittest.TestCase):
-    def run_loop(self, request_duration=0):
+    def run_loop(self, request_duration=0, commands=True, start=0.0, until=3):
         tree = ast.parse(Path(__file__).with_name("relay_simple.py").read_text(encoding="utf-8"))
         nodes = [n for n in tree.body if (
             isinstance(n, ast.FunctionDef) and n.name == "main") or (
             isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and
-                t.id == "STATUS_INTERVAL_SEC" for t in n.targets))]
-        clock = [0.0]
+                t.id.endswith(("_INTERVAL_SEC", "_HOLD_SEC")) for t in n.targets))]
+        clock = [start]
         uploads = []
         command = {"command_id": "same-command", "action": "BUY", "symbol": "XAUUSD",
                    "expires_at": "2026-11-28T00:00:00Z"}
 
         def sleep(seconds):
             clock[0] += seconds
-            if clock[0] >= 3:
+            if clock[0] >= start + until:
                 raise StopLoop()
 
         def api(method, path, body=None):
@@ -34,7 +34,7 @@ class RelayTimingTests(unittest.TestCase):
                 uploads.append(clock[0])
                 clock[0] += request_duration
             if path == "/pending":
-                return 200, {"server_time": "2026-11-27T00:00:00Z", "commands": [command]}
+                return 200, {"server_time": "2026-11-27T00:00:00Z", "commands": [command] if commands else []}
             return 200, {}
 
         with tempfile.TemporaryDirectory() as root:
@@ -68,6 +68,16 @@ class RelayTimingTests(unittest.TestCase):
         _, execute = self.run_loop()
         execute.assert_called_once()
         self.assertEqual(execute.call_args.args[0]["command_id"], "same-command")
+
+    def test_idle_market_checks_every_three_seconds(self):
+        monday = 4 * 86400 + 12 * 3600
+        uploads, _ = self.run_loop(commands=False, start=monday, until=7)
+        self.assertEqual([u - monday for u in uploads], [0.0, 3.0, 6.0])
+
+    def test_weekend_checks_every_fifteen_seconds(self):
+        saturday = 2 * 86400 + 12 * 3600
+        uploads, _ = self.run_loop(commands=False, start=saturday, until=31)
+        self.assertEqual([u - saturday for u in uploads], [0.0, 15.0, 30.0])
 
 
 if __name__ == "__main__":

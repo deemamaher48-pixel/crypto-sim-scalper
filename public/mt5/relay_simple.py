@@ -112,7 +112,10 @@ MAX_LOT = 1.50  # transport ceiling; EA and cloud enforce instrument-specific ri
 SNAPSHOT = FILES / "snapshot.json"
 CANDLES = FILES / "candles.json"
 STALE_SEC = 90  # only a real freeze (90s+) counts as disconnected
-STATUS_INTERVAL_SEC = 1.0  # at most 60 status posts/minute; matches the server limit
+STATUS_INTERVAL_SEC = 1.0  # active cadence: at most 60 status posts/minute; matches the server limit
+IDLE_INTERVAL_SEC = 3.0  # market open, no bot position/command: entries trigger on closed candles
+WEEKEND_INTERVAL_SEC = 15.0  # metals closed; well inside the 60s cloud freshness window
+ACTIVE_HOLD_SEC = 120  # stay fast after any command so execution and read-back are immediate
 
 def ea_alive():
     try: return time.time() - SNAPSHOT.stat().st_mtime < STALE_SEC
@@ -358,7 +361,15 @@ def main():
     if not DRY:
         try: start_media_worker()
         except Exception as e: log.warning("media startup skipped: %s", str(e)[:200])
-    last_snap = time.monotonic() - STATUS_INTERVAL_SEC; last_candles = 0
+    last_snap = float("-inf"); last_candles = 0
+    last_poll = float("-inf"); active_until = 0.0; has_pos = False
+
+    def cadence():  # adaptive: fast with positions/commands, calm when idle, slow on weekends
+        if has_pos or time.monotonic() < active_until: return STATUS_INTERVAL_SEC, 0.25
+        t = time.time(); wd = (int(t // 86400) + 3) % 7; hr = (t % 86400) / 3600
+        if wd == 5 or (wd == 6 and hr < 21.5) or (wd == 4 and hr >= 21.5):
+            return WEEKEND_INTERVAL_SEC, 5.0
+        return IDLE_INTERVAL_SEC, IDLE_INTERVAL_SEC
     ready_task = sys.argv[sys.argv.index("--update-ready") + 1] if "--update-ready" in sys.argv else None
     while True:
         try:
@@ -371,7 +382,8 @@ def main():
                     subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--apply-update", str(os.getpid()), _update_request],
                                      cwd=str(Path(__file__).resolve().parent), creationflags=0x00000008)
                     return  # Supervisor waits for this process to exit.
-            if time.monotonic() - last_snap >= STATUS_INTERVAL_SEC:  # live balance/positions; stale file = MT5 disconnected
+            status_every, poll_every = cadence()
+            if time.monotonic() - last_snap >= status_every:  # live balance/positions; stale file = MT5 disconnected
                 snap = jload(SNAPSHOT, None) if SNAPSHOT.exists() else None
                 if not ea_alive() or not isinstance(snap, dict):
                     snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
@@ -382,6 +394,7 @@ def main():
                             cd = jload(CANDLES, None)
                             if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
                     except OSError: pass
+                has_pos = bool(snap.get("positions"))
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.monotonic()
@@ -393,11 +406,15 @@ def main():
             for cid, body in list(outbox.items()):  # retry unsent results
                 st, _ = api("POST", "/vps-result" if cid.startswith("vps:") else "/result", body)
                 if st in (200, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox); log.info("result %s -> %s", cid, st)
+            if time.monotonic() - last_poll < poll_every and not outbox:
+                time.sleep(0.25); continue
+            last_poll = time.monotonic()
             st, data = api("GET", "/pending")
             if st != 200: log.warning("pending HTTP %s", st); time.sleep(5); continue
             if data.get("emergency_stop"):
                 time.sleep(1); continue
             now = iso(data["server_time"])
+            if data.get("commands"): active_until = time.monotonic() + ACTIVE_HOLD_SEC
             for c in data.get("commands", []):
                 cid = c["command_id"]
                 if cid in done: continue

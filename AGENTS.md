@@ -30,7 +30,7 @@
 - A deployment-time resume request is consumed only by the corrected runner after fresh MT5 data; explicit owner emergency-stop actions clear it so deployment cannot override a later stop.
 - VPS maintenance runs only whitelisted tasks (src/lib/vps-tasks.ts) via the relay polling /api/public/mt5/vps-tasks; restarts need confirmation and are refused while a bot ticket is open — no remote arbitrary shell, no inbound port.
 - Relay public asset downloads use an explicit browser User-Agent without bridge credentials — hosting rejects Python's default agent and asset requests must not expose the bridge key.
-- Relay status uploads use a one-second monotonic interval measured after each response; keep command polling and EA timing unchanged to respect the 60/minute status limit without altering execution safety.
+- Relay cadence is adaptive: 1s status/0.25s polling with open positions or for 2 minutes after any command, 3s when idle, 15s status/5s polling on metals weekends — cuts idle request volume while staying inside the 60s freshness window and 60/minute status limit.
 - Relay self-updates use fixed public assets, syntax validation and a detached rollback supervisor; success requires a fresh cloud status response, and MT5 itself is never restarted.
 
 - Metals share account loss brakes but keep per-symbol candles, cooldowns, hourly reservations and controls; silver sizing requires broker tick metadata and a second EA-side risk check to prevent gold contract assumptions.
