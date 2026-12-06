@@ -232,6 +232,13 @@
       "when": 1796588107350,
       "tag": "0032_news_calendar_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796593105588,
+      "tag": "0033_restrict_has_role_execution",
+      "breakpoints": true
     }
   ]
 }

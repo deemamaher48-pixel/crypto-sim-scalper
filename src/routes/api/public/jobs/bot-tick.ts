@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
+import { candleWatchdogState } from "@/lib/candle-watchdog";
 
 // Background bot: runs every enabled account's bot (or open trade) even when no page is open.
 export const Route = createFileRoute("/api/public/jobs/bot-tick")({
@@ -86,15 +87,14 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
             .eq("id", 1)
             .maybeSingle();
           const p = (st?.payload ?? {}) as { connected?: boolean; candles_at?: number };
-          const stale =
-            p.connected !== false && (!p.candles_at || Date.now() - p.candles_at > 3 * 60_000);
+          const stale = candleWatchdogState(p, Date.now());
           const { data: flag } = await supabaseAdmin
             .from("mt5_rate_limits")
             .select("hits")
             .eq("bucket", "alert:candles")
             .maybeSingle();
           const was = (flag?.hits ?? 0) > 0;
-          if (stale !== was) {
+          if (stale !== null && stale !== was) {
             await supabaseAdmin.from("mt5_rate_limits").delete().eq("bucket", "alert:candles");
             await supabaseAdmin.from("mt5_rate_limits").insert({
               bucket: "alert:candles",
