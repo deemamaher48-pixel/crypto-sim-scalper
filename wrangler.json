@@ -1,5 +1,6 @@
 {
   "name": "mt-5-x-diab",
+  "account_id": "009201f9face53d3314ac30d67bc6909",
   "compatibility_date": "2025-02-14",
   "compatibility_flags": ["nodejs_compat"],
   "main": "./.output/server/index.mjs",
