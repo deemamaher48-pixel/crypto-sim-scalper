@@ -4,7 +4,7 @@ import ast, ctypes, json, os, socket, subprocess, sys, threading, time, urllib.r
 from datetime import datetime
 from pathlib import Path
 
-BASE = "https://crypto-sim-scalper.lovable.app/api/public/mt5"
+BASE = "https://mt-5-x-diab.deema-maher48.workers.dev/api/public/mt5"
 if os.name == "nt":  # native Windows VPS
     HOME = Path(os.environ.get("USERPROFILE", "C:/")) / "mt5_bridge"
     FILES = Path(os.environ["APPDATA"]) / "MetaQuotes" / "Terminal" / "Common" / "Files"
@@ -429,7 +429,7 @@ def main():
                     _bot_tickets.add(int(result["ticket"]))
                 # Protective actions: retry twice if MT5 rejected (e.g. price moved during modify).
                 tries = 0
-                while not err and not result.get("success") and c["action"] in ("CLOSE", "BREAKEVEN", "CLOSE_PARTIAL") \
+                while not err and not result.get("success") and c["action"] in ("CLOSE", "BREAKEVEN") \
                         and result.get("error") not in ("no_positions", "position_not_found", "ea_not_running") and tries < 2:
                     tries += 1; time.sleep(0.3); result = run_ea(c)
                 log.info("executed %s %s -> %s", cid, c["action"], result)
