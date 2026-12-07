@@ -1,0 +1,29 @@
+# قواعد وهندسة المشروع الصارمة (Project Architecture & Guardrails)
+
+أنت تعمل كوكيل برمجي مساعد على نظام تداول متكامل (Cloudflare/TanStack Start + Supabase/Drizzle + Python Relay + MQL5 + PowerShell) متزامن مع بيئة Lovable. يُمنع منعاً باتاً كسر التوافق مع أي جزء من النظام.
+
+## 1. الملفات المولدة تلقائياً (ممنوع اللمس نهائياً - DO NOT EDIT)
+لا تقم بتعديل أو حذف أو إعادة كتابة هذه الملفات يدوياً تحت أي ظرف:
+- `src/routeTree.gen.ts` (يُولد تلقائياً بواسطة TanStack Start Router).
+- `src/integrations/supabase/*` (ملفات الاتصال والأنواع تُولد آلياً).
+
+## 2. إطار العمل والمسارات (TanStack Start v1)
+- **الراوتر:** المشروع يستخدم `@tanstack/react-start` حصراً. يُمنع تثبيت `react-router-dom` أو إنشاء `App.tsx`.
+- **أماكن الصفحات:** جميع الصفحات والمسارات تُوضع حصراً داخل `src/routes/`.
+- **منطق السيرفر:** يُمنع استخدام Supabase Edge Functions نهائياً. يُكتب منطق السيرفر حصراً عبر `createServerFn` أو مسارات API تحت `src/routes/api/`.
+- **مسارات MT5 والريلي:** أي مسار يتصل به `relay_simple.py` أو إكسبرت MT5 يجب أن يبقى تحت `src/routes/api/public/mt5/*` لتجنب طلب مصادقة المتصفح (JWT).
+
+## 3. قاعدة البيانات (Drizzle & Supabase)
+- **Append-Only Migrations:** يُمنع تعديل أو حذف أي ملف موجود مسبقاً داخل `drizzle/migrations/`. أي تغيير على الجداول يتم بإنشاء ملف Migration جديد برقم تسلسلي تالي فقط.
+- **الأمان والصلاحيات (RLS & Grants):** عند إنشاء أي جدول جديد، يجب تفعيل `ROW LEVEL SECURITY` وتحديد صلاحيات `GRANT` المناسبة (`anon` / `authenticated` / `service_role`).
+
+## 4. بروتوكول الميتاتريدر والريلي (حساس جداً - Trading Protocol)
+- **تطابق العقود (Schema Sync):** أي تعديل على بنية الرسائل (JSON Payload) في مسارات TypeScript يجب أن ينعكس فوراً وبنفس التسميات في `relay_simple.py` و `SimpleBridge.mq5`.
+- **ثبات صيغة التعليقات (Order Comments):** يعتمد النظام في فرز الصفقات وحساب الأرباح (P&L) وتقارير تلغرام على صيغ تعليقات محددة مثل `"brain scalp"` و `"brain mom"` وصيغة المسافات `"pts:SL/TP"`. يُمنع تغيير هذه الصيغ أو تنسيقها بدون تحديث شامل لكل من TS و Python و MQL5.
+- **منطق التنفيذ:** الإكسبرت `SimpleBridge.mq5` هو مصدر الحقيقة الوحيد لتنفيذ الصفقات وإعادة تمركز SL/TP بناءً على مسافات النقاط وسعر البروكر الفعلي.
+- **الأداء وعدم الحجب (Non-Blocking):**
+  - في `.mq5`: يُمنع استخدام دوال تحجب التنفيذ داخل `OnTick()`، ويجب التحقق دائماً من `GetLastError()` و `Retcodes`.
+  - في `relay_simple.py`: حافظ على مهلة اتصال قصيرة (Timeouts) وآلية إعادة محاولة (Retry) دون إيقاف حلقة النبضات (Heartbeat).
+
+## 5. سكريبتات الإدارة (PowerShell)
+- عند تعديل ملفات `.ps1` الخاصة بالـ Watchdog على الـ VPS، حافظ على آليات المراقبة التلقائية وتسجيل الأخطاء (Logging) دون إيقاف العمليات الحية فجأة.
