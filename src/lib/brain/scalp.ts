@@ -226,7 +226,8 @@ export function decideScalp(a: {
         boundedTarget(slPts, fib.targetPts * (slPts / fibSl), tick, SCALP.minRR, PROFIT.scalpMaxRR),
   );
   const v = valuePerLot(a.symbol, a.instrument);
-  const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot, a.instrument) : 0;
+  const maxLot = a.symbol === "XAGUSD" ? 0.01 : SCALP.maxLot;
+  const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
   if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
