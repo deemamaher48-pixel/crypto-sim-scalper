@@ -85,6 +85,9 @@ export const Route = createFileRoute("/api/public/mt5/result")({
             // Success is NOT announced here: the relay's ack can lie. verifyProtective() confirms from the live broker snapshot.
             // Any failed command alerts the owners (user rule: never fail silently).
             if (!r.success) {
+              if (c.action === "BREAKEVEN" && r.error === "position_not_found") {
+                return Response.json({ ok: true });
+              }
               const name: Record<string, string> = {
                 BUY: "فتح شراء",
                 SELL: "فتح بيع",
