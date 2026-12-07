@@ -1,0 +1,17 @@
+# التبعيات وملفات البناء
+node_modules/
+dist/
+.wrangler/
+.lovable/
+__pycache__/
+
+# الملفات المولدة تلقائياً والملفات الثنائية
+src/routeTree.gen.ts
+src/integrations/supabase/
+*.ex5
+
+# السجلات وملفات القفل لتوفير التوكنات
+*.log
+package-lock.json
+bun.lock
+pnpm-lock.yaml
