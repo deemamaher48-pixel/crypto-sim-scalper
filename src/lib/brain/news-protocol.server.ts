@@ -6,12 +6,7 @@ export async function currentNewsState(now = Date.now()): Promise<NewsState> {
   return newsState(await newsCalendar(now), Math.floor(now / 1000));
 }
 
-export async function newsEntryBlock(news = false): Promise<string | null> {
-  return newsBlock(await currentNewsState(), news);
-}
-
-/** Delivery-time gate also covers an order queued just before the freeze boundary. */
-export function deliverableInNews(c: { action: string; comment?: unknown }, state: NewsState): boolean {
+export async function newsEntryBlock(news = false): Promise<string> { state: NewsState): boolean {
   return c.action !== "BUY" && c.action !== "SELL" || newsBlock(state, isNewsEntry(c.comment)) == null;
 }
 
@@ -42,7 +37,7 @@ async function commandId(key: string): Promise<string> {
 async function alert(db: any, key: string, text: string, now: number): Promise<void> {
   const bucket = `alert:news:${key}`;
   const { error: prune } = await db.from("mt5_rate_limits").delete().eq("bucket", bucket)
-    .lt("window_start", new Date(now - 5 * 60_000).toISOString());
+    .lt("window_start", new Date(now - 4 * 60 * 60_000).toISOString());
   if (prune) throw prune;
   const { error } = await db.from("mt5_rate_limits").insert({ bucket, hits: 1, window_start: new Date(now).toISOString() });
   if (error?.code === "23505") return;
