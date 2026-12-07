@@ -10,7 +10,6 @@
 <!-- LOVABLE:END -->
 
 # Agent rules
-- Percentage loss-brake enforcement and its panel state come from the shared pure riskBrake/sessionBrake helpers; disabled limits use null, not zero, so reporting cannot accidentally stop entries.
 - MT5 media runs in a sidecar to isolate trading failures.
 - Cross-metal evidence is a shared pure candle-only module: runners pass optional fresh peer frames; it adds at most one confirmation after a local setup, never owns orders/risk/management, and only confirmed peer leadership permits a lower silver breakout threshold, so existing strategy silos remain authoritative.
 - Recent MT5 commands are displayed on the authenticated operations page, not the dashboard; both reuse the existing overview query to keep execution behavior unchanged.
