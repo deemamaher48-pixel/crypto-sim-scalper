@@ -6,7 +6,12 @@ export async function currentNewsState(now = Date.now()): Promise<NewsState> {
   return newsState(await newsCalendar(now), Math.floor(now / 1000));
 }
 
-export async function newsEntryBlock(news = false): Promise<string> { state: NewsState): boolean {
+export async function newsEntryBlock(news = false): Promise<string | null> {
+  return newsBlock(await currentNewsState(), news);
+}
+
+/** Delivery-time gate also covers an order queued just before the freeze boundary. */
+export function deliverableInNews(c: { action: string; comment?: unknown }, state: NewsState): boolean {
   return c.action !== "BUY" && c.action !== "SELL" || newsBlock(state, isNewsEntry(c.comment)) == null;
 }
 
