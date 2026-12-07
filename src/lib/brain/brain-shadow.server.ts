@@ -18,7 +18,6 @@ const SYMS = BOT_SYMBOLS;
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
 const TYPE_AR: Record<string, string> = { fvg: "🧠 SMC+ICT (FVG)", ob: "🧠 SMC+ICT (Order Block)" };
 const BRAKE_AR: Record<string, string> = {
-  daily_loss: "وصلنا حد الخسارة اليومي 3%",
   weekly_loss: "وصلنا حد الخسارة الأسبوعي 6%",
   two_losses_wait_4h: "خسارتين ورا بعض — منستنى شمعة 4H جديدة",
 };
@@ -471,7 +470,7 @@ export async function brainShadowTick(db: any) {
       const rr = (Math.abs(s.target - s.entry) / s.slPts).toFixed(1);
       if (!live)
         await notifyOwners(
-          `${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ الحد −${(balance * HTF.dailyLossPct).toFixed(0)}$${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
+          `${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ حد الخسارة اليومي ملغي${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
         );
     } catch (e) {
       console.error("brain", sym, e);

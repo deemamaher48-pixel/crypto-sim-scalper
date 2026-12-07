@@ -35,6 +35,10 @@ describe("fresh gold session", () => {
       "weekly_loss",
     );
   });
+  it("confirmed daily losses above 3% remain recorded without a daily brake", () => {
+    const risk = sessionBrake(353.26, [{ day: "2026-11-26", profit: -13.82 }], null, now);
+    expect(risk).toMatchObject({ todayPnl: -13.82, weekPnl: -13.82, totalPnl: -13.82, brake: null, dailyLimit: null });
+  });
   it("keeps daily profit separate from previous days", () => {
     expect(
       sessionPnl(

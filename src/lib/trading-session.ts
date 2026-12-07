@@ -44,7 +44,6 @@ export function confirmedDeals(deals: unknown, tickets: number[]) {
   return [...out].map(([ticket, profit]) => ({ ticket, profit }));
 }
 export const BRAKE_TEXT: Record<string, string> = {
-  daily_loss: "وصل حد الخسارة اليومي 3% من نتائج MT5 المؤكدة",
   weekly_loss: "وصل حد الخسارة الأسبوعي 6% من نتائج MT5 المؤكدة",
   two_losses_wait_4h: "خسارتين متتاليتين — انتظار شمعة 4H جديدة",
 };
@@ -58,7 +57,7 @@ export function sessionBrake(
   return {
     ...pnl,
     brake: riskBrake({ balance, ...pnl, lastTwoLossAt, nowSec: Math.floor(now / 1000) }),
-    dailyLimit: balance * HTF.dailyLossPct,
+    dailyLimit: null,
     weeklyLimit: balance * HTF.weeklyLossPct,
   };
 }

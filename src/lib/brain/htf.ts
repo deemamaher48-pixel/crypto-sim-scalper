@@ -26,7 +26,6 @@ export const HTF = {
   riskBaseBalance: 1000, // owner: size all strategies as if balance were at least 1000$
   bosLookback: 24, // BOS must be within the last 24 1H bars
   maxPerDay: 3, // max trades per UTC day (confluence engine)
-  dailyLossPct: 0.03,
   weeklyLossPct: 0.06,
   minRR: 2,
   slAtrMin: 1,
@@ -148,7 +147,7 @@ export function goldLot(balance: number, slPts: number) {
   return Math.max(lot, 0.01); // owner: balance never blocks; minimum lot when budget is small
 }
 
-/** Account brakes from realised results (USD, negative = loss). */
+/** Weekly and consecutive-loss brakes from realised results; no daily percentage brake. */
 export function riskBrake(a: {
   balance: number;
   todayPnl: number;
@@ -156,7 +155,6 @@ export function riskBrake(a: {
   lastTwoLossAt: number | null;
   nowSec: number;
 }): string | null {
-  if (a.todayPnl <= -a.balance * HTF.dailyLossPct) return "daily_loss";
   if (a.weekPnl <= -a.balance * HTF.weeklyLossPct) return "weekly_loss";
   if (
     a.lastTwoLossAt != null &&

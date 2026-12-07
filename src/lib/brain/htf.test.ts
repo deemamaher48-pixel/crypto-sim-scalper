@@ -34,9 +34,13 @@ describe("MT5 X DIAB v2 rules", () => {
   it("550.21 with 10 pts stop uses minimum lot", () => {
     expect(goldLot(550.21, 10)).toBe(0.01);
   });
-  it("daily loss brake at 3%, weekly at 6%", () => {
+  it("daily losses at and above the former 3% threshold do not stop entries", () => {
+    const base = { balance: 353.26, lastTwoLossAt: null, nowSec: 0 };
+    expect(riskBrake({ ...base, todayPnl: -353.26 * 0.03, weekPnl: -10.60 })).toBeNull();
+    expect(riskBrake({ ...base, todayPnl: -23.85, weekPnl: -13.82 })).toBeNull();
+  });
+  it("weekly loss brake remains at 6%", () => {
     const base = { balance: 1000, lastTwoLossAt: null, nowSec: 0 };
-    expect(riskBrake({ ...base, todayPnl: -30, weekPnl: -30 })).toBe("daily_loss");
     expect(riskBrake({ ...base, todayPnl: -29, weekPnl: -60 })).toBe("weekly_loss");
     expect(riskBrake({ ...base, todayPnl: -29, weekPnl: -59 })).toBeNull();
   });
