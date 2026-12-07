@@ -239,6 +239,13 @@
       "when": 1796593105588,
       "tag": "0033_restrict_has_role_execution",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796635801088,
+      "tag": "0034_align_silver_command_lots",
+      "breakpoints": true
     }
   ]
 }
