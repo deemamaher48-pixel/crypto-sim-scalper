@@ -2,7 +2,7 @@ import { parseCalendar, type NewsEvent } from "./news";
 
 const FEED = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
 const TTL = 30 * 60_000;
-const FALLBACK_TTL = 6 * 60 * 60_000;
+const FALLBACK_TTL = 7 * 24 * 60 * 60_000;
 /** Workers lose memory between runs, so the snapshot and the last attempt persist in the database:
  * one feed request per 30 min across all runs, avoiding the feed's 429 rate limit. */
 const RETRY_GAP = 30 * 60_000;
