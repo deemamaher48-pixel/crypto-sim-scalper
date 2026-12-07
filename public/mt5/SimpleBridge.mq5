@@ -255,7 +255,10 @@ void Handle(string file) {
 
    if (!PositionSelectByTicket(ticket)) { Reply(id, false, ticket, 0, "position_not_found"); return; }
    if (act == "CLOSE") ok = trade.PositionClose(ticket);
-   else if (act == "CLOSE_PARTIAL") ok = trade.PositionClosePartial(ticket, MathMin(lot, PositionGetDouble(POSITION_VOLUME)));
+   else if (act == "CLOSE_PARTIAL") {
+      ok = trade.PositionClosePartial(ticket, MathMin(lot, PositionGetDouble(POSITION_VOLUME)));
+      if (ok && PositionSelectByTicket(ticket)) LockBE(ticket);
+   }
    else if (act == "SET_TP") ok = tp > 0 && trade.PositionModify(ticket, PositionGetDouble(POSITION_SL), NormalizeDouble(tp, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS))); // cloud Fibonacci runner target
    else if (act == "BREAKEVEN") ok = sl > 0 ? SafeSL(ticket, sl) : LockBE(ticket); // sl>0: server-chosen lock/trail (tighten only)
    else { Reply(id, false, ticket, 0, "bad_action"); return; }
