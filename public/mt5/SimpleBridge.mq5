@@ -1,3 +1,4 @@
+// SimpleBridge v16: accepts plain or broker metal names.
 // SimpleBridge v15: cross-strategy same-side entries require existing broker stops at entry or better. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
 // - CLOSE / BREAKEVEN with ticket=0 apply to every position on the symbol.
@@ -201,6 +202,9 @@ void Handle(string file) {
    ulong ticket = (ulong)StringToInteger(Get(keys, vals, "ticket"));
    string cmt = Get(keys, vals, "comment");
 
+   StringToUpper(sym);
+   if (sym == "XAGUSD" || StringFind(sym, "XAG") == 0) sym = SilverSymbol;
+   else if (sym == "XAUUSD" || sym == "GOLD" || StringFind(sym, "XAU") == 0) sym = CandleSymbol;
    if (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) { Reply(id, false, 0, 0, "not_demo"); return; }
    if (sym != CandleSymbol && sym != SilverSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
