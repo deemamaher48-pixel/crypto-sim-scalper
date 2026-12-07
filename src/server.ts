@@ -46,6 +46,11 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    // Cloudflare Workers (compat date < 2025-04-01) do not fill process.env from bindings; copy string secrets in.
+    if (env && typeof env === "object" && typeof process !== "undefined") {
+      for (const [k, v] of Object.entries(env as Record<string, unknown>))
+        if (typeof v === "string" && process.env[k] === undefined) process.env[k] = v;
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
