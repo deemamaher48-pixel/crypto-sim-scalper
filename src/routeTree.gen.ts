@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedOperationsRouteImport } from './routes/_authenticated/operations'
+import { Route as ApiPublicAiHealthRouteImport } from './routes/api/public/ai/health'
 import { Route as ApiPublicJobsBotTickRouteImport } from './routes/api/public/jobs/bot-tick'
 import { Route as ApiPublicJobsDailyReportRouteImport } from './routes/api/public/jobs/daily-report'
 import { Route as ApiPublicMt5AuthCheckRouteImport } from './routes/api/public/mt5/auth-check'
@@ -50,6 +51,11 @@ const AuthenticatedOperationsRoute = AuthenticatedOperationsRouteImport.update({
   id: '/operations',
   path: '/operations',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const ApiPublicAiHealthRoute = ApiPublicAiHealthRouteImport.update({
+  id: '/api/public/ai/health',
+  path: '/api/public/ai/health',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicJobsBotTickRoute = ApiPublicJobsBotTickRouteImport.update({
   id: '/api/public/jobs/bot-tick',
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/operations': typeof AuthenticatedOperationsRoute
+  '/api/public/ai/health': typeof ApiPublicAiHealthRoute
   '/api/public/jobs/bot-tick': typeof ApiPublicJobsBotTickRoute
   '/api/public/jobs/daily-report': typeof ApiPublicJobsDailyReportRoute
   '/api/public/mt5/auth-check': typeof ApiPublicMt5AuthCheckRoute
@@ -137,6 +144,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/operations': typeof AuthenticatedOperationsRoute
+  '/api/public/ai/health': typeof ApiPublicAiHealthRoute
   '/api/public/jobs/bot-tick': typeof ApiPublicJobsBotTickRoute
   '/api/public/jobs/daily-report': typeof ApiPublicJobsDailyReportRoute
   '/api/public/mt5/auth-check': typeof ApiPublicMt5AuthCheckRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/operations': typeof AuthenticatedOperationsRoute
+  '/api/public/ai/health': typeof ApiPublicAiHealthRoute
   '/api/public/jobs/bot-tick': typeof ApiPublicJobsBotTickRoute
   '/api/public/jobs/daily-report': typeof ApiPublicJobsDailyReportRoute
   '/api/public/mt5/auth-check': typeof ApiPublicMt5AuthCheckRoute
@@ -177,6 +186,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/dashboard'
     | '/operations'
+    | '/api/public/ai/health'
     | '/api/public/jobs/bot-tick'
     | '/api/public/jobs/daily-report'
     | '/api/public/mt5/auth-check'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/dashboard'
     | '/operations'
+    | '/api/public/ai/health'
     | '/api/public/jobs/bot-tick'
     | '/api/public/jobs/daily-report'
     | '/api/public/mt5/auth-check'
@@ -214,6 +225,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/dashboard'
     | '/_authenticated/operations'
+    | '/api/public/ai/health'
     | '/api/public/jobs/bot-tick'
     | '/api/public/jobs/daily-report'
     | '/api/public/mt5/auth-check'
@@ -232,6 +244,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiPublicAiHealthRoute: typeof ApiPublicAiHealthRoute
   ApiPublicJobsBotTickRoute: typeof ApiPublicJobsBotTickRoute
   ApiPublicJobsDailyReportRoute: typeof ApiPublicJobsDailyReportRoute
   ApiPublicMt5AuthCheckRoute: typeof ApiPublicMt5AuthCheckRoute
@@ -282,6 +295,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/operations'
       preLoaderRoute: typeof AuthenticatedOperationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/public/ai/health': {
+      id: '/api/public/ai/health'
+      path: '/api/public/ai/health'
+      fullPath: '/api/public/ai/health'
+      preLoaderRoute: typeof ApiPublicAiHealthRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/jobs/bot-tick': {
       id: '/api/public/jobs/bot-tick'
@@ -387,6 +407,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiPublicAiHealthRoute: ApiPublicAiHealthRoute,
   ApiPublicJobsBotTickRoute: ApiPublicJobsBotTickRoute,
   ApiPublicJobsDailyReportRoute: ApiPublicJobsDailyReportRoute,
   ApiPublicMt5AuthCheckRoute: ApiPublicMt5AuthCheckRoute,

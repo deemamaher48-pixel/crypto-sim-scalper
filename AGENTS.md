@@ -41,3 +41,4 @@
 - Owner "reset trade counters" writes reset:<ISO> into mt5_control.strategy (retired column, no migration tool); quotaStart() makes daily quotas/per-day loss stops count from it while P&L and account loss brakes are untouched.
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.
 
+- AI is advisory only (src/lib/ai.server.ts, OpenAI-compatible fetch, AI_BASE_URL/AI_API_KEY/AI_MODEL from env): it never opens, closes or modifies trades and every failure returns null so trading continues.
