@@ -104,8 +104,15 @@ export function decideConfluence(a: {
   const sorted = atrs.slice(-100).sort((x, y) => x - y),
     ratio = atr / (sorted[sorted.length >> 1] || atr);
   if (ratio > HTF.atrWild) return no("السوق منفجر (ATR)");
-  const k = a.h1.at(-1)!,
-    why: string[] = [];
+  const k = a.h1.at(-1)!;
+    const wave = a.h1.slice(-30);
+const waveHi = Math.max(...wave.map((b) => b.high));
+const waveLo = Math.min(...wave.map((b) => b.low));
+const mid = (waveHi + waveLo) / 2;
+if (!t4 && side === "long" && k.close > mid) return no("السعر في منطقة غالية (Premium) — ممنوع الشراء");
+if (!t4 && side === "short" && k.close < mid) return no("السعر في منطقة رخيصة (Discount) — ممنوع البيع");
+
+const why: string[] = [];
   let score = 0,
     zone: { kind: "fvg" | "ob"; top: number; bottom: number } | undefined;
   if (t4) {
@@ -183,7 +190,7 @@ export function decideConfluence(a: {
       : recentExt) -
     d * 0.1 * atr;
   let slPts = Math.abs(entry - structStop);
-  if (slPts > HTF.slAtrMax * atr) slPts = HTF.slAtrMax * atr;
+  if (slPts > HTF.slAtrMax * atr) return no("الستوب الهيكلي أوسع من الحد المسموح", score);
   slPts = Math.max(slPts, HTF.slAtrMin * atr);
   const opp = swings(a.h1.slice(-60))[side === "long" ? "hi" : "lo"].filter(
     (x) => (x - entry) * d > 0,

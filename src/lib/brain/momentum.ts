@@ -104,7 +104,7 @@ function decideBreakout(a: MomArgs): Decision {
           ["قاع النطاق", Math.min(...prior.map((x) => x.low))],
         ];
   const broken = levels.find(
-    ([, l]) => l != null && (k.close - l) * d > 0 && (k.open - l) * d <= r * 0.5,
+    ([, l]) => l != null && (k.close - l) * d > 0 && (k.open - l) * d <= r * 0.2,
   );
   if (!broken) return no("الانفجار ما كسر مستوى سيولة", 2);
   const why = [
@@ -212,6 +212,7 @@ function sized(
   });
   const fixed = fixedStopPts(a.symbol, a.instrument);
   if (!fixed) return no("تعذّر حساب الستوب الثابت");
+  if (slPts > fixed * 1.15) return no("الستوب الهيكلي أوسع من الثابت");
   const fibSl = fib.slPts;
   slPts = fixed;
   const evidence = crossMetal({

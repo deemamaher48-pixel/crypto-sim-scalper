@@ -11,8 +11,10 @@ input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string SilverSymbol = "XAGUSD.INZO";
 input int    MaxPositions = 1;   // per strategy and symbol: one swing + one scalp + one momentum at most
-input double BeLockPts = 0.2;     // break-even locks this profit (price units)
-input double MaxSpreadPts = 0.4;  // skip new entries when spread is wider
+input double BeLockPts = 0.2;          // break-even locks this profit (price units for gold)
+input double MaxSpreadPts = 0.4;       // skip new entries when spread is wider (gold)
+input double SilverBeLockPts = 0.02;   // 2 cents break-even lock on silver ($1 on 0.01)
+input double SilverMaxSpreadPts = 0.05;// 5 cents max spread on silver
 
 // Move SL only toward profit (never loosen the hard stop).
 bool SafeSL(ulong tk, double newSl) {
@@ -30,7 +32,8 @@ bool SafeSL(ulong tk, double newSl) {
 bool LockBE(ulong tk) {
    if (!PositionSelectByTicket(tk)) return false;
    bool b = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY; double o = PositionGetDouble(POSITION_PRICE_OPEN);
-   double bl = BeLockPts;
+   string sy = PositionGetString(POSITION_SYMBOL);
+   double bl = (sy == SilverSymbol) ? SilverBeLockPts : BeLockPts;
    if (SafeSL(tk, b ? o + bl : o - bl)) return true;
    return SafeSL(tk, o); // price too close for +lock: fall back to entry
 }
@@ -134,7 +137,8 @@ void WriteSnapshot() {
              ",\"price_open\":" + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), dg) +
              ",\"sl\":" + DoubleToString(PositionGetDouble(POSITION_SL), dg) +
              ",\"tp\":" + DoubleToString(PositionGetDouble(POSITION_TP), dg) +
-             ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) + "}";
+             ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) +
+             ",\"comment\":\"" + PositionGetString(POSITION_COMMENT) + "\"}";
    }
    double spr = SymbolInfoDouble(CandleSymbol, SYMBOL_ASK) - SymbolInfoDouble(CandleSymbol, SYMBOL_BID);
    string js = "{\"instruments\":{\"XAUUSD\":" + InstrumentJson(CandleSymbol) + ",\"XAGUSD\":" + InstrumentJson(SilverSymbol) + "},\"connected\":" + (TerminalInfoInteger(TERMINAL_CONNECTED) ? "true" : "false") + ",\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
@@ -218,7 +222,8 @@ void Handle(string file) {
       bool buy = act == "BUY";
       if (StringFind(cmt, "brain") == 0 && UnprotectedSameSide(sym, buy)) { Reply(id, false, 0, 0, "same_side_unsecured"); return; }
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
-      if (spr > MaxSpreadPts) { Reply(id, false, 0, 0, "spread_wide"); return; }
+      double maxSpr = (sym == SilverSymbol) ? SilverMaxSpreadPts : MaxSpreadPts;
+      if (spr > maxSpr) { Reply(id, false, 0, 0, "spread_wide"); return; }
       double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);
       if (tpPts > 0) tp = NormalizeDouble(buy ? px + tpPts : px - tpPts, dg);

@@ -99,6 +99,8 @@ def api(method, path, body=None):
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         return e.code, {}
+    except Exception:
+        return 0, {}
 
 def jload(p, d):
     try: return json.loads(p.read_text())
@@ -113,8 +115,8 @@ MAX_LOT = 1.50  # transport ceiling; EA and cloud enforce instrument-specific ri
 SNAPSHOT = FILES / "snapshot.json"
 CANDLES = FILES / "candles.json"
 STALE_SEC = 90  # only a real freeze (90s+) counts as disconnected
-STATUS_INTERVAL_SEC = 1.0  # active cadence: at most 60 status posts/minute; matches the server limit
-IDLE_INTERVAL_SEC = 3.0  # market open, no bot position/command: entries trigger on closed candles
+STATUS_INTERVAL_SEC = 2.0  # active cadence
+IDLE_INTERVAL_SEC = 6.0  # market open, idle
 WEEKEND_INTERVAL_SEC = 15.0  # metals closed; well inside the 60s cloud freshness window
 ACTIVE_HOLD_SEC = 120  # stay fast after any command so execution and read-back are immediate
 
@@ -341,7 +343,8 @@ def vps_loop():
                                 raise RuntimeError("الصيانة مؤجلة: اتصال غير جاهز أو صفقة بوت أو أمر قيد التنفيذ")
                             ok, out = task_update_relay()
                             _update_request = t["task_id"]
-                            return  # New relay reports success only after a fresh status response.
+                            while _update_request: time.sleep(1)
+                            continue
                         except Exception as e:
                             ok, out = False, str(e)[:500]
                     else:
@@ -352,7 +355,7 @@ def vps_loop():
                     time.sleep(3)
         except Exception as e:
             log.warning("vps loop error: %s", e)
-        time.sleep(5)
+        time.sleep(60)
 
 def main():
     FILES.mkdir(parents=True, exist_ok=True)
@@ -366,7 +369,7 @@ def main():
     last_poll = float("-inf"); active_until = 0.0; has_pos = False
 
     def cadence():  # adaptive: fast with positions/commands, calm when idle, slow on weekends
-        if has_pos or time.monotonic() < active_until: return STATUS_INTERVAL_SEC, 0.25
+        if has_pos or time.monotonic() < active_until: return STATUS_INTERVAL_SEC, 1.0
         t = time.time(); wd = (int(t // 86400) + 3) % 7; hr = (t % 86400) / 3600
         if wd == 5 or (wd == 6 and hr < 21.5) or (wd == 4 and hr >= 21.5):
             return WEEKEND_INTERVAL_SEC, 5.0
@@ -395,7 +398,8 @@ def main():
                             cd = jload(CANDLES, None)
                             if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
                     except OSError: pass
-                has_pos = bool(snap.get("positions"))
+                bot_positions = [p for p in (snap.get("positions") or []) if "brain" in str(p.get("comment", "")).lower()]
+                has_pos = bool(bot_positions)
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.monotonic()
