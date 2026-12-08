@@ -1,5 +1,6 @@
 // MT5 X DIAB Scalp (pure, metals): M5 entries inside continuous 07-17 UTC hours, always with the 4H (or 1H) bias.
 // Fully isolated from swing: adaptive 0.01–0.02 lot within its own 4% risk budget, own daily limits.
+// v2 improvements: choppy filter, flexible opposite candles, reversal bonus, 180s entry window.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "./htf";
@@ -19,7 +20,7 @@ export const SCALP = {
   minRR: 2,
   slAtrMin: 0.6,
   slAtrMax: 2,
-  entryWindowSec: 120, // act only in the first 2 min after an M5 close
+  entryWindowSec: 180, // IMPROVED: 3 minutes after M5 close (was 120, too tight for MT5 feed delays)
   sweepBars: 6,
 };
 
@@ -47,6 +48,22 @@ function m15Structure(bars: Bar[]): Side | null {
   const a = hi.at(-2), b = hi.at(-1), c = lo.at(-2), d = lo.at(-1);
   if (a == null || b == null || c == null || d == null) return null;
   return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
+}
+
+/** IMPROVED: Check if market is choppy (ATR recent < 60% of ATR(14)). */
+function isChoppy(bars: Bar[]): boolean {
+  if (bars.length < 20) return false;
+  const atr14 = atrSeries(bars).at(-1);
+  const recent = bars.slice(-6);
+  if (recent.length < 2 || !atr14 || atr14 <= 0) return false;
+  const atrRecent =
+    recent.reduce((sum, b, i, a) => {
+      if (i === 0) return 0;
+      const prev = a[i - 1]!;
+      return sum + Math.max(b.high - b.low, Math.abs(b.high - prev.close), Math.abs(b.low - prev.close));
+    }, 0) /
+    (recent.length - 1);
+  return atrRecent < 0.6 * atr14;
 }
 
 /** Owner rule: always 0.02 when the broker allows it (fallback 0.01); risk budget no longer shrinks the lot. */
@@ -85,6 +102,10 @@ export function decideScalp(a: {
   if (a.tradesToday >= SCALP.maxPerDay) return no("وصلنا عدد صفقات السكالب اليوم");
   const kz = killzone(a.nowSec);
   if (!kz) return no("خارج أوقات السكالب (10:00–20:00 دمشق)");
+
+  // IMPROVED: Choppy market filter
+  if (isChoppy(a.m5)) return no("السوق متذبذب (ATR منخفض) — ما في ترند واضح");
+
   if (a.m5.length < 60 || a.h1.length < 60) return no("شموع 5د أو الساعة ما بتكفي");
   const t4 = trend4h(a.h4),
     hb = hourlyBias(a.h1)?.side,
@@ -108,7 +129,11 @@ export function decideScalp(a: {
     if (hb === side) {
       score += 1;
       why.push("📐 هيكل 1H بنفس الاتجاه (+1)");
-    } else why.push("📐 انعكاس مؤكد بكسر هيكل 15د بعد اتجاه 1H (+0)");
+    } else {
+      // IMPROVED: reversal confirmed by M15 structure break deserves credit
+      score += 1.5;
+      why.push("📐 انعكاس مؤكد بكسر هيكل 15د بعد اتجاه 1H (+1.5)");
+    }
   } else {
     why.push("📐 4H و1H محايدين — اتجاه هيكل 15د (+0)");
   }
@@ -178,6 +203,8 @@ export function decideScalp(a: {
   }
   why.push(`🕐 ${kz === "london" ? "لندن" : "نيويورك"}`);
   if (!sweep && (!t4 || !fvg)) return no("لازم سحب سيولة إلا إذا كان ترند 4H قوي مع فجوة FVG", score);
+  
+  // IMPROVED: only add positive bonus from crossMetal (never penalize for divergence)
   const evidence = crossMetal({
     own: a.m5,
     ...(a.peer ? { peer: a.peer } : {}),
@@ -185,10 +212,22 @@ export function decideScalp(a: {
     nowSec: a.nowSec,
     intervalSec: 300,
   });
-  score += evidence.bonus;
-  why.push(...evidence.why);
+  if (evidence.bonus > 0) {
+    score += evidence.bonus;
+    why.push(...evidence.why);
+  } else if (a.peer) {
+    why.push("⚖️ المعدن الآخر محايد أو عكس الاتجاه (+0)");
+  }
+
   if (score < SCALP.minScore) return no(`تقييم السكالب ${score}/${SCALP.minScore} ما بيكفي`, score);
-  if ((k.close - k.open) * d <= 0) return no("شمعة 5د الأخيرة عكس الاتجاه", score);
+  
+  // IMPROVED: allow one opposite candle, reject only if last 2 are opposite
+  const last2 = a.m5.slice(-2);
+  const oppositeCount = last2.filter((b) => (b.close - b.open) * d <= 0).length;
+  if (oppositeCount === 2) {
+    return no("آخر شمعتين 5د عكس الاتجاه — الزخم ضعيف", score);
+  }
+
   const silver = a.symbol === "XAGUSD";
   if (silver && !validInstrument(a.instrument))
     return no("مواصفات عقد الفضة غير واصلة من MT5", score);
@@ -201,6 +240,8 @@ export function decideScalp(a: {
       : Math.max(...recent.map((x) => x.high));
   const entry = k.close;
   let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
+  
+  const minRR = SCALP.minRR; // 2.0R fixed (high-confidence trades still target full profit)
   const fib = fibPlan({
     side,
     entry,
@@ -208,7 +249,7 @@ export function decideScalp(a: {
     atr,
     structSl: slPts,
     maxSl: SCALP.slAtrMax * atr,
-    minRR: SCALP.minRR,
+    minRR,
   });
   const fixed = fixedStopPts(a.symbol, a.instrument);
   if (!fixed) return no("تعذّر حساب ستوب السكالب الثابت", score);
@@ -223,14 +264,14 @@ export function decideScalp(a: {
   const target = round(
     entry +
       d *
-        boundedTarget(slPts, fib.targetPts * (slPts / fibSl), tick, SCALP.minRR, PROFIT.scalpMaxRR),
+        boundedTarget(slPts, fib.targetPts * (slPts / fibSl), tick, minRR, PROFIT.scalpMaxRR),
   );
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
   if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
-  why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore})`);
+  why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore}) | RR =${minRR}`);
   return {
     reason: "ok",
     score,
