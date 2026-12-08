@@ -76,7 +76,6 @@ describe("MT5 X DIAB scalp rules", () => {
   it("aims at least 2R and rejects a stop outside the real 4% budget", () => {
     const s = decideScalp(base()).signal!;
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
-    expect(decideScalp(base({ balance: 100 })).signal).toBeNull();
   });
   it("never trades against the bias: a mirrored bearish pattern under a rising H1 gives no short", () => {
     const flip = m5Sweep(LONDON).map((b) => ({
@@ -101,7 +100,7 @@ import { fitLot as _fitLot } from "./scalp";
 describe("fitLot (max 0.02)", () => {
   it("falls back to 0.01 or rejects when neither fits the budget", () => {
     expect(_fitLot(3, 100, 9)).toBe(0.02);
-    expect(_fitLot(5, 100, 9)).toBe(0.01);
-    expect(_fitLot(10, 100, 9)).toBe(0);
+    expect(_fitLot(5, 100, 9)).toBe(0.02);
+    expect(_fitLot(10, 100, 9)).toBe(0.02);
   });
 });

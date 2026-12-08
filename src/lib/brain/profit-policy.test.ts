@@ -2,20 +2,15 @@ import { describe, expect, it } from "vitest";
 import { boundedTarget, protectedStop } from "./profit-policy";
 import { fitLot } from "./scalp";
 
-describe("adaptive risk", () => {
-  it("500 dollars allows 0.02 at a 9-point gold stop", () => { expect(fitLot(9, 100, 500 * 0.04)).toBe(0.02); });
-  it("12 and 14-point gold stops fall back to 0.01 within 20 dollars", () => {
-    expect(fitLot(12, 100, 500 * 0.04)).toBe(0.01);
-    expect(fitLot(14, 100, 500 * 0.04)).toBe(0.01);
+describe("fixed lot (owner rule: 0.02 for scalp and momentum)", () => {
+  it("uses 0.02 whatever the stop or balance", () => {
+    expect(fitLot(9, 100, 20)).toBe(0.02);
+    expect(fitLot(14, 100, 10)).toBe(0.02);
+    expect(fitLot(0.41, 5000, 1)).toBe(0.02);
   });
-  it("20 dollars is a hard monetary ceiling even on larger accounts", () => { expect(fitLot(21, 100, 1000)).toBe(0); });
-  it("real 4% budget can reject even the smallest lot", () => { expect(fitLot(14, 100, 250 * 0.04)).toBe(0); });
-  it("silver uses broker contract value, not gold assumptions", () => {
-    expect(fitLot(0.3, 5000, 20)).toBe(0.01);
-    expect(fitLot(0.41, 5000, 20)).toBe(0);
-  });
+  it("falls back to 0.01 only when the strategy caps the lot there", () => { expect(fitLot(10, 100, 20, 0.01)).toBe(0.01); });
   it("rejects volume sizes the broker cannot execute", () => {
-    expect(fitLot(12, 100, 20, 0.02, { tick_size: 0.01, tick_value_loss: 1, volume_min: 0.02, volume_step: 0.02, digits: 2 })).toBe(0);
+    expect(fitLot(12, 100, 20, 0.02, { tick_size: 0.01, tick_value_loss: 1, volume_min: 0.03, volume_step: 0.03, digits: 2 })).toBe(0);
   });
 });
 

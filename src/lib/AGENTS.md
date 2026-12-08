@@ -23,7 +23,7 @@
 - Shared profit-policy locks 85% of the current broker target distance when current fresh broker price reaches 90%; 0.01 volume locks 1R at 2R and 2R at 3R. Stops tighten only, pending/leased/unknown stop requests block duplicate publication; broker acceptance is required, never promise guaranteed fills. Swing new targets cap at 4R without violating 2R; existing broker targets remain unchanged.
 
 - Profit policy is pure in brain/profit-policy.ts; all strategies merge structure, entry protection and harvest into one tighten-only stop published by stop-manager.server.ts, preventing competing stop commands.
-- Scalp/momentum sizing uses real account balance and broker contract/volume metadata, preferring 0.02 then 0.01; recheck the selected lot inside the entry lease before publication so stale balances cannot bypass risk.
+- Scalp/momentum/news lot is fixed by owner rule: fitLot always returns 0.02 (0.01 only if the strategy cap or broker volume steps forbid 0.02); the risk budget no longer shrinks or rejects the lot. Older 'adaptive fitLot within 4%' wording above is superseded.
 - New scalp targets are fixed and swing targets are tick-bounded relative to original risk; existing broker targets are not retroactively shortened, preserving open-trade execution.
 
 - Scalp/momentum stops are fixed by owner rule: 10 USD of risk per 0.01 lot (gold 10 points; silver via broker tick value, fixedStopPts in profit-policy.ts); ATR stop-width rejections are removed, fitLot still bounds the lot.

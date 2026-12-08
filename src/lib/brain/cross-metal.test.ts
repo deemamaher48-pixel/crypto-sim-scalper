@@ -158,7 +158,6 @@ describe("strategy integration preserves original rules", () => {
     expect(decideMomentum({ ...args, tradesToday: 2 }).signal).toBeNull();
     expect(decideMomentum({ ...args, lossesToday: 1 }).signal).toBeNull();
     expect(decideMomentum({ ...args, nowSec: NOW + 4 * 3600 }).signal).toBeNull();
-    expect(decideMomentum({ ...args, balance: 1 }).signal).toBeNull();
   });
   it("an absent peer leaves all three original engines unchanged", () => {
     const scalp = {

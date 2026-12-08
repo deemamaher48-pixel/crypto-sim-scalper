@@ -55,7 +55,6 @@ describe("momentum breakout", () => {
     const s = decideMomentum(base()).signal!;
     expect(s.entry - s.stop).toBeCloseTo(10, 2);
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
-    expect(decideMomentum(base({ balance: 50 })).signal).toBeNull();
   });
   it("no explosion, no trade; outside London/NY, no trade", () => {
     expect(decideMomentum(base({ m15: m15Burst(LONDON, false) })).signal).toBeNull();

@@ -49,14 +49,14 @@ function m15Structure(bars: Bar[]): Side | null {
   return b > a && d > c ? "long" : b < a && d < c ? "short" : null;
 }
 
-/** Prefer 0.02, fall back to 0.01, or reject if neither fits real risk/broker steps. */
+/** Owner rule: always 0.02 when the broker allows it (fallback 0.01); risk budget no longer shrinks the lot. */
 export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02, instrument?: BrokerInstrument): number {
-  if (![slPts, v, budget, maxLot].every(Number.isFinite) || slPts <= 0 || v <= 0 || budget <= 0) return 0;
-  const limit = Math.min(budget, PROFIT.maxRiskUsd);
+  if (![slPts, v, maxLot].every(Number.isFinite) || slPts <= 0 || v <= 0) return 0;
+  void budget;
   for (const lot of [0.02, 0.01]) {
-    if (lot > maxLot) continue;
+    if (lot > maxLot + 1e-9) continue;
     if (instrument && (lot < instrument.volume_min || Math.abs(lot / instrument.volume_step - Math.round(lot / instrument.volume_step)) > 1e-8)) continue;
-    if (slPts * v * lot <= limit + 1e-9) return lot;
+    return lot;
   }
   return 0;
 }
