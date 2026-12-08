@@ -233,11 +233,17 @@ export function decideScalp(a: {
   const digits = validInstrument(a.instrument) ? a.instrument.digits : 2,
     tick = validInstrument(a.instrument) ? a.instrument.tick_size : 0.01,
     round = (x: number) => +x.toFixed(digits);
-  const ext =
+    const ext =
     side === "long"
       ? Math.min(...recent.map((x) => x.low))
       : Math.max(...recent.map((x) => x.high));
   const entry = k.close;
+  const fixed = fixedStopPts(a.symbol, a.instrument);
+  if (!fixed) return no("تعذّر حساب ستوب السكالب الثابت", score);
+  const rawStructSl = Math.abs(entry - ext);
+  if (rawStructSl > fixed * 1.1) {
+    return no(`الذيل المسحوب (${rawStructSl.toFixed(2)}) أوسع من الستوب الثابت`, score);
+  }
   let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
   
   const minRR = SCALP.minRR; // 2.0R fixed (high-confidence trades still target full profit)
@@ -250,8 +256,6 @@ export function decideScalp(a: {
     maxSl: SCALP.slAtrMax * atr,
     minRR,
   });
-  const fixed = fixedStopPts(a.symbol, a.instrument);
-  if (!fixed) return no("تعذّر حساب ستوب السكالب الثابت", score);
   const fibSl = fib.slPts;
   slPts = fixed;
   why.push(fib.why, `🛑 ستوب ثابت ${fixed.toFixed(a.symbol === "XAGUSD" ? 3 : 2)} (10$ لكل 0.01)`);
