@@ -112,7 +112,7 @@ const mid = (waveHi + waveLo) / 2;
 if (side === "long" && k.close > mid) return no("السعر في منطقة غالية (Premium) — ممنوع الشراء");
 if (side === "short" && k.close < mid) return no("السعر في منطقة رخيصة (Discount) — ممنوع البيع");
 
-    why: string[] = [];
+const why: string[] = [];
   let score = 0,
     zone: { kind: "fvg" | "ob"; top: number; bottom: number } | undefined;
   if (t4) {
