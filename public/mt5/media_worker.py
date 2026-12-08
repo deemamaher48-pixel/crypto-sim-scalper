@@ -219,7 +219,7 @@ def main():
                 capable = relay.ea_alive() and (relay.FILES / "media_capable.txt").exists()
                 relay.api("POST", "/media", {"op": "heartbeat", "capabilities": {"renderer": True, "video": Path(imageio_ffmpeg.get_ffmpeg_exe()).exists(), "ea_capture": capable, "version": VERSION}})
             except Exception: pass
-            time.sleep(15)
+            time.sleep(60)
     threading.Thread(target=heartbeat, daemon=True).start()
     while True:
         try:
@@ -252,6 +252,6 @@ def main():
             for folder in root.iterdir():
                 if folder.is_dir() and time.time()-folder.stat().st_mtime > 86400: shutil.rmtree(folder, ignore_errors=True)
         except Exception as e: relay.log.warning("media worker: %s", str(e)[:200])
-        time.sleep(5)
+        time.sleep(60)
 
 if __name__ == "__main__": main()
