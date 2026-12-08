@@ -61,6 +61,32 @@ describe("news engine", () => {
   });
   it("missing or abnormal spread blocks news entries", () => {
     for (const spread of [null, NaN, -1, 1.5]) expect(base([burst, pause, retest], { spread }).signal).toBeNull();
-    expect(base([burst, pause, retest], { spread: 0.5 }).signal?.side).toBe("long");
+    expect(base([burst, pause, retest], { spread: 0.4 }).signal?.side).toBe("long");
+    expect(base([burst, pause, retest], { spread: 0.401 }).signal).toBeNull();
+  });
+  it("targets 4R for a clean breakout", () => {
+    const s = base([burst, pause, retest]).signal;
+    if (!s) throw new Error("Missing breakout");
+    expect((s.target - s.entry) / s.slPts).toBeCloseTo(4);
+  });
+  it("caps sweep targets at 2.5R", () => {
+    const widePre = pre.map(b => ({ ...b, low: 1970 }));
+    const reclaim = { time: AT + 60, open: 2000, high: 2004.5, low: 1999.9, close: 2000.4 };
+    const d = base([burst, reclaim, { time: AT + 120, open: 2000.8, high: 2001.1, low: 1999.9, close: 2000.1 }], {
+      m1: [...widePre, burst, reclaim, { time: AT + 120, open: 2000.8, high: 2001.1, low: 1999.9, close: 2000.1 }],
+    });
+    const s = d.signal;
+    if (!s) throw new Error(d.reason);
+    expect(s.kind).toBe("sweep");
+    expect((s.entry - s.target) / s.slPts).toBeCloseTo(2.5);
+  });
+  it("rejects a breakout reclaimed by an intervening close", () => {
+    expect(base([burst, { ...pause, close: 2000.5 }, retest]).signal).toBeNull();
+  });
+  it("uses the silver spread cap of 0.04", () => {
+    const instrument = { tick_size: 0.001, tick_value_loss: 5, volume_min: 0.01, volume_step: 0.01, digits: 3 };
+    const scaled = [...pre, burst, pause, retest].map(b => ({ time: b.time, open: b.open / 50, high: b.high / 50, low: b.low / 50, close: b.close / 50 }));
+    expect(base([burst, pause, retest], { m1: scaled, symbol: "XAGUSD", instrument, spread: 0.04 }).signal?.side).toBe("long");
+    expect(base([burst, pause, retest], { m1: scaled, symbol: "XAGUSD", instrument, spread: 0.041 }).signal).toBeNull();
   });
 });

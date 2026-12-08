@@ -31,6 +31,6 @@
 
 - [x] Scalp/momentum lot fixed at 0.02 (owner rule)
 
-- [ ] Save current GitHub news/confluence updates and provide a verified change summary.
-- [ ] Connect Cloudflare API in the new workspace.
-- [ ] Connect GitHub API in the new workspace.
+- [x] Save GitHub revision 44b82ec news/confluence updates and provide a verified change summary; 34 focused tests passed.
+- [x] Connect Cloudflare API in the new workspace.
+- [x] Connect GitHub API in the new workspace.

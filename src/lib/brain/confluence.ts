@@ -35,10 +35,14 @@ export function session(sec: number): "london" | "ny" | null {
 }
 
 /** Asia (00-07 UTC today) and previous UTC day highs/lows from M15. */
+/** Asia (00-07 UTC today) and previous UTC day highs/lows from M15. */
 export function keyLevels(m15: Bar[], nowSec: number) {
   const day = Math.floor(nowSec / 86400) * 86400;
+  const isMon = new Date(nowSec * 1000).getUTCDay() === 1;
+  const prevStart = isMon ? day - 3 * 86400 : day - 86400;
+  const prevEnd = isMon ? day - 2 * 86400 : day;
   const asia = m15.filter((b) => b.time >= day && b.time < day + 7 * 3600);
-  const prev = m15.filter((b) => b.time >= day - 86400 && b.time < day);
+  const prev = m15.filter((b) => b.time >= prevStart && b.time < prevEnd);
   const hl = (a: Bar[]) =>
     a.length
       ? { hi: Math.max(...a.map((x) => x.high)), lo: Math.min(...a.map((x) => x.low)) }
@@ -109,8 +113,8 @@ export function decideConfluence(a: {
 const waveHi = Math.max(...wave.map((b) => b.high));
 const waveLo = Math.min(...wave.map((b) => b.low));
 const mid = (waveHi + waveLo) / 2;
-if (!t4 && side === "long" && k.close > mid) return no("السعر في منطقة غالية (Premium) — ممنوع الشراء");
-if (!t4 && side === "short" && k.close < mid) return no("السعر في منطقة رخيصة (Discount) — ممنوع البيع");
+if (side === "long" && k.close > mid) return no("السعر في منطقة غالية (Premium) — ممنوع الشراء");
+if (side === "short" && k.close < mid) return no("السعر في منطقة رخيصة (Discount) — ممنوع البيع");
 
 const why: string[] = [];
   let score = 0,
