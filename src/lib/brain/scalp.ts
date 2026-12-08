@@ -177,7 +177,7 @@ export function decideScalp(a: {
     why.push("🕯️ شمعة 5د قوية (+1)");
   }
   why.push(`🕐 ${kz === "london" ? "لندن" : "نيويورك"}`);
-  if (!sweep && !mss) return no("ما في سحب سيولة ولا كسر هيكل على 5د", score);
+  if (!sweep && (!t4 || !fvg)) return no("لازم سحب سيولة إلا إذا كان ترند 4H قوي مع فجوة FVG", score);
   const evidence = crossMetal({
     own: a.m5,
     ...(a.peer ? { peer: a.peer } : {}),
