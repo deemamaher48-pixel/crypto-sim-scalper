@@ -389,15 +389,14 @@ def main():
                 if not ea_alive() or not isinstance(snap, dict):
                     snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
                 else:  # broker candles (Inzo) only when the EA wrote a fresh set
-                    try:
+                                        try:
                         m = CANDLES.stat().st_mtime
                         if m != last_candles and time.time() - m < STALE_SEC:
                             cd = jload(CANDLES, None)
-                if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
+                            if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
                     except OSError: pass
                 bot_positions = [p for p in (snap.get("positions") or []) if "brain" in str(p.get("comment", "")).lower()]
                 has_pos = bool(bot_positions)
-
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.monotonic()
