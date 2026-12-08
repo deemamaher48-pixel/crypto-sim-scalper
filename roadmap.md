@@ -30,3 +30,7 @@
 - [x] فلاتر الدخول الذكية: سقف ستوب (ذهب 7/فضة 0.30) للسكالب والانفجار، منع الشراء/البيع الممتد >2.5 ATR، وتبريد بعد الهدف حتى تصحيح حقيقي؛ لا يحتاج تحديث إكسبرت أو ريلي، يحتاج نشر التطبيق.
 
 - [x] Scalp/momentum lot fixed at 0.02 (owner rule)
+
+- [ ] Save current GitHub news/confluence updates and provide a verified change summary.
+- [ ] Connect Cloudflare API in the new workspace.
+- [ ] Connect GitHub API in the new workspace.
