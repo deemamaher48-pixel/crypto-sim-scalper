@@ -20,7 +20,6 @@ export type HtfSignal = {
   riskUsd: number;
   why: string[];
 };
-
 export const HTF = {
   riskPct: 0.015, // risk per trade (SMC reference)
   riskBaseBalance: 1000, // owner: size all strategies as if balance were at least 1000$
@@ -29,7 +28,7 @@ export const HTF = {
   weeklyLossPct: 0.06,
   minRR: 2,
   slAtrMin: 1,
-  slAtrMax: 1.5,
+  slAtrMax: 2.0,
   atrDead: 0.5,
   atrWild: 2.5, // ATR vs its 100-bar median
   firmBody: 0.55,
