@@ -97,8 +97,10 @@ def api(method, path, body=None):
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read() or b"{}")
-    except urllib.error.HTTPError as e:
+        except urllib.error.HTTPError as e:
         return e.code, {}
+    except Exception:
+        return 0, {}
 
 def jload(p, d):
     try: return json.loads(p.read_text())
@@ -341,7 +343,8 @@ def vps_loop():
                                 raise RuntimeError("الصيانة مؤجلة: اتصال غير جاهز أو صفقة بوت أو أمر قيد التنفيذ")
                             ok, out = task_update_relay()
                             _update_request = t["task_id"]
-                            return  # New relay reports success only after a fresh status response.
+                            while _update_request: time.sleep(1)
+                            continue
                         except Exception as e:
                             ok, out = False, str(e)[:500]
                     else:
