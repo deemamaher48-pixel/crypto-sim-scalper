@@ -212,6 +212,7 @@ function sized(
   });
   const fixed = fixedStopPts(a.symbol, a.instrument);
   if (!fixed) return no("تعذّر حساب الستوب الثابت");
+  if (slPts > fixed * 1.15) return no("الستوب الهيكلي أوسع من الثابت");
   const fibSl = fib.slPts;
   slPts = fixed;
   const evidence = crossMetal({
