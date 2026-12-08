@@ -32,7 +32,8 @@ bool SafeSL(ulong tk, double newSl) {
 bool LockBE(ulong tk) {
    if (!PositionSelectByTicket(tk)) return false;
    bool b = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY; double o = PositionGetDouble(POSITION_PRICE_OPEN);
-   double bl = BeLockPts;
+   string sy = PositionGetString(POSITION_SYMBOL);
+   double bl = (sy == SilverSymbol) ? SilverBeLockPts : BeLockPts;
    if (SafeSL(tk, b ? o + bl : o - bl)) return true;
    return SafeSL(tk, o); // price too close for +lock: fall back to entry
 }
