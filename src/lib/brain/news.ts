@@ -15,11 +15,11 @@ export const NEWS = {
   entryWindowSec: 90, // act only right after an M1 close
   minBody: 0.6, // breakout candle body share
   retestAtr: 0.5, // retest tolerance around the broken level (pre-news M1 ATR)
-  minRR: 2,
-  maxRR: 3,
+    minRR: 2,
+  maxRR: 4,
   riskPct: 0.04,
   maxLot: 0.02,
-  maxSpread: { XAUUSD: 0.5 } as Record<string, number>,
+  maxSpread: { XAUUSD: 0.4, XAGUSD: 0.04 } as Record<string, number>,
 };
 
 export type NewsEvent = { at: number; title: string };
@@ -76,7 +76,7 @@ export function decideNews(a: {
   if (a.nowSec >= ev.at + NEWS.endSec) return no("انتهت نافذة الخبر (10 دقائق)");
   const slPts = fixedStopPts(a.symbol, a.instrument);
   if (!slPts) return no("تعذّر حساب الستوب الثابت");
-  const cap = slPts * 0.05;
+  const cap = NEWS.maxSpread[a.symbol] ?? slPts * 0.05;
   if (a.spread == null || !Number.isFinite(a.spread) || a.spread < 0) return no("سبريد المعدن غير متاح — لا دخول");
   if (a.spread > cap) return no(`السبريد ${a.spread} عالي — انتظار رجوعه طبيعي`);
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5");
@@ -96,8 +96,8 @@ export function decideNews(a: {
   let side: Side | null = null,
     kind: "sweep" | "retest" | null = null,
     extreme = 0;
-  const why: string[] = [`📰 ${ev.title}`, `🗺️ سيولة قبل الخبر ${lo}–${hi}`];
-  const sweptHi = Math.max(...post.map((b) => b.high)) > hi,
+    const reclaimHi = earlier.some((b) => b.high > hi && b.close < hi);
+  const reclaimLo = earlier.some((b) => b.low < lo && b.close > lo);
     sweptLo = Math.min(...post.map((b) => b.low)) < lo;
   // A reclaim alone isn't an entry: require a later test that holds the reclaimed level.
   const reclaimHi = earlier.some((b) => b.high > hi && b.close < hi && b.close < b.open);
@@ -117,12 +117,16 @@ export function decideNews(a: {
     //    never chase it — enter only when the latest candle retests the level and holds.
     const firm = (b: Bar, d: 1 | -1, lvl: number) =>
       (b.close - lvl) * d > 0 && b.high - b.low > 0 && ((b.close - b.open) * d) / (b.high - b.low) >= NEWS.minBody;
-    if (earlier.some((b) => firm(b, 1, hi)) && k.low <= hi + NEWS.retestAtr * atr && k.close > hi && bull) {
+    const cleanBreak = (d: 1 | -1, lvl: number) => {
+      const idx = earlier.findIndex((b) => firm(b, d, lvl));
+      return idx !== -1 && earlier.slice(idx + 1).every((b) => (b.close - lvl) * d > 0);
+    };
+    if (cleanBreak(1, hi) && k.low <= hi + NEWS.retestAtr * atr && k.close > hi && bull) {
       side = "long";
       kind = "retest";
       extreme = k.low;
       why.push(`🚀 كسر حقيقي لقمة ${hi} بجسم مليان، ورجع اختبرها وثبت فوقها`);
-    } else if (earlier.some((b) => firm(b, -1, lo)) && k.high >= lo - NEWS.retestAtr * atr && k.close < lo && bear) {
+    } else if (cleanBreak(-1, lo) && k.high >= lo - NEWS.retestAtr * atr && k.close < lo && bear) {
       side = "short";
       kind = "retest";
       extreme = k.high;
@@ -139,8 +143,9 @@ export function decideNews(a: {
     round = (x: number) => +x.toFixed(digits);
   const stop = round(entry - d * slPts);
   // Sweep targets the opposite side of the pre-news range; retest rides 2.5R.
-  const desired = kind === "sweep" ? Math.abs((side === "long" ? hi : lo) - entry) : 2.5 * slPts;
-  const tpPts = boundedTarget(slPts, desired, tick, NEWS.minRR, NEWS.maxRR);
+    const desired = kind === "sweep" ? Math.abs((side === "long" ? hi : lo) - entry) : 4 * slPts;
+  const maxR = kind === "sweep" ? 2.5 : NEWS.maxRR;
+  const tpPts = boundedTarget(slPts, desired, tick, NEWS.minRR, maxR);
   if (!tpPts) return no("تعذّر حساب الهدف");
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * NEWS.riskPct, NEWS.maxLot, a.instrument) : 0;
