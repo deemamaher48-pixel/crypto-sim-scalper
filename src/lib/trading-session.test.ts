@@ -30,10 +30,8 @@ describe("fresh gold session", () => {
       ),
     ).toEqual([{ ticket: 2, profit: 1.24 }]);
   });
-  it("retains the weekly six percent protection for new real losses", () => {
-    expect(sessionBrake(550.21, [{ day: "2026-11-25", profit: -33.02 }], null, now).brake).toBe(
-      "weekly_loss",
-    );
+  it("weekly losses no longer stop entries", () => {
+    expect(sessionBrake(550.21, [{ day: "2026-11-25", profit: -33.02 }], null, now).brake).toBeNull();
   });
   it("confirmed daily losses above 3% remain recorded without a daily brake", () => {
     const risk = sessionBrake(353.26, [{ day: "2026-11-26", profit: -13.82 }], null, now);

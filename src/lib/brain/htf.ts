@@ -155,7 +155,6 @@ export function riskBrake(a: {
   lastTwoLossAt: number | null;
   nowSec: number;
 }): string | null {
-  if (a.weekPnl <= -a.balance * HTF.weeklyLossPct) return "weekly_loss";
   if (
     a.lastTwoLossAt != null &&
     Math.floor(a.nowSec / 14400) === Math.floor(a.lastTwoLossAt / 14400)

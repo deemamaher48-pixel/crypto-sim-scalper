@@ -39,9 +39,9 @@ describe("MT5 X DIAB v2 rules", () => {
     expect(riskBrake({ ...base, todayPnl: -353.26 * 0.03, weekPnl: -10.60 })).toBeNull();
     expect(riskBrake({ ...base, todayPnl: -23.85, weekPnl: -13.82 })).toBeNull();
   });
-  it("weekly loss brake remains at 6%", () => {
+  it("weekly losses no longer stop entries", () => {
     const base = { balance: 1000, lastTwoLossAt: null, nowSec: 0 };
-    expect(riskBrake({ ...base, todayPnl: -29, weekPnl: -60 })).toBe("weekly_loss");
+    expect(riskBrake({ ...base, todayPnl: -29, weekPnl: -600 })).toBeNull();
     expect(riskBrake({ ...base, todayPnl: -29, weekPnl: -59 })).toBeNull();
   });
   it("two losses wait for the next 4H candle", () => {
