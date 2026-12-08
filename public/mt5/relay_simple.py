@@ -389,7 +389,7 @@ def main():
                 if not ea_alive() or not isinstance(snap, dict):
                     snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
                 else:  # broker candles (Inzo) only when the EA wrote a fresh set
-                                        try:
+                try:
                         m = CANDLES.stat().st_mtime
                         if m != last_candles and time.time() - m < STALE_SEC:
                             cd = jload(CANDLES, None)
