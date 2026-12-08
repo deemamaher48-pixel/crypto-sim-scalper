@@ -104,7 +104,7 @@ export function decideConfluence(a: {
   const sorted = atrs.slice(-100).sort((x, y) => x - y),
     ratio = atr / (sorted[sorted.length >> 1] || atr);
   if (ratio > HTF.atrWild) return no("السوق منفجر (ATR)");
-  const k = a.h1.at(-1)!,
+  const k = a.h1.at(-1)!;
     const wave = a.h1.slice(-30);
 const waveHi = Math.max(...wave.map((b) => b.high));
 const waveLo = Math.min(...wave.map((b) => b.low));
