@@ -97,7 +97,7 @@ def api(method, path, body=None):
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read() or b"{}")
-        except urllib.error.HTTPError as e:
+    except urllib.error.HTTPError as e:
         return e.code, {}
     except Exception:
         return 0, {}
