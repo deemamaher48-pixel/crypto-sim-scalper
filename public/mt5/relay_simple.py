@@ -366,7 +366,7 @@ def main():
     last_poll = float("-inf"); active_until = 0.0; has_pos = False
 
     def cadence():  # adaptive: fast with positions/commands, calm when idle, slow on weekends
-                if has_pos or time.monotonic() < active_until: return STATUS_INTERVAL_SEC, 1.0
+        if has_pos or time.monotonic() < active_until: return STATUS_INTERVAL_SEC, 1.0
         t = time.time(); wd = (int(t // 86400) + 3) % 7; hr = (t % 86400) / 3600
         if wd == 5 or (wd == 6 and hr < 21.5) or (wd == 4 and hr >= 21.5):
             return WEEKEND_INTERVAL_SEC, 5.0
@@ -393,9 +393,11 @@ def main():
                         m = CANDLES.stat().st_mtime
                         if m != last_candles and time.time() - m < STALE_SEC:
                             cd = jload(CANDLES, None)
-                            if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
-                    except OSError: pass                bot_positions = [p for p in (snap.get("positions") or []) if "brain" in str(p.get("comment", "")).lower()]
+                if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
+                    except OSError: pass
+                bot_positions = [p for p in (snap.get("positions") or []) if "brain" in str(p.get("comment", "")).lower()]
                 has_pos = bool(bot_positions)
+
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.monotonic()
