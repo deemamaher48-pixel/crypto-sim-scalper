@@ -96,12 +96,12 @@ export function decideNews(a: {
   let side: Side | null = null,
     kind: "sweep" | "retest" | null = null,
     extreme = 0;
-    const reclaimHi = earlier.some((b) => b.high > hi && b.close < hi);
-  const reclaimLo = earlier.some((b) => b.low < lo && b.close > lo);
+  const why: string[] = [`📰 ${ev.title}`, `🗺️ سيولة قبل الخبر ${lo}–${hi}`];
+  const sweptHi = Math.max(...post.map((b) => b.high)) > hi,
     sweptLo = Math.min(...post.map((b) => b.low)) < lo;
   // A reclaim alone isn't an entry: require a later test that holds the reclaimed level.
-  const reclaimHi = earlier.some((b) => b.high > hi && b.close < hi && b.close < b.open);
-  const reclaimLo = earlier.some((b) => b.low < lo && b.close > lo && b.close > b.open);
+  const reclaimHi = earlier.some((b) => b.high > hi && b.close < hi);
+  const reclaimLo = earlier.some((b) => b.low < lo && b.close > lo);
   if (sweptHi && reclaimHi && k.high >= hi - NEWS.retestAtr * atr && k.close < hi && bear && !(sweptLo && k.close < lo)) {
     side = "short";
     kind = "sweep";
