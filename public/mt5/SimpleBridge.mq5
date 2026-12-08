@@ -11,8 +11,10 @@ input double MaxLot = 1.00;   // gold lot cap
 input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
 input string SilverSymbol = "XAGUSD.INZO";
 input int    MaxPositions = 1;   // per strategy and symbol: one swing + one scalp + one momentum at most
-input double BeLockPts = 0.2;     // break-even locks this profit (price units)
-input double MaxSpreadPts = 0.4;  // skip new entries when spread is wider
+input double BeLockPts = 0.2;          // break-even locks this profit (price units for gold)
+input double MaxSpreadPts = 0.4;       // skip new entries when spread is wider (gold)
+input double SilverBeLockPts = 0.02;   // 2 cents break-even lock on silver ($1 on 0.01)
+input double SilverMaxSpreadPts = 0.05;// 5 cents max spread on silver
 
 // Move SL only toward profit (never loosen the hard stop).
 bool SafeSL(ulong tk, double newSl) {
