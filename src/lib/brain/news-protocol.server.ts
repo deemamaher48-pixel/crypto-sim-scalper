@@ -23,7 +23,6 @@ export async function botPositions(db: any, positions: any[], allowNewsSince?: n
   for (let offset = 0; ; offset += 500) {
     const { data: rows, error } = await db.from("mt5_commands").select("ticket,result,comment,created_at")
       .eq("status", "executed").in("action", ["BUY", "SELL"]).like("comment", "brain%").gte("created_at", since14d)
-"]).like("comment", "brain%")
       .order("created_at", { ascending: true }).order("id", { ascending: true }).range(offset, offset + 499);
     if (error) throw error;
     for (const row of rows ?? []) {
