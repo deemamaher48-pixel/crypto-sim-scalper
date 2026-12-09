@@ -37,3 +37,5 @@
 - [x] تأجيل ملاحقة ستوب السكالب من +0.5R إلى +1R مع إبقاء الزخم كما هو؛ 39 اختباراً ناجحاً، بما فيها نشر طلب الوقف عبر المدير المشترك؛ يحتاج نشر، ولم تُفتح صفقة اختبار حية.
 
 - [ ] إصلاح سبريد أخبار الفضة، زحف الأخبار من +1R فقط، وسقف مخاطرة المومنتم 20$ دون تغيير السكالب أو إغلاق قبل الأخبار؛ اختبارات ونشر لاحق.
+- [ ] Connect Cloudflare API in the newly moved workspace (do not reuse previous connection IDs).
+- [ ] Connect GitHub API in the newly moved workspace (do not reuse previous connection IDs).
