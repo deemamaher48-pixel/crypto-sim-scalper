@@ -162,7 +162,8 @@ def run_ea(c):
 
 # ---------- VPS maintenance (whitelisted tasks only, never arbitrary shell) ----------
 SITE = BASE.split("/api/")[0]
-VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY", "MEDIA_SETUP"}
+VPS_TASKS = {"HEALTH", "LOGS", "RESTART_MT5"}
+REMOTE_UPDATE_DISABLED = {"UPDATE_EA", "UPDATE_RELAY", "MEDIA_SETUP"}
 TERMINAL_STATE = HOME / "state" / "terminal_path.txt"
 STARTED = time.time()
 _vps_lock = threading.Lock()
