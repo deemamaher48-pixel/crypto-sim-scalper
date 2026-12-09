@@ -63,13 +63,15 @@ async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, start
   return true;
 }
 /** Shared smart guard for all runners: stop cap (fixed-lot systems), overextension, post-target cooldown. */
-export async function smartEntryBlock(db: any, symbol: BotSymbol, side: Side, bars: Bar[], slPts: number | null, nowSec: number): Promise<string | null> {
+export async function smartEntryBlock(db: any, symbol: BotSymbol, side: Side, bars: Bar[], slPts: number | null, nowSec: number, skipOverextended = false): Promise<string | null> {
   const news = await newsEntryBlock();
   if (news) return news;
   const cap = slPts == null ? null : stopCapBlock(symbol, slPts);
   if (cap) return cap;
-  const ext = overextendedBlock(bars, side);
-  if (ext) return ext;
+    if (!skipOverextended) {
+    const ext = overextendedBlock(bars, side);
+    if (ext) return ext;
+    }
   const { data, error } = await db.from("brain_signals").select("resolved_at")
     .eq("symbol", symbol).eq("side", side).eq("execution_mode", "live").eq("outcome", "win")
     .gte("resolved_at", new Date((nowSec - SMART.cooldownSec) * 1000).toISOString())
