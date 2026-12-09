@@ -1,4 +1,4 @@
-٨#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Minimal MT5 relay: cloud /pending -> EA file -> cloud /result. No ledger, no halt."""
 import ast, ctypes, json, os, socket, subprocess, sys, threading, time, urllib.request, urllib.error, logging, shutil
 from datetime import datetime
@@ -333,10 +333,10 @@ def vps_loop():
     while True:
         try:
             st, data = api("GET", "/vps-tasks")
-                        if t.get("task") in REMOTE_UPDATE_DISABLED:
-                 api("POST", "/vps-result", {"task_id": t["task_id"], "success": False, "output": "التحديث عن بُعد معطّل"})
-                 continue
             for t in (data.get("tasks", []) if st == 200 else []):
+                if t.get("task") in REMOTE_UPDATE_DISABLED:
+                    api("POST", "/vps-result", {"task_id": t["task_id"], "success": False, "output": "التحديث عن بُعد معطّل"})
+                    continue
                 if t.get("task") not in VPS_TASKS: continue
                 _bot_tickets.update(int(ticket) for ticket in t.get("bot_tickets", []))
                 with _vps_lock:
