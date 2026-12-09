@@ -8,7 +8,7 @@ import { MOMENTUM } from "./momentum";
 
 export async function fibManage(
   db: any,
-  a: { tag: "scalp" | "mom"; sym: string; pos: any; side: Side; entry: number; slPts: number; price: number; bars: Bar[]; digits: number },
+  a: { tag: "scalp" | "mom"; sym: string; pos: any; side: Side; entry: number; slPts: number; price: number; bars: Bar[]; digits: number; trailStartR?: number },
 ) {
   const atr = atrSeries(a.bars).at(-1) ?? 0;
   const adj = fibAdjust({
@@ -22,6 +22,7 @@ export async function fibManage(
     atr,
     digits: a.digits,
     ...(a.tag === "mom" ? { maxTpRR: MOMENTUM.maxRR } : { extendTp: false, trailStartR: 1 }),
+    ...(a.trailStartR != null ? { trailStartR: a.trailStartR } : {}),
   });
   const now = Date.now();
   const send = async (action: "SET_TP" | "BREAKEVEN", field: "tp" | "sl", value: number) => {

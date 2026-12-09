@@ -2,8 +2,8 @@ import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
-import { fitLot, valuePerLot } from "./scalp";
-import { decideMomentum, MOMENTUM } from "@/lib/brain/momentum";
+import { valuePerLot } from "./scalp";
+import { decideMomentum, MOMENTUM, momentumLot } from "@/lib/brain/momentum";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
 import { htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
 import { fibManage } from "@/lib/brain/fib-live.server";
@@ -284,7 +284,7 @@ export async function momentumTick(db: any) {
         const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
         const spec = latest?.payload?.instruments?.[sym];
         const v = valuePerLot(sym, spec);
-        if (riskError || entryDataBlock(latest, Date.now()) || !v || fitLot(s.slPts, v, Number(latest?.payload?.balance) * 0.04, s.lot, spec) !== s.lot) throw new Error("تغيّرت ميزانية المخاطرة — لم يُرسل الدخول");
+        if (riskError || entryDataBlock(latest, Date.now()) || !v || momentumLot(s.slPts, v, s.lot, spec) !== s.lot) throw new Error("تغيّرت ميزانية المخاطرة — لم يُرسل الدخول");
       }
       const signalId = crypto.randomUUID();
       const { error: se } = await db.from("brain_signals").insert({

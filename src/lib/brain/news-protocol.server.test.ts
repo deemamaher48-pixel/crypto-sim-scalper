@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newsProtectionTick, botPositions } from "./news-protocol.server";
 import { newsState } from "./news-protocol";
 import { notifyOwners } from "@/lib/mt5-telegram.server";
@@ -7,7 +7,8 @@ vi.mock("@/lib/mt5-telegram.server", () => ({ notifyOwners: vi.fn(async () => {}
 const AT = Date.parse("2026-12-04T13:30:00Z") / 1000;
 const NOW = (AT - 300) * 1000;
 const state = newsState([{ at: AT, title: "NFP" }], AT - 300);
-afterEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+afterEach(() => { vi.clearAllMocks(); vi.useRealTimers(); });
 
 function database() {
   const tables: Record<string, any[]> = {
@@ -38,6 +39,7 @@ function database() {
       in(k: string, v: unknown[]) { filters.push((r) => v.includes(r[k])); return q; },
       like(k: string, v: string) { filters.push((r) => typeof r[k] === "string" && r[k].startsWith(v.replace(/%$/, ""))); return q; },
       lt(k: string, v: string) { filters.push((r) => r[k] < v); return q; },
+      gte(k: string, v: string) { filters.push((r) => r[k] >= v); return q; },
       order(key: string, opts: { ascending: boolean }) { orders.push({ key, asc: opts.ascending }); return q; },
       range(from: number, to: number) { lo = from; hi = to + 1; return q; },
       limit(n: number) { hi = n; return q; },
@@ -143,7 +145,7 @@ describe("broker-confirmed pre-news safety", () => {
   });
   it("ownership reads beyond 500 executed orders", async () => {
     const { db, rows, snapshot } = database();
-    rows("mt5_commands").unshift(...Array.from({ length: 510 }, (_, i) => ({ id: `history-${i}`, action: "BUY", status: "executed", comment: "brain fvg", ticket: i + 1000, created_at: "2026-11-01T00:00:00Z" })));
+    rows("mt5_commands").unshift(...Array.from({ length: 510 }, (_, i) => ({ id: `history-${i}`, action: "BUY", status: "executed", comment: "brain fvg", ticket: i + 1000, created_at: "2026-11-25T00:00:00Z" })));
     expect((await botPositions(db, snapshot.payload.positions)).map((p) => p.ticket)).toEqual([100, 200]);
   });
   it("current event's news trade doesn't block the other metal, old ordinary tickets do", async () => {

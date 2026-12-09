@@ -2,7 +2,7 @@
 // column, no schema change), own quota (one trade per event per metal), own rules in news.ts.
 // Rows share strategy "momentum" with type "news" because the database only allows three strategies;
 // the momentum runner ignores type "news", so quotas and management never mix.
-import { decideNews, nextEvent, NEWS } from "./news";
+import { decideNews, nextEvent, NEWS, newsSpreadAllowed } from "./news";
 import { newsCalendar } from "./news-calendar.server";
 import { currentNewsState, newsEntryBlock, botPositions } from "./news-protocol.server";
 export { newsCalendar } from "./news-calendar.server";
@@ -75,6 +75,7 @@ export async function newsTick(db: any): Promise<string> {
           if (px && m1)
             await fibManage(db, {
               tag: "mom",
+              trailStartR: 1,
               sym,
               pos,
               side: s.side,
@@ -134,7 +135,7 @@ export async function newsTick(db: any): Promise<string> {
           throw new Error("صفقة بوت ما زالت مفتوحة — لا دخول أخبار قبل تأكيد الإغلاق");
         if (!ctl || ctl.trading_started_at !== started || ctl.emergency_stop || !ctl.nas_enabled || !ctl[enabledField(sym)] ||
           ctl.brain_mode !== "live" || entryDataBlock(latest, Date.now()) || !v ||
-          !Number.isFinite(spread) || spread < 0 || spread > s.slPts * 0.05 ||
+          !newsSpreadAllowed(sym, spread) ||
           fitLot(s.slPts, v, Number(latest?.payload?.balance) * NEWS.riskPct, s.lot, spec) !== s.lot)
           throw new Error("تغيّرت الحالة أو الميزانية — لم يُرسل دخول الخبر");
       }

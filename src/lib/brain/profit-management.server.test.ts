@@ -50,3 +50,15 @@ describe("strategy management publication", () => {
     expect(inserted[0]).toMatchObject({ action: "BREAKEVEN", sl: 100 });
   });
 });
+describe("news M1 trailing override", () => {
+  const a = { tag: "mom" as const, trailStartR: 1, sym: "XAUUSD", pos: { ticket: 456, sl: 90, tp: 130, volume: 0.02 }, side: "long" as const,
+    entry: 100, slPts: 10, bars: Array.from({ length: 20 }, (_, time) => ({ time, open: 100, low: 95, high: 106, close: 105 })), digits: 2 };
+  it("publishes no news structure stop at +0.5R", async () => {
+    const { db, inserted } = database(); await fibManage(db, { ...a, price: 105 });
+    expect(inserted.filter(row => row['action'] === "BREAKEVEN")).toHaveLength(0);
+  });
+  it("publishes entry protection at +1R", async () => {
+    const { db, inserted } = database(); await fibManage(db, { ...a, price: 110 });
+    expect(inserted).toContainEqual(expect.objectContaining({ action: "BREAKEVEN", sl: 100 }));
+  });
+});

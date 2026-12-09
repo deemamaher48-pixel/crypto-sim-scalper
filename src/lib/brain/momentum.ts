@@ -1,5 +1,5 @@
 // MT5 X DIAB Momentum (pure, metals): catches explosive M15 breakouts the pullback engines skip by design.
-// Own silo: adaptive 0.01–0.02 within 4% risk, TP1 partial at +1R, 2 entries/day per symbol; one loss stops that symbol, never against clear 4H.
+// Own silo: 0.01–0.02 within a 20 USD planned-risk cap, TP1 partial at +1R, 2 entries/day per symbol; one loss stops that symbol, never against clear 4H.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
@@ -29,6 +29,17 @@ export const MOMENTUM = {
   boxMaxAtr: 8,
   entryWindowSec: 180, // act only in the first 3 min after an M15 close
 };
+
+/** Momentum-only monetary cap; never alter the shared scalp/news fixed-lot helper. */
+export function momentumLot(slPts: number, v: number, maxLot = MOMENTUM.maxLot, instrument?: BrokerInstrument): number {
+  if (![slPts, v, maxLot].every(Number.isFinite) || slPts <= 0 || v <= 0) return 0;
+  for (const candidate of [0.02, 0.01]) {
+    if (candidate > maxLot || slPts * v * candidate > 20 + 1e-9) continue;
+    const lot = fitLot(slPts, v, 20, candidate, instrument);
+    if (lot > 0 && slPts * v * lot <= 20 + 1e-9) return lot;
+  }
+  return 0;
+}
 
 export type MomentumSignal = {
   side: Side;
@@ -147,10 +158,10 @@ function decideBreakout(a: MomArgs): Decision {
         tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
-  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot, a.instrument) : 0;
+  const lot = v ? momentumLot(slPts, v, MOMENTUM.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة الانفجار", score);
-  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
+  if (!lot) return no(`مخاطرة الانفجار ${riskUsd.toFixed(2)}$ تتجاوز سقف 20$ حتى بلوت 0.01`, score);
   return {
     reason: "ok",
     score,
@@ -169,7 +180,7 @@ function decideBreakout(a: MomArgs): Decision {
   };
 }
 
-/** Shared sizing for reversal/range: fixed lot, ≤4% risk, ≥2R, broker tick rounding. */
+/** Shared sizing for reversal/range: ≤20 USD planned risk, ≥2R, broker tick rounding. */
 export function momentumTargetPts(slPts: number, desired: number, tick: number): number {
   // Return tick units; ceil the minimum and floor the maximum so rounding never breaches 3R.
   return Math.min(Math.floor((MOMENTUM.maxRR * slPts + 1e-9) / tick),
@@ -224,10 +235,10 @@ function sized(
   if (target != null && available < MOMENTUM.minRR * slPts) return no("الهدف أقل من 2R");
   const minT = entry + d * momentumTargetPts(slPts, available, tick) * tick;
   const v = valuePerLot(a.symbol, a.instrument);
-  const lot = v ? fitLot(slPts, v, a.balance * MOMENTUM.riskPct, MOMENTUM.maxLot, a.instrument) : 0;
+  const lot = v ? momentumLot(slPts, v, MOMENTUM.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب المخاطرة");
-  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`);
+  if (!lot) return no(`المخاطرة ${riskUsd.toFixed(2)}$ تتجاوز سقف 20$ حتى بلوت 0.01`);
   return {
     reason: "ok",
     score,

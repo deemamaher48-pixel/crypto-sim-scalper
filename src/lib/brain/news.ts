@@ -22,6 +22,12 @@ export const NEWS = {
   maxSpread: { XAUUSD: 0.4, XAGUSD: 0.04 } as Record<string, number>,
 };
 
+/** Shared by analysis and the fresh broker recheck before publication. */
+export function newsSpreadAllowed(symbol: BotSymbol, spread: number | null | undefined): boolean {
+  const cap = NEWS.maxSpread[symbol];
+  return cap != null && spread != null && Number.isFinite(spread) && spread >= 0 && spread <= cap;
+}
+
 export type NewsEvent = { at: number; title: string };
 
 /** ForexFactory weekly feed → USD high-impact releases, merged by timestamp. */
@@ -76,9 +82,8 @@ export function decideNews(a: {
   if (a.nowSec >= ev.at + NEWS.endSec) return no("انتهت نافذة الخبر (10 دقائق)");
   const slPts = fixedStopPts(a.symbol, a.instrument);
   if (!slPts) return no("تعذّر حساب الستوب الثابت");
-  const cap = NEWS.maxSpread[a.symbol] ?? slPts * 0.05;
   if (a.spread == null || !Number.isFinite(a.spread) || a.spread < 0) return no("سبريد المعدن غير متاح — لا دخول");
-  if (a.spread > cap) return no(`السبريد ${a.spread} عالي — انتظار رجوعه طبيعي`);
+  if (!newsSpreadAllowed(a.symbol, a.spread)) return no(`السبريد ${a.spread} عالي — انتظار رجوعه طبيعي`);
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument)) return no("مواصفات عقد الفضة غير واصلة من MT5");
   const pre = a.m1.filter((b) => b.time >= ev.at - NEWS.preSec && b.time < ev.at);
   const post = a.m1.filter((b) => b.time >= ev.at);

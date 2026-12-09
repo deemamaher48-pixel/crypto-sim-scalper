@@ -43,4 +43,6 @@
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.
 
 - AI is advisory only (src/lib/ai.server.ts, OpenAI-compatible fetch, AI_BASE_URL/AI_API_KEY/AI_MODEL from env): it never opens, closes or modifies trades and every failure returns null so trading continues.
-- fibAdjust accepts a strategy-specific trailStartR; fibManage sets it only for scalp, preserving momentum's default and the shared tighten-only protection path.
+- fibManage accepts a per-call trailStartR: scalp and news use 1R, ordinary momentum retains 0.5R; this isolates M1 trailing without changing shared protection.
+- News analysis and fresh publication checks use newsSpreadAllowed; one policy prevents contradictory spread rejection.
+- momentumLot owns the 20 USD planned-risk cap in every momentum setup and publication recheck; shared scalp/news fitLot stays unchanged, and entries are skipped if broker-minimum volume exceeds the cap.

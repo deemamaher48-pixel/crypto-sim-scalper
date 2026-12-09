@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeEvent, decideNews, parseCalendar, type NewsEvent } from "./news";
+import { activeEvent, decideNews, parseCalendar, newsSpreadAllowed, type NewsEvent } from "./news";
 import type { Bar } from "./htf";
 
 const AT = 1_800_000_000 - (1_800_000_000 % 60);
@@ -88,5 +88,17 @@ describe("news engine", () => {
     const scaled = [...pre, burst, pause, retest].map(b => ({ time: b.time, open: b.open / 50, high: b.high / 50, low: b.low / 50, close: b.close / 50 }));
     expect(base([burst, pause, retest], { m1: scaled, symbol: "XAGUSD", instrument, spread: 0.04 }).signal?.side).toBe("long");
     expect(base([burst, pause, retest], { m1: scaled, symbol: "XAGUSD", instrument, spread: 0.041 }).signal).toBeNull();
+  });
+});
+ describe("news publication spread policy", () => {
+  it("accepts silver 0.015 and the 0.04 boundary, rejects 0.041", () => {
+    expect(newsSpreadAllowed("XAGUSD", 0.015)).toBe(true);
+    expect(newsSpreadAllowed("XAGUSD", 0.04)).toBe(true);
+    expect(newsSpreadAllowed("XAGUSD", 0.041)).toBe(false);
+  });
+  it("retains gold 0.4 and rejects missing or invalid broker spread", () => {
+    expect(newsSpreadAllowed("XAUUSD", 0.4)).toBe(true);
+    expect(newsSpreadAllowed("XAUUSD", 0.401)).toBe(false);
+    for (const spread of [undefined, null, NaN, -1]) expect(newsSpreadAllowed("XAGUSD", spread)).toBe(false);
   });
 });

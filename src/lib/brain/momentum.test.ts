@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideMomentum, MOMENTUM } from "./momentum";
+import { decideMomentum, MOMENTUM, momentumLot } from "./momentum";
 import type { Bar } from "./htf";
 
 const DAY = 20000 * 86400;
@@ -132,5 +132,19 @@ describe("news reversal and range bounce (no contradiction with 4H)", () => {
     expect(decideMomentum(base({ m15: [...box(), fake], h4: down4h })).signal?.side).not.toBe(
       "long",
     );
+  });
+});
+
+describe("momentum-only 20 USD planned-risk cap", () => {
+  it("keeps 0.02 at 20 USD", () => { expect(momentumLot(10, 100)).toBe(0.02); });
+  it("reduces silver 0.274 to 0.01 rather than rejecting the entry", () => {
+    expect(momentumLot(0.274, 5000)).toBe(0.01);
+    expect(0.274 * 5000 * momentumLot(0.274, 5000)).toBeCloseTo(13.7);
+  });
+  it("rejects when even 0.01 exceeds 20 USD", () => { expect(momentumLot(0.47, 5000)).toBe(0); });
+  it("respects broker volume steps and publication maximum", () => {
+    const instrument = { tick_size: 0.001, tick_value_loss: 5, volume_min: 0.02, volume_step: 0.02, digits: 3 };
+    expect(momentumLot(0.274, 5000, 0.02, instrument)).toBe(0);
+    expect(momentumLot(10, 100, 0.01)).toBe(0.01);
   });
 });
