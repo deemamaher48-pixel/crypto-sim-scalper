@@ -1,5 +1,5 @@
 // Per-minute Fibonacci management for open scalp/momentum tickets: TP grows with the wave (SET_TP),
-// SL follows structure from +0.5R (never before entry after +1R) (BREAKEVEN with sl, EA SafeSL is tighten-only). Silent; at most one of each per ticket per minute.
+// SL follows structure from +1R for scalp, +0.5R for momentum (never before entry after +1R). Silent; tighten-only.
 import { atrSeries, type Bar, type Side } from "./htf";
 import { fibAdjust } from "./fib";
 import { protectedStop } from "./profit-policy";
@@ -21,7 +21,7 @@ export async function fibManage(
     bars: a.bars,
     atr,
     digits: a.digits,
-    ...(a.tag === "mom" ? { maxTpRR: MOMENTUM.maxRR } : { extendTp: false }),
+    ...(a.tag === "mom" ? { maxTpRR: MOMENTUM.maxRR } : { extendTp: false, trailStartR: 1 }),
   });
   const now = Date.now();
   const send = async (action: "SET_TP" | "BREAKEVEN", field: "tp" | "sl", value: number) => {

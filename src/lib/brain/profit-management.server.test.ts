@@ -31,4 +31,22 @@ describe("strategy management publication", () => {
     const { db, inserted } = database(); await fibManage(db, { ...a, price: 110, pos: { ...a.pos, volume: 0.01 } });
     expect(inserted[0]).toMatchObject({ action: "BREAKEVEN", sl: 100 });
   });
+  const trailBars = Array.from({ length: 20 }, (_, time) => ({ time, open: 100, low: 95, high: 106, close: 105 }));
+  it("scalp publishes no structure stop at +0.5R", async () => {
+    const { db, inserted } = database();
+    await fibManage(db, { ...a, price: 105, bars: trailBars });
+    expect(inserted).toHaveLength(0);
+  });
+  it("momentum still publishes its structure stop at +0.5R", async () => {
+    const { db, inserted } = database();
+    await fibManage(db, { ...a, tag: "mom", price: 105, bars: trailBars });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ action: "BREAKEVEN", sl: 93.9 });
+  });
+  it("scalp publishes entry protection at exactly +1R", async () => {
+    const { db, inserted } = database();
+    await fibManage(db, { ...a, price: 110, bars: trailBars });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ action: "BREAKEVEN", sl: 100 });
+  });
 });

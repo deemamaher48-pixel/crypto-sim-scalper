@@ -47,7 +47,7 @@ export function fibPlan(a: {
  * TP: follows the 161.8% extension and only grows (≤4R); past +1R it is pushed ≥1 ATR beyond price
  * with a hard 4R ceiling; scalp passes extendTp=false to keep its entry target.
  * SL (structure, tighten only, ≥0.5 ATR from price, moves < 0.25 ATR ignored):
- *  - from +0.5R: behind the last 3-bar swing low/high, may still sit before entry (cuts the loss if structure breaks);
+ *  - from trailStartR (default +0.5R): behind the last 3-bar swing low/high; scalp starts at +1R;
  *  - from +1R: same structure trail but never before entry, riding the wave for the runner;
  *  - from +2R: also locks ≥ +1R and trails 1.5 ATR behind price (whichever is tighter). */
 export function fibAdjust(a: {
@@ -62,6 +62,7 @@ export function fibAdjust(a: {
   digits: number;
   maxTpRR?: number;
   extendTp?: boolean;
+  trailStartR?: number;
 }): { tp: number | null; sl: number | null } {
   const out = { tp: null as number | null, sl: null as number | null };
   const leg = a.bars.slice(-FIB.legBars);
@@ -79,7 +80,7 @@ export function fibAdjust(a: {
   if (a.maxTpRR != null) tpPts = Math.min(tpPts, a.maxTpRR * a.slPts);
   const tp = r(a.entry + d * tpPts);
   if (a.extendTp !== false && a.curTp > 0 && (tp - a.curTp) * d >= 0.25 * a.atr && (tp - a.price) * d >= 0.3 * a.atr) out.tp = tp;
-  if (profit >= 0.5 * a.slPts) {
+  if (profit >= (a.trailStartR ?? 0.5) * a.slPts) {
     const last = a.bars.slice(-3);
     const swing = a.side === "long" ? Math.min(...last.map((b) => b.low)) : Math.max(...last.map((b) => b.high));
     let sl = r(swing - d * 0.1 * a.atr);

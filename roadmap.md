@@ -34,4 +34,4 @@
 - [x] Save GitHub revision 44b82ec news/confluence updates and provide a verified change summary; 34 focused tests passed.
 - [x] Connect Cloudflare API in the new workspace.
 - [x] Connect GitHub API in the new workspace.
-- [ ] تأجيل ملاحقة ستوب السكالب من +0.5R إلى +1R مع إبقاء الزخم كما هو وإضافة اختبار؛ ينتظر موافقة المالك قبل التعديل عبر GitHub.
+- [x] تأجيل ملاحقة ستوب السكالب من +0.5R إلى +1R مع إبقاء الزخم كما هو؛ 39 اختباراً ناجحاً، بما فيها نشر طلب الوقف عبر المدير المشترك؛ يحتاج نشر، ولم تُفتح صفقة اختبار حية.

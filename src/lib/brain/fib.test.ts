@@ -51,6 +51,24 @@ describe("fibAdjust", () => {
     const b = [bar(103.6, 104), bar(103.5, 106), bar(104, 106)];
     expect(fibAdjust({ ...base, bars: b, price: 106, curSl: 103, curTp: 113 }).sl).toBe(103.4);
   });
+  it.each(["long", "short"] as const)("scalp %s does not trail at +0.5R or just below +1R", (side) => {
+    const b = side === "long"
+      ? [bar(103.6, 104), bar(103.5, 106), bar(104, 106)]
+      : [bar(106, 106.4), bar(104, 106.5), bar(104, 106)];
+    const d = side === "long" ? 1 : -1;
+    for (const profit of [1, 1.99]) {
+      expect(fibAdjust({ ...base, side, bars: b, price: 105 + d * profit,
+        curSl: 105 - d * 2, curTp: 105 + d * 8, trailStartR: 1, extendTp: false }).sl).toBeNull();
+    }
+  });
+  it.each(["long", "short"] as const)("scalp %s starts trailing at exactly +1R without crossing behind entry", (side) => {
+    const b = side === "long"
+      ? [bar(103.6, 104), bar(103.5, 107), bar(104, 107)]
+      : [bar(106, 106.4), bar(103, 106.5), bar(103, 106)];
+    const d = side === "long" ? 1 : -1;
+    expect(fibAdjust({ ...base, side, bars: b, price: 105 + d * 2,
+      curSl: 105 - d * 2, curTp: 105 + d * 8, trailStartR: 1, extendTp: false }).sl).toBe(105);
+  });
   it("after +1R the structure stop never sits before entry and never loosens", () => {
     const b = [bar(100, 102), bar(103.5, 108), bar(104, 108)];
     expect(fibAdjust({ ...base, bars: b, price: 108, curSl: 103.4, curTp: 113 }).sl).toBe(105);

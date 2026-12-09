@@ -43,3 +43,4 @@
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.
 
 - AI is advisory only (src/lib/ai.server.ts, OpenAI-compatible fetch, AI_BASE_URL/AI_API_KEY/AI_MODEL from env): it never opens, closes or modifies trades and every failure returns null so trading continues.
+- fibAdjust accepts a strategy-specific trailStartR; fibManage sets it only for scalp, preserving momentum's default and the shared tighten-only protection path.
