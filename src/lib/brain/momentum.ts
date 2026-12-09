@@ -133,12 +133,8 @@ function decideBreakout(a: MomArgs): Decision {
     structSl: slPts,
     maxSl: MOMENTUM.slAtrMax * atr,
     minRR: MOMENTUM.minRR,
-  });
-  const fixed = fixedStopPts(a.symbol, a.instrument);
-  if (!fixed) return no("تعذّر حساب ستوب الانفجار الثابت", score);
-  const fibSl = fib.slPts;
-  slPts = fixed;
-  why.push(fib.why, `🛑 ستوب ثابت ${fixed.toFixed(a.symbol === "XAGUSD" ? 3 : 2)} (10$ لكل 0.01)`);
+  });  slPts = fib.slPts;
+  why.push(fib.why);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
@@ -147,7 +143,7 @@ function decideBreakout(a: MomArgs): Decision {
   const target = round(
     entry +
       d *
-        momentumTargetPts(slPts, fib.targetPts * (slPts / fibSl), tick) *
+        momentumTargetPts(slPts, fib.targetPts, tick) *
         tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
@@ -209,11 +205,7 @@ function sized(
     maxSl: MOMENTUM.slAtrMax * atr,
     minRR: MOMENTUM.minRR,
   });
-  const fixed = fixedStopPts(a.symbol, a.instrument);
-  if (!fixed) return no("تعذّر حساب الستوب الثابت");
-  if (slPts > fixed * 1.15) return no("الستوب الهيكلي أوسع من الثابت");
-  const fibSl = fib.slPts;
-  slPts = fixed;
+    slPts = fib.slPts;
   const evidence = crossMetal({
     own: a.m15,
     ...(a.peer ? { peer: a.peer } : {}),
@@ -228,7 +220,7 @@ function sized(
       tick,
   );
   slPts = Math.abs(entry - stop);
-  const available = target == null ? fib.targetPts * (slPts / fibSl) : (target - entry) * d;
+  const available = target == null ? fib.targetPts : (target - entry) * d;
   if (target != null && available < MOMENTUM.minRR * slPts) return no("الهدف أقل من 2R");
   const minT = entry + d * momentumTargetPts(slPts, available, tick) * tick;
   const v = valuePerLot(a.symbol, a.instrument);
