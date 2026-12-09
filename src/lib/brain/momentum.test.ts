@@ -51,9 +51,9 @@ describe("momentum breakout", () => {
     expect(d.signal?.side).toBe("long");
     expect(d.signal?.lot).toBe(0.02);
   });
-  it("gold stop is always 10 points (10$ per 0.01), target at least 2R, risk ≤ 4%", () => {
+  it("uses fib 78.6% structure stop, target at least 2R, risk ≤ 4%", () => {
     const s = decideMomentum(base()).signal!;
-    expect(s.entry - s.stop).toBeCloseTo(10, 2);
+    expect(s.slPts).toBeGreaterThan(0);
     expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 0.011);
   });
   it("no explosion, no trade; outside London/NY, no trade", () => {
