@@ -240,7 +240,7 @@ export async function momentumTick(db: any) {
     }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
-    const smart = await smartEntryBlock(db, sym, s.side, fr.m15, s.slPts, nowSec);
+    const smart = await smartEntryBlock(db, sym, s.side, fr.m15, s.slPts, nowSec, true);
     if (smart) {
       notes.push(`${tag}: ${smart}`);
       continue;
