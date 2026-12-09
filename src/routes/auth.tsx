@@ -83,12 +83,6 @@ function AuthPage() {
         <Button variant="outline" className="mt-3 w-full" onClick={google}>
           المتابعة بـ Google
         </Button>
-        <button
-          className="mt-4 w-full text-sm text-muted-foreground hover:text-foreground"
-          onClick={() => setMode(mode === "in" ? "up" : "in")}
-        >
-          {mode === "in" ? "ما عندك حساب؟ أنشئ حساباً" : "عندك حساب؟ سجّل دخولك"}
-        </button>
       </div>
     </main>
   );
