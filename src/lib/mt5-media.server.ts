@@ -109,11 +109,6 @@ export async function mediaPanel(
           callback_data: `mt5:mediaaudio:${s.audio_enabled ? "0" : "1"}`,
         },
       ],
-      [{ text: "🧰 تجهيز الوسائط", style: "primary", callback_data: "mt5:vpsrun:MEDIA_SETUP" }],
-      [
-        { text: "🔄 تحديث الريلي", callback_data: "mt5:vpsask:UPDATE_RELAY" },
-        { text: "🔄 تحديث الإكسبرت", callback_data: "mt5:vpsask:UPDATE_EA" },
-      ],
       [
         { text: "🔄 تحديث", callback_data: "mt5:media" },
         { text: "🏠 اللوحة", callback_data: "mt5" },
