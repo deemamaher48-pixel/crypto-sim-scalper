@@ -5,7 +5,6 @@ import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, trend4h, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
 import { fitLot, killzone, valuePerLot } from "./scalp";
-import { fixedStopPts } from "./profit-policy";
 import { fibPlan } from "./fib";
 import { crossMetal, breakoutThreshold } from "./cross-metal";
 import { hourlyEntryBlock } from "./entry-policy";
