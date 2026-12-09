@@ -688,14 +688,6 @@ async function vpsPanel(note?: string): Promise<Panel> {
       ],
       [
         { text: VPS_TASK_AR.RESTART_MT5, style: "danger", callback_data: "mt5:vpsask:RESTART_MT5" },
-        { text: VPS_TASK_AR.UPDATE_EA, style: "primary", callback_data: "mt5:vpsask:UPDATE_EA" },
-      ],
-      [
-        {
-          text: VPS_TASK_AR.UPDATE_RELAY,
-          style: "primary",
-          callback_data: "mt5:vpsask:UPDATE_RELAY",
-        },
       ],
       [{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:vps" }, ...back],
     ],
