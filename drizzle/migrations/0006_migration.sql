@@ -5,4 +5,3 @@ grant all on public.telegram_admins, public.tg_subscribers, public.tg_license_ke
 alter table public.telegram_admins enable row level security;
 alter table public.tg_subscribers enable row level security;
 alter table public.tg_license_keys enable row level security;
-insert into public.telegram_admins(chat_id,user_id) values (942861256,'71fb1164-6444-4140-a3bb-fe15491ab903');
