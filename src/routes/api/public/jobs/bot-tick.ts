@@ -16,6 +16,8 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         const { momentumTick } = await import("@/lib/brain/momentum.server");
         const { newsTick } = await import("@/lib/brain/news.server");
         const { newsProtectionTick } = await import("@/lib/brain/news-protocol.server");
+        try { await (supabaseAdmin.rpc as any)("mt5_expire_commands"); }
+        catch (e) { console.error("expire commands", e); }
         // Safety precedes all entry runners, and remains active when news entries are switched off.
         try { await newsProtectionTick(supabaseAdmin); }
         catch (e) { console.error("news protection", e); }

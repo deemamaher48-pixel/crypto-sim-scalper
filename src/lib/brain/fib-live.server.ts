@@ -32,6 +32,7 @@ export async function fibManage(
       .eq("ticket", a.pos.ticket)
       .eq("action", action)
       .in("status", ["pending", "leased"])
+      .gt("expires_at", new Date(now).toISOString())
       .limit(1);
     if (recent?.length) return;
     const { error } = await db.from("mt5_commands").insert({

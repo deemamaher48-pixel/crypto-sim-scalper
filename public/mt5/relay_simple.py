@@ -420,13 +420,12 @@ def main():
             last_poll = time.monotonic()
             st, data = api("GET", "/pending")
             if st != 200: log.warning("pending HTTP %s", st); time.sleep(5); continue
-            if data.get("emergency_stop"):
-                time.sleep(1); continue
             now = iso(data["server_time"])
             if data.get("commands"): active_until = time.monotonic() + ACTIVE_HOLD_SEC
             for c in data.get("commands", []):
                 cid = c["command_id"]
                 if cid in done: continue
+                if data.get("emergency_stop") and c.get("action") in ("BUY", "SELL"): continue
                 if iso(c["expires_at"]) <= now: continue
                 err = check(c)
                 if DRY:

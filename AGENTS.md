@@ -46,3 +46,4 @@
 - fibManage accepts a per-call trailStartR: scalp and news use 1R, ordinary momentum retains 0.5R; this isolates M1 trailing without changing shared protection.
 - News analysis and fresh publication checks use newsSpreadAllowed; one policy prevents contradictory spread rejection.
 - momentumLot owns the 20 USD planned-risk cap in every momentum setup and publication recheck; shared scalp/news fitLot stays unchanged, and entries are skipped if broker-minimum volume exceeds the cap.
+- Emergency stop blocks only BUY/SELL (/pending + relay); expired commands swept at /pending and bot-tick.

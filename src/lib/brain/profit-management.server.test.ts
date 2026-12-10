@@ -5,7 +5,7 @@ import { sendManagedStop } from "./stop-manager.server";
 function database(pending = false) {
   const inserted: Record<string, unknown>[] = [];
   const chain: any = {};
-  for (const method of ["select", "eq", "in"]) chain[method] = vi.fn(() => chain);
+  for (const method of ["select", "eq", "in", "gt"]) chain[method] = vi.fn(() => chain);
   chain.limit = vi.fn(async () => ({ data: pending ? [{ id: "queued" }] : [], error: null }));
   chain.insert = vi.fn(async (row: Record<string, unknown>) => { inserted.push(row); return { error: null }; });
   return { db: { from: vi.fn(() => chain) }, inserted };

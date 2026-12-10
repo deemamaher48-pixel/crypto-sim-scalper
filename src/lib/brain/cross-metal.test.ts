@@ -85,7 +85,7 @@ describe("optional cross-metal evidence", () => {
     }));
     expect(crossMetal({ ...a, peer }).bonus).toBe(0);
   });
-    it("only confirmed leadership lowers silver, never above the base threshold", () => {
+  it("only confirmed leadership lowers silver, never above the base threshold", () => {
     const leader = crossMetal(setup("leader")),
       smt = crossMetal(setup("smt"));
     expect(breakoutThreshold("XAGUSD", leader, 2)).toBe(1.7);
@@ -150,7 +150,8 @@ describe("strategy integration preserves original rules", () => {
     lossesToday: 0,
     symbol: "XAGUSD" as const,
     instrument,
-  };  it("breakout needs its own 1.7× ATR candle; a peer adds no leniency at the base", () => {
+  };
+  it("breakout needs its own 1.7× ATR candle; a peer adds no leniency at the base", () => {
     // fixture candle is 1.8× ATR (3.6 vs 2.0): passes with or without a peer
     for (const peer of [[], a.peer]) {
       const s = decideMomentum({ ...args, peer }).signal;
@@ -193,9 +194,11 @@ describe("strategy integration preserves original rules", () => {
   });
   it("scalp confirmation completes a local 4/5 setup without replacing its structure or loss stop", () => {
     const a = setup("leader", 300, 121);
+    const prev = a.own.at(-2);
     const last = a.own.at(-1);
-    if (!last) throw new Error("missing candle");
-    a.own[a.own.length - 1] = { ...last, high: 102.7, close: 102.5 };
+    if (!prev || !last) throw new Error("missing candle");
+    a.own[a.own.length - 2] = { ...prev, low: 98.5 };
+    a.own[a.own.length - 1] = { ...last, open: 100, high: 101, low: 99, close: 100.4 };
     const h1 = Array.from({ length: 160 }, (_, i) => {
       const p = 70 + i * 0.4 + Math.sin(i / 2) * 3;
       return {

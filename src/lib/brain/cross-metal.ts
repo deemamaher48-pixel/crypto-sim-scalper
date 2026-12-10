@@ -105,7 +105,7 @@ export function crossMetal(a: {
   return { smt, leader, bonus: smt || leader ? 1 : 0, why };
 }
 
-/** Silver may use 1.7 only with a confirmed leader; never above the base threshold. */
+/** Silver flexibility needs a confirmed leader; the original breakout checks still apply. */
 export function breakoutThreshold(symbol: string, evidence: CrossMetal, base: number): number {
   return symbol === "XAGUSD" && evidence.leader ? Math.min(1.7, base) : base;
 }
