@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { bridgeDb, rateLimit, verifyBridge, withRequestLog } from "@/lib/mt5-bridge.server";
 import { parsePts } from "@/lib/mt5-points";
+import { deliverableInEmergency } from "@/lib/mt5-emergency";
 
 // Simple v3 protocol: read-only list of pending commands. No lease, no state change —
 // a hung GET can be retried safely. Relay dedupes by command_id and rejects expired ones.
@@ -23,6 +24,8 @@ export const Route = createFileRoute("/api/public/mt5/pending")({
             .eq("id", 1)
             .maybeSingle();
           const emergency_stop = ctl?.emergency_stop ?? true;
+          // Expire stale pending/leased rows first so no runner waits on a dead command.
+          await (db.rpc as any)("mt5_expire_commands");
           const { data, error } = await db
             .from("mt5_commands")
             .select("id,action,symbol,lot,sl,tp,ticket,comment,expires_at")
@@ -33,6 +36,8 @@ export const Route = createFileRoute("/api/public/mt5/pending")({
           if (error) return Response.json({ error: "read_failed" }, { status: 500 });
           const commands = (data ?? [])
             .filter((c: any) => deliverableInNews(c, news))
+            // Emergency stop blocks new entries only; protective actions keep flowing.
+            .filter((c: any) => deliverableInEmergency(c.action, emergency_stop))
             .map((c: any) => {
               const p = parsePts(c.comment);
               return {

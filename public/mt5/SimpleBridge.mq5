@@ -72,6 +72,7 @@ void Reply(string id, bool ok, ulong ticket, double price, string err) {
 // Bot strategy of a comment: 1 = "brain scalp...", 2 = "brain mom...", 0 = other "brain..." (swing).
 int StrategyOf(string c) {
    if (StringFind(c, "brain scalp") == 0) return 1;
+   if (StringFind(c, "brain mom news") == 0) return 3;
    if (StringFind(c, "brain mom") == 0) return 2;
    return 0;
 }
@@ -102,7 +103,7 @@ bool UnprotectedSameSide(string sym, bool buy) {
 
 // Today's closed positions with real broker net profit (profit + commission + swap), keyed by position id.
 string DealsJson() {
-   datetime now = TimeCurrent(), from = now - (now % 86400);
+   datetime now = TimeCurrent(), from = now - 3 * 86400;  // 72h: closes the midnight gap; ledger dedupes
    if (!HistorySelect(from, now + 60)) return "";
    ulong ids[]; double pl[]; bool closed[];
    for (int i = 0; i < HistoryDealsTotal(); i++) {
@@ -135,6 +136,7 @@ void WriteSnapshot() {
              ",\"symbol\":\"" + s + "\",\"type\":\"" + (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? "BUY" : "SELL") +
              "\",\"volume\":" + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) +
              ",\"price_open\":" + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), dg) +
+             ",\"price_current\":" + DoubleToString(PositionGetDouble(POSITION_PRICE_CURRENT), dg) +
              ",\"sl\":" + DoubleToString(PositionGetDouble(POSITION_SL), dg) +
              ",\"tp\":" + DoubleToString(PositionGetDouble(POSITION_TP), dg) +
              ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) +
