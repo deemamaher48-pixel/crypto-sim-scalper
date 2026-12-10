@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/public/mt5/pending")({
             .maybeSingle();
           const emergency_stop = ctl?.emergency_stop ?? true;
           // Expire stale pending/leased rows first so no runner waits on a dead command.
-          await (db.rpc as any)("mt5_expire_commands");
+          await (db as any).rpc("mt5_expire_commands");
           const { data, error } = await db
             .from("mt5_commands")
             .select("id,action,symbol,lot,sl,tp,ticket,comment,expires_at")
