@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { breakoutThreshold, crossMetal, crossMetalStillFresh } from "./cross-metal";
-import { decideMomentum } from "./momentum";
+import { decideMomentum, MOMENTUM } from "./momentum";
 import { decideScalp } from "./scalp";
 import { decideConfluence } from "./confluence";
 import type { Bar } from "./htf";
@@ -85,10 +85,17 @@ describe("optional cross-metal evidence", () => {
     }));
     expect(crossMetal({ ...a, peer }).bonus).toBe(0);
   });
-  it("only confirmed leadership lowers silver to 1.7; gold and SMT alone stay at 2", () => {
-    expect(breakoutThreshold("XAGUSD", crossMetal(setup("leader")))).toBe(1.7);
-    expect(breakoutThreshold("XAGUSD", crossMetal(setup("smt")))).toBe(2);
-    expect(breakoutThreshold("XAUUSD", crossMetal(setup("leader")))).toBe(2);
+  it("only confirmed leadership lowers silver, never above the base threshold", () => {
+    const leader = crossMetal(setup("leader")),
+      smt = crossMetal(setup("smt"));
+    expect(breakoutThreshold("XAGUSD", leader, 2)).toBe(1.7);
+    expect(breakoutThreshold("XAGUSD", smt, 2)).toBe(2);
+    expect(breakoutThreshold("XAUUSD", leader, 2)).toBe(2);
+    expect(breakoutThreshold("XAGUSD", leader, 1.5)).toBe(1.5);
+    expect(breakoutThreshold("XAGUSD", leader, MOMENTUM.rangeAtr)).toBe(MOMENTUM.rangeAtr);
+  });
+  it("pins the deployed momentum threshold", () => {
+    expect(MOMENTUM.rangeAtr).toBe(1.7);
   });
   it("rechecks both broker frame timestamps before sending an enhanced entry", () => {
     const a = setup("leader");
@@ -144,15 +151,22 @@ describe("strategy integration preserves original rules", () => {
     symbol: "XAGUSD" as const,
     instrument,
   };
-  it("confirmed silver catch-up needs its own breakout and retains 0.02, 4% risk and >=2R", () => {
-    expect(decideMomentum({ ...args, peer: [] }).signal).toBeNull();
-    const s = decideMomentum(args).signal;
-    expect(s).not.toBeNull();
-    if (!s) throw new Error("expected silver catch-up");
-    expect(s.lot).toBe(0.02);
-    expect(s.riskUsd).toBeLessThanOrEqual(args.balance * 0.04);
-    expect(s.target - s.entry).toBeGreaterThanOrEqual(2 * s.slPts - 0.001);
-    expect(decideMomentum({ ...args, symbol: "XAUUSD" }).signal).toBeNull();
+  it("breakout needs its own 1.7× ATR candle; a peer adds no leniency at the base", () => {
+    // fixture candle is 1.8× ATR (3.6 vs 2.0): passes with or without a peer
+    for (const peer of [[], a.peer]) {
+      const s = decideMomentum({ ...args, peer }).signal;
+      expect(s).not.toBeNull();
+      if (!s) throw new Error("expected silver breakout");
+      expect(s.lot).toBe(0.02);
+      expect(s.riskUsd).toBeLessThanOrEqual(args.balance * 0.04);
+      expect(s.target - s.entry).toBeGreaterThanOrEqual(2 * s.slPts - 0.001);
+    }
+    // 1.5× ATR candle (range 3.0) stays below 1.7 even with a confirmed leader
+    const last = a.own.at(-1);
+    if (!last) throw new Error("missing candle");
+    const weak = [...a.own.slice(0, -1), { ...last, high: 102.8, close: 102.7 }];
+    expect(decideMomentum({ ...args, m15: weak }).signal).toBeNull();
+    expect(decideMomentum({ ...args, m15: weak, peer: [] }).signal).toBeNull();
   });
   it("peer strength cannot override quotas, losses, sessions or the real risk budget", () => {
     expect(decideMomentum({ ...args, tradesToday: 2 }).signal).toBeNull();
@@ -180,9 +194,11 @@ describe("strategy integration preserves original rules", () => {
   });
   it("scalp confirmation completes a local 4/5 setup without replacing its structure or loss stop", () => {
     const a = setup("leader", 300, 121);
+    const prev = a.own.at(-2);
     const last = a.own.at(-1);
-    if (!last) throw new Error("missing candle");
-    a.own[a.own.length - 1] = { ...last, high: 102.7, close: 102.5 };
+    if (!prev || !last) throw new Error("missing candle");
+    a.own[a.own.length - 2] = { ...prev, low: 98.5 };
+    a.own[a.own.length - 1] = { ...last, open: 100, high: 101, low: 99, close: 100.4 };
     const h1 = Array.from({ length: 160 }, (_, i) => {
       const p = 70 + i * 0.4 + Math.sin(i / 2) * 3;
       return {

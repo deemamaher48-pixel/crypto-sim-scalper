@@ -15,7 +15,7 @@ export const MOMENTUM = {
   riskPct: 0.04,
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1,
-  rangeAtr: 2, // breakout candle range ≥ 2× M15 ATR
+  rangeAtr: 1.7, // breakout candle range ≥ 1.7× M15 ATR (tested plateau 1.6–1.9)
   minBody: 0.7, // body ≥ 70% of the range
   maxWick: 0.25, // close within the top/bottom 25%
   rangeBars: 20, // local M15 range that must break
@@ -91,7 +91,7 @@ function decideBreakout(a: MomArgs): Decision {
     nowSec: a.nowSec,
     intervalSec: 900,
   });
-  const threshold = breakoutThreshold(a.symbol, evidence);
+  const threshold = breakoutThreshold(a.symbol, evidence, MOMENTUM.rangeAtr);
   if (mult < threshold) return no(`ما في انفجار (${mult.toFixed(1)}× ATR)`);
   if (bodyPct < MOMENTUM.minBody || wick > MOMENTUM.maxWick)
     return no("شمعة الانفجار فيها رفض/ذيل", 1);
@@ -126,7 +126,7 @@ function decideBreakout(a: MomArgs): Decision {
   ];
   why.push(...evidence.why);
   if (threshold < MOMENTUM.rangeAtr)
-    why.push("🔗 لحاق الفضة المؤكد: عتبة 1.7× ATR مع كسر محلي وجسم قوي");
+    why.push(`🔗 لحاق الفضة المؤكد: عتبة ${threshold}× ATR مع كسر محلي وجسم قوي`);
   const score = 3 + (t4 ? 1 : 0) + evidence.bonus;
   if (a.symbol === "XAGUSD" && !validInstrument(a.instrument))
     return no("مواصفات عقد الفضة غير واصلة من MT5", score);
