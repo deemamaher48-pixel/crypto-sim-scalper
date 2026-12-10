@@ -105,9 +105,9 @@ export function crossMetal(a: {
   return { smt, leader, bonus: smt || leader ? 1 : 0, why };
 }
 
-/** Silver flexibility needs a confirmed leader; the original breakout checks still apply. */
-export function breakoutThreshold(symbol: string, evidence: CrossMetal): number {
-  return symbol === "XAGUSD" && evidence.leader ? 1.7 : 2;
+/** Silver may use 1.7 only with a confirmed leader; never above the base threshold. */
+export function breakoutThreshold(symbol: string, evidence: CrossMetal, base: number): number {
+  return symbol === "XAGUSD" && evidence.leader ? Math.min(1.7, base) : base;
 }
 
 /** Enhanced entries require explicit per-symbol freshness; legacy gold-only payloads supply no peer bonus. */
