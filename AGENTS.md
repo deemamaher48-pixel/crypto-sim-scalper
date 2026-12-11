@@ -47,3 +47,4 @@
 - News analysis and fresh publication checks use newsSpreadAllowed; one policy prevents contradictory spread rejection.
 - momentumLot owns the 20 USD planned-risk cap in every momentum setup and publication recheck; shared scalp/news fitLot stays unchanged, and entries are skipped if broker-minimum volume exceeds the cap.
 - Emergency stop blocks only BUY/SELL (/pending + relay); expired commands swept at /pending and bot-tick.
+- Missed profits: display-only src/lib/telegram-missed.ts, never in the ledger/risk — keeps it truthful.
