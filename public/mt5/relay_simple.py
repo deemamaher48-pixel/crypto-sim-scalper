@@ -364,7 +364,8 @@ def vps_loop():
 
 def main():
     # One relay per VPS: a second copy would deliver every command twice.
-    if os.name == "nt" and "--apply-update" not in sys.argv:
+    import os as _os, sys as _sys
+    if _os.name == "nt" and "--apply-update" not in _sys.argv:
         import ctypes
         globals()["_relay_mutex"] = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\MT5XDIABRelay")
         if ctypes.windll.kernel32.GetLastError() == 183:

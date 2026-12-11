@@ -32,3 +32,4 @@
 - News calendar snapshot and last fetch attempt persist in news_calendar_cache (server-only); at most one feed request per 30 min across stateless workers — avoids ForexFactory 429 fail-closed alerts.
 
 - News M1 management passes trailStartR: 1 to fibManage; ordinary momentum remains 0.5R. News spread checks share newsSpreadAllowed in analysis and publication; pre-news mandatory closes remain unchanged.
+- Bridge v17: relay sends canonical XAUUSD/XAGUSD and the EA resolves the broker symbol (plain, .INZO, or Market Watch match); one relay (Windows mutex) and one EA (GlobalVariable heartbeat), atomic cmd→work claim and .tmp→res reply, same-id replay cache — prevents duplicate delivery producing false already_open; already_open is never treated as success.
