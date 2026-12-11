@@ -131,7 +131,7 @@ def upload_job(api_base, key, job_id, chart, video=None):
     except urllib.error.HTTPError as e: return e.code
 
 def ea_picture(files, job, context, folder):
-    request_id = str(uuid.uuid4()); symbol = {"XAUUSD": "XAUUSD.INZO", "XAGUSD": "XAGUSD.INZO"}[job["symbol"]]
+    request_id = str(uuid.uuid4()); symbol = {"XAUUSD": "XAUUSD", "XAGUSD": "XAGUSD"}[job["symbol"]]
     target = files / ("media_shot_" + request_id + ".png")
     req = files / ("media_req_" + request_id + ".txt")
     lines = ["id=" + request_id, "symbol=" + symbol, "strategy=" + str(context.get("strategy", "scalp"))]

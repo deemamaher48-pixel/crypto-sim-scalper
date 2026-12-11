@@ -72,6 +72,7 @@ export default {
     syncEnv(env);
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      try { await (supabaseAdmin.rpc as any)("mt5_expire_commands"); } catch (e) { console.error("expire commands", e); }
       const { brainShadowTick } = await import("@/lib/brain/brain-shadow.server");
       const { scalpTick } = await import("@/lib/brain/scalp.server");
       const { momentumTick } = await import("@/lib/brain/momentum.server");

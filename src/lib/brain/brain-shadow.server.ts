@@ -197,7 +197,9 @@ export async function brainShadowTick(db: any) {
         const sig = open[0],
           lastBar = m15.at(-1);
         if (!sig || !lastBar) continue;
-        const px = parseBrokerCandles(p, "1m", Date.now(), 60_000, sym)?.at(-1)?.close;
+        // Fresh broker position price keeps swing protection alive when 1m candles lag.
+        const livePx = Number(symPos.find((x: any) => Number(x.price_current) > 0)?.price_current) || 0;
+        const px = parseBrokerCandles(p, "1m", Date.now(), 60_000, sym)?.at(-1)?.close || livePx;
         if (!px) continue;
         const { data: entryCmd } = await db
           .from("mt5_commands")

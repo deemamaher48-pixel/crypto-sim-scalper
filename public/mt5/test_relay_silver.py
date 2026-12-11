@@ -9,7 +9,7 @@ class SilverRelayTests(unittest.TestCase):
                  (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("SYMBOLS", "ACTIONS", "MAX_LOT") for t in n.targets))]
         env = {}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "relay", "exec"), env)
-        self.assertEqual(env["SYMBOLS"]["XAGUSD"], "XAGUSD.INZO")
+        self.assertEqual(env["SYMBOLS"]["XAGUSD"], "XAGUSD")
         command = {"action": "BUY", "symbol": "XAGUSD", "lot": 0.01, "sl": 41.5}
         self.assertIsNone(env["check"](command))
         self.assertEqual(env["check"]({**command, "lot": 0.04}), "silver_lot_0.01_0.02")

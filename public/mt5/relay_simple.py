@@ -15,8 +15,9 @@ for _d in ("logs", "state"): (HOME / _d).mkdir(parents=True, exist_ok=True)
 DONE = HOME / "state" / "simple_done.json"
 PENDING_RESULTS = HOME / "state" / "simple_results.json"
 DRY = "--dry-run" in sys.argv
-SYMBOLS = {"XAUUSD": "XAUUSD.INZO", "GOLD": "XAUUSD.INZO", "XAUUSD.INZO": "XAUUSD.INZO",
-           "XAGUSD": "XAGUSD.INZO", "XAGUSD.INZO": "XAGUSD.INZO"}
+# Canonical names only; the EA resolves the broker's real symbol (with or without a suffix such as .INZO).
+SYMBOLS = {"XAUUSD": "XAUUSD", "GOLD": "XAUUSD", "XAUUSD.INZO": "XAUUSD",
+           "XAGUSD": "XAGUSD", "XAGUSD.INZO": "XAGUSD"}
 ACTIONS = {"BUY", "SELL", "CLOSE", "CLOSE_PARTIAL", "BREAKEVEN", "SET_TP"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
@@ -128,7 +129,7 @@ def check(c):
     if c.get("action") not in ACTIONS: return "bad_action"
     if c.get("symbol") not in SYMBOLS: return "bad_symbol"
     if c["action"] in ("BUY", "SELL"):
-        if SYMBOLS[c["symbol"]] == "XAGUSD.INZO" and c.get("lot") not in (0.01, 0.02): return "silver_lot_0.01_0.02"
+        if SYMBOLS[c["symbol"]] == "XAGUSD" and c.get("lot") not in (0.01, 0.02): return "silver_lot_0.01_0.02"
         if not c.get("lot") or c["lot"] <= 0 or c["lot"] > MAX_LOT: return "lot_over_max"
         if not c.get("sl") or c["sl"] <= 0: return "sl_required"
     # CLOSE/BREAKEVEN with ticket 0 = all positions on the symbol (EA handles it).
@@ -362,6 +363,12 @@ def vps_loop():
         time.sleep(60)
 
 def main():
+    # One relay per VPS: a second copy would deliver every command twice.
+    if os.name == "nt" and "--apply-update" not in sys.argv:
+        import ctypes
+        globals()["_relay_mutex"] = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\MT5XDIABRelay")
+        if ctypes.windll.kernel32.GetLastError() == 183:
+            log.error("another relay_simple is already running - exiting"); return
     FILES.mkdir(parents=True, exist_ok=True)
     done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {})
     log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, STATUS_INTERVAL_SEC)

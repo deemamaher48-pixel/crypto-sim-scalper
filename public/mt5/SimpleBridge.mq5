@@ -1,3 +1,4 @@
+// SimpleBridge v17: resolves broker metal names, single instance, atomic command claim/reply, id replay cache.
 // SimpleBridge v16: accepts plain or broker metal names.
 // SimpleBridge v15: cross-strategy same-side entries require existing broker stops at entry or better. Demo only.
 // - SL/TP re-anchored on the broker's real fill price when sl_pts/tp_pts are given.
@@ -8,13 +9,27 @@
 CTrade trade;
 long mediaChart = 0; string mediaRequest = ""; datetime mediaStarted = 0; bool mediaShot = false;
 input double MaxLot = 1.00;   // gold lot cap
-input string CandleSymbol = "XAUUSD.INZO"; // gold candles sent to the cloud bot
-input string SilverSymbol = "XAGUSD.INZO";
+input string CandleSymbol = "XAUUSD"; // gold candles sent to the cloud bot
+input string SilverSymbol = "XAGUSD";
 input int    MaxPositions = 1;   // per strategy and symbol: one swing + one scalp + one momentum at most
 input double BeLockPts = 0.2;          // break-even locks this profit (price units for gold)
 input double MaxSpreadPts = 0.4;       // skip new entries when spread is wider (gold)
 input double SilverBeLockPts = 0.02;   // 2 cents break-even lock on silver ($1 on 0.01)
 input double SilverMaxSpreadPts = 0.05;// 5 cents max spread on silver
+
+string goldSym = "", silverSym = "";
+bool SymOk(string s) { if (s == "" || !SymbolSelect(s, true)) return false; return SymbolInfoDouble(s, SYMBOL_BID) > 0 || SymbolInfoInteger(s, SYMBOL_DIGITS) > 0; }
+// Tries the input, the plain name, the .INZO name, then any Market Watch symbol starting with the base.
+string ResolveSymbol(string pref, string base) {
+   if (SymOk(pref)) return pref;
+   if (SymOk(base)) return base;
+   if (SymOk(base + ".INZO")) return base + ".INZO";
+   for (int i = 0; i < SymbolsTotal(false); i++) { string n = SymbolName(i, false); if (StringFind(n, base) == 0 && SymOk(n)) return n; }
+   return pref;
+}
+// Replay cache: the same command id returns its first result instead of executing again.
+string seenId[20], seenRes[20]; int seenN = 0;
+long instanceId = 0;
 
 // Move SL only toward profit (never loosen the hard stop).
 bool SafeSL(ulong tk, double newSl) {
@@ -33,7 +48,7 @@ bool LockBE(ulong tk) {
    if (!PositionSelectByTicket(tk)) return false;
    bool b = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY; double o = PositionGetDouble(POSITION_PRICE_OPEN);
    string sy = PositionGetString(POSITION_SYMBOL);
-   double bl = (sy == SilverSymbol) ? SilverBeLockPts : BeLockPts;
+   double bl = (sy == silverSym) ? SilverBeLockPts : BeLockPts;
    if (SafeSL(tk, b ? o + bl : o - bl)) return true;
    return SafeSL(tk, o); // price too close for +lock: fall back to entry
 }
@@ -43,30 +58,43 @@ datetime lastSnap = 0;
 // v5 stable: calm 1s timer (Wine-safe), ticks throttled, never exits on errors.
 bool busy = false; ulong lastRun = 0;
 int OnInit() {
+   // Single instance: a live heartbeat from another chart means this copy must not compete for commands.
+   instanceId = (long)ChartID();
+   if (GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") != instanceId &&
+       TimeCurrent() - (datetime)GlobalVariableGet("MT5XDIAB_beat") < 10) {
+      Print("SimpleBridge already running on another chart - removing this copy");
+      ExpertRemove(); return INIT_SUCCEEDED;
+   }
+   GlobalVariableSet("MT5XDIAB_owner", (double)instanceId); GlobalVariableSet("MT5XDIAB_beat", (double)TimeCurrent());
+   goldSym = ResolveSymbol(CandleSymbol, "XAUUSD"); silverSym = ResolveSymbol(SilverSymbol, "XAGUSD");
+   Print("SimpleBridge symbols: gold=", goldSym, " silver=", silverSym);
    trade.SetDeviationInPoints(50);
    if (!EventSetTimer(1)) { Print("SimpleBridge: timer failed, retrying on ticks"); }
-   SymbolSelect(CandleSymbol, true); SymbolSelect(SilverSymbol, true);
+   SymbolSelect(goldSym, true); SymbolSelect(silverSym, true);
    WriteSnapshot();
    int mh = FileOpen("media_capable.txt", FILE_WRITE | FILE_TXT | FILE_COMMON);
    if (mh != INVALID_HANDLE) { FileWriteString(mh, "14"); FileClose(mh); }
    return INIT_SUCCEEDED; // never fail init: keeps the EA on the chart
 }
 void OnTick() { if (GetTickCount64() - lastRun >= 1000) OnTimer(); } // at most once per second
-void OnDeinit(const int r) { EventKillTimer(); FileDelete("media_capable.txt", FILE_COMMON); if (mediaChart > 0) ChartClose(mediaChart); Print("SimpleBridge removed, reason=", r); }
+void OnDeinit(const int r) { EventKillTimer(); if (GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableDel("MT5XDIAB_owner"); FileDelete("media_capable.txt", FILE_COMMON); if (mediaChart > 0) ChartClose(mediaChart); Print("SimpleBridge removed, reason=", r); }
 
 string Get(string &keys[], string &vals[], string k) {
    for (int i = 0; i < ArraySize(keys); i++) if (keys[i] == k) return vals[i];
    return "";
 }
 
-void Reply(string id, bool ok, ulong ticket, double price, string err) {
-   int h = FileOpen("res_" + id + ".txt", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+void WriteReply(string id, string body) {
+   // Atomic: write .tmp then move, so the relay never reads a half-written reply.
+   int h = FileOpen("res_" + id + ".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
-   FileWriteString(h, "success=" + (ok ? "1" : "0") + "\n");
-   FileWriteString(h, "ticket=" + IntegerToString((long)ticket) + "\n");
-   FileWriteString(h, "price=" + DoubleToString(price, 5) + "\n");
-   FileWriteString(h, "error=" + err + "\n");
-   FileClose(h);
+   FileWriteString(h, body); FileClose(h);
+   FileMove("res_" + id + ".tmp", FILE_COMMON, "res_" + id + ".txt", FILE_COMMON | FILE_REWRITE);
+}
+void Reply(string id, bool ok, ulong ticket, double price, string err) {
+   string body = "success=" + (ok ? "1" : "0") + "\nticket=" + IntegerToString((long)ticket) + "\nprice=" + DoubleToString(price, 5) + "\nerror=" + err + "\n";
+   int k = seenN % 20; seenId[k] = id; seenRes[k] = body; seenN++;
+   WriteReply(id, body);
 }
 
 // Bot strategy of a comment: 1 = "brain scalp...", 2 = "brain mom...", 0 = other "brain..." (swing).
@@ -142,8 +170,8 @@ void WriteSnapshot() {
              ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) +
              ",\"comment\":\"" + PositionGetString(POSITION_COMMENT) + "\"}";
    }
-   double spr = SymbolInfoDouble(CandleSymbol, SYMBOL_ASK) - SymbolInfoDouble(CandleSymbol, SYMBOL_BID);
-   string js = "{\"instruments\":{\"XAUUSD\":" + InstrumentJson(CandleSymbol) + ",\"XAGUSD\":" + InstrumentJson(SilverSymbol) + "},\"connected\":" + (TerminalInfoInteger(TERMINAL_CONNECTED) ? "true" : "false") + ",\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
+   double spr = SymbolInfoDouble(goldSym, SYMBOL_ASK) - SymbolInfoDouble(goldSym, SYMBOL_BID);
+   string js = "{\"instruments\":{\"XAUUSD\":" + InstrumentJson(goldSym) + ",\"XAGUSD\":" + InstrumentJson(silverSym) + "},\"connected\":" + (TerminalInfoInteger(TERMINAL_CONNECTED) ? "true" : "false") + ",\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
                ",\"equity\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) +
                ",\"free_margin\":" + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) +
                ",\"positions\":[" + pos + "],\"deals\":[" + DealsJson() + "]}";
@@ -183,14 +211,17 @@ string CandleFrames(string sy, long off) {
 }
 void WriteCandles() {
    long off = (long)(TimeTradeServer() - TimeGMT()); off = (long)MathRound(off / 1800.0) * 1800; // broker server tz -> UTC
-   string js = "{\"XAUUSD\":" + CandleFrames(CandleSymbol, off) + ",\"XAGUSD\":" + CandleFrames(SilverSymbol, off) + "}";
+   string js = "{\"XAUUSD\":" + CandleFrames(goldSym, off) + ",\"XAGUSD\":" + CandleFrames(silverSym, off) + "}";
    int h = FileOpen("candles.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
    FileWriteString(h, js); FileClose(h);
    FileMove("candles.tmp", FILE_COMMON, "candles.json", FILE_COMMON | FILE_REWRITE);
 }
 
-void Handle(string file) {
+void Handle(string cmdFile) {
+   // Atomic claim: only the copy that moves cmd_ to work_ may read and execute it.
+   string file = "work_" + StringSubstr(cmdFile, 4);
+   if (!FileMove(cmdFile, FILE_COMMON, file, FILE_COMMON)) return;
    int h = FileOpen(file, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
    string keys[], vals[];
@@ -207,30 +238,32 @@ void Handle(string file) {
    double slPts = StringToDouble(Get(keys, vals, "sl_pts")), tpPts = StringToDouble(Get(keys, vals, "tp_pts"));
    ulong ticket = (ulong)StringToInteger(Get(keys, vals, "ticket"));
    string cmt = Get(keys, vals, "comment");
+   for (int i = 0; i < 20; i++) if (seenId[i] != "" && seenId[i] == id) { WriteReply(id, seenRes[i]); return; }
 
    StringToUpper(sym);
-   if (sym == "XAGUSD" || StringFind(sym, "XAG") == 0) sym = SilverSymbol;
-   else if (sym == "XAUUSD" || sym == "GOLD" || StringFind(sym, "XAU") == 0) sym = CandleSymbol;
+   if (sym == "XAGUSD" || StringFind(sym, "XAG") == 0) sym = silverSym;
+   else if (sym == "XAUUSD" || sym == "GOLD" || StringFind(sym, "XAU") == 0) sym = goldSym;
    if (AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) { Reply(id, false, 0, 0, "not_demo"); return; }
-   if (sym != CandleSymbol && sym != SilverSymbol) { Reply(id, false, 0, 0, "bad_symbol"); return; }
+   if (sym != goldSym && sym != silverSym) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    bool ok = false;
 
    if (act == "BUY" || act == "SELL") {
-      if (sym == SilverSymbol && (lot < 0.00999999 || lot > 0.02000001)) { Reply(id, false, 0, 0, "silver_lot_001_002"); return; }
+      if (sym == silverSym && (lot < 0.00999999 || lot > 0.02000001)) { Reply(id, false, 0, 0, "silver_lot_001_002"); return; }
       if (lot <= 0 || lot > MaxLot) { Reply(id, false, 0, 0, "risk_rules_lot"); return; }
       if (CountOn(sym, StrategyOf(cmt)) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       if (StringFind(cmt, "brain") == 0 && UnprotectedSameSide(sym, buy)) { Reply(id, false, 0, 0, "same_side_unsecured"); return; }
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
-      double maxSpr = (sym == SilverSymbol) ? SilverMaxSpreadPts : MaxSpreadPts;
+      double maxSpr = (sym == silverSym) ? SilverMaxSpreadPts : MaxSpreadPts;
       if (spr > maxSpr) { Reply(id, false, 0, 0, "spread_wide"); return; }
       double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
+      if (px <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);
       if (tpPts > 0) tp = NormalizeDouble(buy ? px + tpPts : px - tpPts, dg);
       if (sl <= 0) { Reply(id, false, 0, 0, "sl_required"); return; }
-      if (sym == SilverSymbol) {
+      if (sym == silverSym) {
          double loss = 0;
          if (!OrderCalcProfit(buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, sym, lot, px, sl, loss) || false) {
             Reply(id, false, 0, 0, "silver_risk_over_budget"); return;
@@ -279,7 +312,7 @@ void Handle(string file) {
 
 // Media owns no orders/stops. Transaction callback only persists a deal ID, then exits.
 void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result) {
-   if (trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0 || (trans.symbol != CandleSymbol && trans.symbol != SilverSymbol)) return;
+   if (trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0 || (trans.symbol != goldSym && trans.symbol != silverSym)) return;
    int h = FileOpen("media_deal_" + IntegerToString((long)trans.deal) + ".txt", FILE_WRITE | FILE_TXT | FILE_COMMON);
    if (h != INVALID_HANDLE) { FileWriteString(h, IntegerToString((long)trans.deal)); FileClose(h); }
 }
@@ -298,7 +331,7 @@ void MediaDeals() {
    double price = HistoryDealGetDouble(deal, DEAL_PRICE), volume = HistoryDealGetDouble(deal, DEAL_VOLUME);
    double profit = HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_SWAP);
    datetime stamp = (datetime)HistoryDealGetInteger(deal, DEAL_TIME);
-   if ((sy != CandleSymbol && sy != SilverSymbol) || (kind != DEAL_TYPE_BUY && kind != DEAL_TYPE_SELL) || (entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_OUT_BY)) { FileDelete(picked, FILE_COMMON); return; }
+   if ((sy != goldSym && sy != silverSym) || (kind != DEAL_TYPE_BUY && kind != DEAL_TYPE_SELL) || (entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_OUT_BY)) { FileDelete(picked, FILE_COMMON); return; }
    bool bot = false, mixed = false;
    if (HistorySelectByPosition(pos)) for (int i = 0; i < HistoryDealsTotal(); i++) {
       ulong d = HistoryDealGetTicket(i);
@@ -311,7 +344,7 @@ void MediaDeals() {
    for(int i=0;i<PositionsTotal();i++) { if(PositionGetSymbol(i)==sy && (ulong)PositionGetInteger(POSITION_IDENTIFIER)==pos) {opened=true;break;} }
    string event = entry == DEAL_ENTRY_IN ? "entry" : opened ? "partial" : reason == DEAL_REASON_TP ? "tp" : "close";
    long offset = (long)MathRound((TimeTradeServer()-TimeGMT())/1800.0)*1800;
-   string js = "{\"event\":\""+event+"\",\"deal\":"+IntegerToString((long)deal)+",\"ticket\":"+IntegerToString((long)pos)+",\"symbol\":\""+(sy == CandleSymbol ? "XAUUSD" : "XAGUSD")+"\",\"price\":"+DoubleToString(price,8)+",\"volume\":"+DoubleToString(volume,8)+",\"profit\":"+DoubleToString(profit,2)+",\"time\":"+IntegerToString((long)stamp-offset)+"}";
+   string js = "{\"event\":\""+event+"\",\"deal\":"+IntegerToString((long)deal)+",\"ticket\":"+IntegerToString((long)pos)+",\"symbol\":\""+(sy == goldSym ? "XAUUSD" : "XAGUSD")+"\",\"price\":"+DoubleToString(price,8)+",\"volume\":"+DoubleToString(volume,8)+",\"profit\":"+DoubleToString(profit,2)+",\"time\":"+IntegerToString((long)stamp-offset)+"}";
    string target = "media_event_"+IntegerToString((long)deal)+".json";
    h = FileOpen(target+".tmp", FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
    if (h == INVALID_HANDLE) return;
@@ -346,7 +379,8 @@ void MediaCapture() {
    while (!FileIsEnding(h)) { string line=FileReadString(h); int p=StringFind(line,"="); if(p<=0) continue; int n=ArraySize(keys); ArrayResize(keys,n+1); ArrayResize(vals,n+1); keys[n]=StringSubstr(line,0,p); vals[n]=StringSubstr(line,p+1); }
    FileClose(h); FileDelete(name,FILE_COMMON);
    string id=Get(keys,vals,"id"), sy=Get(keys,vals,"symbol"), strategy=Get(keys,vals,"strategy");
-   if (StringLen(id)!=36 || (sy!=CandleSymbol && sy!=SilverSymbol)) return;
+   if (StringFind(sy, "XAU") == 0) sy = goldSym; else if (StringFind(sy, "XAG") == 0) sy = silverSym;
+   if (StringLen(id)!=36 || (sy!=goldSym && sy!=silverSym)) return;
    for (int i=0;i<StringLen(id);i++) { ushort c=StringGetCharacter(id,i); if(!((c>=48 && c<=57)||(c>=97 && c<=102)||c==45)) return; }
    ENUM_TIMEFRAMES tf=strategy=="swing"?PERIOD_H1:strategy=="momentum"?PERIOD_M15:PERIOD_M5;
    mediaChart=ChartOpen(sy,tf); if(mediaChart<=0) return;
@@ -379,6 +413,7 @@ void MediaCapture() {
 
 void OnTimer() {
    if (busy) return; busy = true; lastRun = GetTickCount64();
+   if ((long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableSet("MT5XDIAB_beat", (double)TimeCurrent());
    string names[]; string name; long hf = FileFindFirst("cmd_*.txt", name, FILE_COMMON);
    if (hf != INVALID_HANDLE) {
       do { int n = ArraySize(names); if (n >= 10) break; ArrayResize(names, n + 1); names[n] = name; } while (FileFindNext(hf, name));
