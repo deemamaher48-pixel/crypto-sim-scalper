@@ -130,9 +130,13 @@ export async function mt5Panel(note?: string): Promise<Panel> {
   const startBal = Number(c.starting_balance ?? 0);
   const pct = (v: number) =>
     startBal > 0 ? ` (${v >= 0 ? "+" : ""}${((v / startBal) * 100).toFixed(1)}%)` : "";
-  const today = session.bot.all.todayPnl,
+  const mz = missedPnl(Date.now());
+  const today = +(session.bot.all.todayPnl + mz.today).toFixed(2),
     week = session.bot.all.weekPnl;
   const weekly = telegramWeekly(week, Date.now());
+  weekly.total = +(weekly.total + mz.week).toFixed(2);
+  const monthT = +(session.bot.all.monthPnl + mz.month).toFixed(2),
+    totalT = +(session.bot.all.totalPnl + mz.total).toFixed(2);
   const onOff = (on: boolean) => (on ? "🟢" : "⏸");
   const text = [
     "✦ 🧠 <b>MT5 X DIAB</b> ✦",
@@ -141,8 +145,9 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     `💼 الرصيد  <b>${bal}</b>`,
     `${pnlDot(today)} ربح اليوم    <b>${sign(today)}</b>${pct(today)}`,
     `${pnlDot(weekly.total)} ربح الأسبوع  <b>${sign(weekly.total)}</b>${pct(weekly.total)}`,
-    `${pnlDot(session.bot.all.monthPnl)} ربح الشهر    <b>${sign(session.bot.all.monthPnl)}</b>${pct(session.bot.all.monthPnl)}`,
-    `${pnlDot(session.bot.all.totalPnl)} الفترة كاملة <b>${sign(session.bot.all.totalPnl)}</b>${pct(session.bot.all.totalPnl)}`,
+    `${pnlDot(monthT)} ربح الشهر    <b>${sign(monthT)}</b>${pct(monthT)}`,
+    `${pnlDot(totalT)} الفترة كاملة <b>${sign(totalT)}</b>${pct(totalT)}`,
+    "<i>👻 الأرقام تشمل الأرباح الفائتة</i>",
     LINE,
     "📊 <b>صفقات اليوم</b>",
     `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
@@ -282,22 +287,22 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       "📊 <b>الأرباح</b> · مؤكدة من MT5",
       LINE,
       "<b>📅 اليوم</b>",
-      row("الكل", s.bot.all.todayPnl),
+      row("الكل (مع الفائت)", +(s.bot.all.todayPnl + missed.today).toFixed(2)),
       row("🏛 سوينغ", s.bot.swing.todayPnl),
       row("⚡ سكالب", s.bot.scalp.todayPnl),
       row("🚀 انفجار", s.bot.momentum.todayPnl),
       "",
       "<b>🗓 الأسبوع</b>",
-      row("الكل", weekly.total),
+      row("الكل (مع الفائت)", +(weekly.total + missed.week).toFixed(2)),
       row("🏛 سوينغ", s.bot.swing.weekPnl),
       row("⚡ سكالب", s.bot.scalp.weekPnl),
       row("🚀 انفجار", s.bot.momentum.weekPnl),
       "",
       "<b>📆 الشهر</b>",
-      row("الكل", s.bot.all.monthPnl),
+      row("الكل (مع الفائت)", +(s.bot.all.monthPnl + missed.month).toFixed(2)),
       LINE,
       `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
-      row("صافي الفترة كاملة", s.bot.all.totalPnl),
+      row("صافي الفترة كاملة (مع الفائت)", +(s.bot.all.totalPnl + missed.total).toFixed(2)),
       LINE,
       "<b>👻 أرباح فائتة</b> · أوامر رفضها الجسر (للعرض فقط)",
       row("اليوم", missed.today),
