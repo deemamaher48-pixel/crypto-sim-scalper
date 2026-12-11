@@ -59,7 +59,7 @@ datetime lastSnap = 0;
 bool busy = false; ulong lastRun = 0;
 int OnInit() {
    // Single instance: a live heartbeat from another chart means this copy must not compete for commands.
-   instanceId = (long)ChartID();
+   instanceId = (long)(ChartID() % 1000000000); // fits a double exactly
    if (GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") != instanceId &&
        TimeCurrent() - (datetime)GlobalVariableGet("MT5XDIAB_beat") < 10) {
       Print("SimpleBridge already running on another chart - removing this copy");
@@ -93,7 +93,7 @@ void WriteReply(string id, string body) {
 }
 void Reply(string id, bool ok, ulong ticket, double price, string err) {
    string body = "success=" + (ok ? "1" : "0") + "\nticket=" + IntegerToString((long)ticket) + "\nprice=" + DoubleToString(price, 5) + "\nerror=" + err + "\n";
-   int k = seenN % 20; seenId[k] = id; seenRes[k] = body; seenN++;
+   if (ok) { int k = seenN % 20; seenId[k] = id; seenRes[k] = body; seenN++; } // only successes are cached; failures may be retried
    WriteReply(id, body);
 }
 
