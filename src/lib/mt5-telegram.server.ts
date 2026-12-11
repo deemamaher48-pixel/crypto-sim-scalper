@@ -1,5 +1,6 @@
 import { quotaStart } from "@/lib/trading-session";
 import { telegramWeekly } from "@/lib/telegram-weekly";
+import { missedPnl } from "@/lib/telegram-missed";
 // Telegram owner panel (metals, SMC): queues commands into mt5_commands; the brain manages its own lot and stops.
 import { SYMBOL_LABEL, BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
 import {
@@ -140,6 +141,8 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     `💼 الرصيد  <b>${bal}</b>`,
     `${pnlDot(today)} ربح اليوم    <b>${sign(today)}</b>${pct(today)}`,
     `${pnlDot(weekly.total)} ربح الأسبوع  <b>${sign(weekly.total)}</b>${pct(weekly.total)}`,
+    `${pnlDot(session.bot.all.monthPnl)} ربح الشهر    <b>${sign(session.bot.all.monthPnl)}</b>${pct(session.bot.all.monthPnl)}`,
+    `${pnlDot(session.bot.all.totalPnl)} الفترة كاملة <b>${sign(session.bot.all.totalPnl)}</b>${pct(session.bot.all.totalPnl)}`,
     LINE,
     "📊 <b>صفقات اليوم</b>",
     `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
@@ -238,6 +241,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
     silver = await tradingState(d, "XAGUSD"),
     c = s.c;
   const weekly = telegramWeekly(s.bot.all.weekPnl, Date.now());
+  const missed = missedPnl(Date.now());
   const lines = (v: string | null | undefined) =>
     (v ?? "بانتظار أول فحص").split("\n").map((x: string) => `• ${html(x)}`);
   const st = (x: typeof s) =>
@@ -288,9 +292,19 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       row("🏛 سوينغ", s.bot.swing.weekPnl),
       row("⚡ سكالب", s.bot.scalp.weekPnl),
       row("🚀 انفجار", s.bot.momentum.weekPnl),
+      "",
+      "<b>📆 الشهر</b>",
+      row("الكل", s.bot.all.monthPnl),
       LINE,
       `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
-      row("صافي المرحلة", s.bot.all.totalPnl),
+      row("صافي الفترة كاملة", s.bot.all.totalPnl),
+      LINE,
+      "<b>👻 أرباح فائتة</b> · أوامر رفضها الجسر (للعرض فقط)",
+      row("اليوم", missed.today),
+      row("الأسبوع", missed.week),
+      row("الشهر", missed.month),
+      row("الفترة كاملة", missed.total),
+      row("المؤكد + الفائت (الفترة)", +(s.bot.all.totalPnl + missed.total).toFixed(2)),
     ];
   return {
     text: text.join("\n"),

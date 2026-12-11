@@ -11,7 +11,9 @@ export function sessionPnl(rows: RealizedRow[], now: number) {
     .toISOString()
     .slice(0, 10);
   const sum = (r: RealizedRow[]) => +r.reduce((n, x) => n + Number(x.profit), 0).toFixed(2);
+  const month = today.slice(0, 7);
   return {
+    monthPnl: sum(rows.filter((r) => r.day.startsWith(month))),
     todayPnl: sum(rows.filter((r) => r.day === today)),
     weekPnl: sum(rows.filter((r) => r.day >= monday)),
     totalPnl: sum(rows),

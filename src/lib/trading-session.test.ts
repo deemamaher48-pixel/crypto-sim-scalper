@@ -46,7 +46,7 @@ describe("fresh gold session", () => {
         ],
         now,
       ),
-    ).toEqual({ todayPnl: 1.24, weekPnl: -8.76, totalPnl: -8.76 });
+    ).toEqual({ monthPnl: -8.76, todayPnl: 1.24, weekPnl: -8.76, totalPnl: -8.76 });
   });
 });
 
@@ -67,5 +67,6 @@ describe("bot P&L across strategies", () => {
     expect(r.all.weekPnl).toBe(10.04);
     expect(r.scalp.todayPnl).toBe(-7.23);
     expect(r.swing.weekPnl).toBe(5);
+    expect(r.all.monthPnl).toBe(110.04);
   });
 });
