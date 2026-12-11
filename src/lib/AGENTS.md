@@ -33,3 +33,7 @@
 
 - News M1 management passes trailStartR: 1 to fibManage; ordinary momentum remains 0.5R. News spread checks share newsSpreadAllowed in analysis and publication; pre-news mandatory closes remain unchanged.
 - Bridge v17: relay sends canonical XAUUSD/XAGUSD and the EA resolves the broker symbol (plain, .INZO, or Market Watch match); one relay (Windows mutex) and one EA (GlobalVariable heartbeat), atomic cmd→work claim and .tmp→res reply, same-id replay cache — prevents duplicate delivery producing false already_open; already_open is never treated as success.
+
+- Bridge result accepts authenticated late successes after expiry and restores only rejected entry signals; executed replies remain idempotent so broker executions are not orphaned.
+- Status close-alert lookup matches previous broker tickets in both command and result fields rather than arbitrary date/row limits; long-lived trades remain visible.
+- Relay outbox retries delivery at five-second per-item intervals without bypassing polling cadence; EA unread claims recover without overwriting commands and only the owner touches heartbeat/media.

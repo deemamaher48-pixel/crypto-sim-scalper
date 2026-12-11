@@ -362,6 +362,17 @@ def vps_loop():
             log.warning("vps loop error: %s", e)
         time.sleep(60)
 
+def flush_outbox(outbox, retry_at, now):
+    """Retry delivery only, never execution; each item waits at least five seconds."""
+    for cid, body in list(outbox.items()):
+        if now < retry_at.get(cid, float("-inf")): continue
+        st, _ = api("POST", "/vps-result" if cid.startswith("vps:") else "/result", body)
+        if st in (200, 400, 404):
+            outbox.pop(cid); retry_at.pop(cid, None); jsave(PENDING_RESULTS, outbox)
+            log.info("result %s -> %s", cid, st)
+        else:
+            retry_at[cid] = time.monotonic() + 5.0
+
 def main():
     # One relay per VPS: a second copy would deliver every command twice.
     import os as _os, sys as _sys
@@ -371,7 +382,7 @@ def main():
         if ctypes.windll.kernel32.GetLastError() == 183:
             log.error("another relay_simple is already running - exiting"); return
     FILES.mkdir(parents=True, exist_ok=True)
-    done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {})
+    done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {}); retry_at = {}
     log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, STATUS_INTERVAL_SEC)
     if not DRY: threading.Thread(target=vps_loop, daemon=True).start()  # maintenance never blocks trading loop
     if not DRY:
@@ -420,10 +431,8 @@ def main():
                     outbox.update(jload(PENDING_RESULTS, {}))
                     (HOME / "state" / ("update_" + ready_task + ".ready")).write_text("ready")
                     ready_task = None
-            for cid, body in list(outbox.items()):  # retry unsent results
-                st, _ = api("POST", "/vps-result" if cid.startswith("vps:") else "/result", body)
-                if st in (200, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox); log.info("result %s -> %s", cid, st)
-            if time.monotonic() - last_poll < poll_every and not outbox:
+            flush_outbox(outbox, retry_at, time.monotonic())
+            if time.monotonic() - last_poll < poll_every:
                 time.sleep(0.25); continue
             last_poll = time.monotonic()
             st, data = api("GET", "/pending")
@@ -451,7 +460,8 @@ def main():
                 log.info("executed %s %s -> %s", cid, c["action"], result)
                 outbox[cid] = result; jsave(PENDING_RESULTS, outbox)
                 st, _ = api("POST", "/result", result)
-                if st in (200, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox)
+                if st in (200, 400, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox)
+                else: retry_at[cid] = time.monotonic() + 5.0
         except Exception as e:
             log.warning("loop error: %s", e)
         time.sleep(0.25)

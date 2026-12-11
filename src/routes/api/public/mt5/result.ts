@@ -36,11 +36,23 @@ export const Route = createFileRoute("/api/public/mt5/result")({
               updated_at: now,
             })
             .eq("id", r.command_id)
-            .in("status", ["pending", "leased"])
+            .in("status", r.success ? ["pending", "leased", "cancelled", "unknown"] : ["pending", "leased"])
             .select("id,action,ticket,comment,lot,symbol,sl,tp");
           if (error) {
             console.error("result save", error);
             return Response.json({ error: "save_failed" }, { status: 500 });
+          }
+          // Restore only rejected entry signals, never overwrite realized outcomes.
+          if (r.success && r.ticket && r.ticket > 0) {
+            const { data: command } = await db.from("mt5_commands").select("action,status,result,ticket")
+              .eq("id", r.command_id).maybeSingle();
+            if (command?.status === "executed" && Number(command.result?.ticket ?? command.ticket) === r.ticket &&
+                (command.action === "BUY" || command.action === "SELL")) {
+              const { error: relinkError } = await db.from("brain_signals")
+                .update({ outcome: null, resolved_at: null, broker_ticket: r.ticket })
+                .eq("command_id", r.command_id).eq("outcome", "rejected");
+              if (relinkError) return Response.json({ error: "signal_relink_failed" }, { status: 500 });
+            }
           }
           if (data?.length) {
             const c: any = data[0];

@@ -5,6 +5,9 @@
 - [x] Connect Cloudflare API (new workspace)
 - [x] Connect GitHub API (new workspace)
 
-- [ ] Reconnect Cloudflare API in the newly moved workspace
-- [ ] Reconnect GitHub API in the newly moved workspace
-- [ ] Apply execution audit fixes and run focused regressions (no strategy or session changes)
+- [x] Reconnect Cloudflare API in the newly moved workspace
+- [x] Reconnect GitHub API in the newly moved workspace
+- [x] Apply execution audit fixes and run focused regressions (no strategy or session changes)
+
+- [x] Keep this pass limited to requested fixes and focused checks under the owner’s remaining-credit constraint
+- [ ] Owner: deploy and compile the updated EA and restart the updated relay on VPS (requires VPS access)

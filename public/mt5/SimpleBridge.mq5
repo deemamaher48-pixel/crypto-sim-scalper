@@ -29,19 +29,20 @@ string ResolveSymbol(string pref, string base) {
 }
 // Replay cache: the same command id returns its first result instead of executing again.
 string seenId[20], seenRes[20]; int seenN = 0;
-long instanceId = 0;
+long instanceId = 0; bool isOwner = false; string stopError = "";
 
 // Move SL only toward profit (never loosen the hard stop).
 bool SafeSL(ulong tk, double newSl) {
-   if (!PositionSelectByTicket(tk)) return false;
+   stopError = "";
+   if (!PositionSelectByTicket(tk)) { stopError = "position_not_found"; return false; }
    string sy = PositionGetString(POSITION_SYMBOL);
    int d = (int)SymbolInfoInteger(sy, SYMBOL_DIGITS);
    bool b = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
    double cur = PositionGetDouble(POSITION_SL), px = b ? SymbolInfoDouble(sy, SYMBOL_BID) : SymbolInfoDouble(sy, SYMBOL_ASK);
    double minD = (SymbolInfoInteger(sy, SYMBOL_TRADE_STOPS_LEVEL) + 1) * SymbolInfoDouble(sy, SYMBOL_POINT);
    newSl = NormalizeDouble(newSl, d);
-   if (b ? newSl > px - minD : newSl < px + minD) return false;
    if (cur > 0 && (b ? newSl <= cur : newSl >= cur)) return true;
+   if (b ? newSl > px - minD : newSl < px + minD) { stopError = "sl_too_close"; return false; }
    return trade.PositionModify(tk, newSl, PositionGetDouble(POSITION_TP));
 }
 bool LockBE(ulong tk) {
@@ -61,11 +62,22 @@ int OnInit() {
    // Single instance: a live heartbeat from another chart means this copy must not compete for commands.
    instanceId = (long)(ChartID() % 1000000000); // fits a double exactly
    if (GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") != instanceId &&
-       TimeCurrent() - (datetime)GlobalVariableGet("MT5XDIAB_beat") < 10) {
+       TimeLocal() - (datetime)GlobalVariableGet("MT5XDIAB_beat") < 10) {
       Print("SimpleBridge already running on another chart - removing this copy");
       ExpertRemove(); return INIT_SUCCEEDED;
    }
-   GlobalVariableSet("MT5XDIAB_owner", (double)instanceId); GlobalVariableSet("MT5XDIAB_beat", (double)TimeCurrent());
+   GlobalVariableSet("MT5XDIAB_owner", (double)instanceId); GlobalVariableSet("MT5XDIAB_beat", (double)TimeLocal());
+   isOwner = true;
+   // work files exist only before execution; restore unread claims without overwriting a new command.
+   string oldWork; long oldSearch = FileFindFirst("work_*.txt", oldWork, FILE_COMMON);
+   if (oldSearch != INVALID_HANDLE) {
+      do {
+         string cmd = "cmd_" + StringSubstr(oldWork, 5);
+         if (FileIsExist(cmd, FILE_COMMON)) FileDelete(oldWork, FILE_COMMON);
+         else if (!FileMove(oldWork, FILE_COMMON, cmd, FILE_COMMON)) Print("Unread claim recovery failed: ", oldWork);
+      } while (FileFindNext(oldSearch, oldWork));
+      FileFindClose(oldSearch);
+   }
    goldSym = ResolveSymbol(CandleSymbol, "XAUUSD"); silverSym = ResolveSymbol(SilverSymbol, "XAGUSD");
    Print("SimpleBridge symbols: gold=", goldSym, " silver=", silverSym);
    trade.SetDeviationInPoints(50);
@@ -77,7 +89,7 @@ int OnInit() {
    return INIT_SUCCEEDED; // never fail init: keeps the EA on the chart
 }
 void OnTick() { if (GetTickCount64() - lastRun >= 1000) OnTimer(); } // at most once per second
-void OnDeinit(const int r) { EventKillTimer(); if (GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableDel("MT5XDIAB_owner"); FileDelete("media_capable.txt", FILE_COMMON); if (mediaChart > 0) ChartClose(mediaChart); Print("SimpleBridge removed, reason=", r); }
+void OnDeinit(const int r) { EventKillTimer(); if (isOwner && GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableDel("MT5XDIAB_owner"); if (isOwner) FileDelete("media_capable.txt", FILE_COMMON); if (mediaChart > 0) ChartClose(mediaChart); Print("SimpleBridge removed, reason=", r); }
 
 string Get(string &keys[], string &vals[], string k) {
    for (int i = 0; i < ArraySize(keys); i++) if (keys[i] == k) return vals[i];
@@ -134,7 +146,7 @@ string DealsJson() {
    datetime now = TimeCurrent(), from = now - 3 * 86400;  // 72h: closes the midnight gap; ledger dedupes
    if (!HistorySelect(from, now + 60)) return "";
    ulong ids[]; double pl[]; bool closed[];
-   for (int i = 0; i < HistoryDealsTotal(); i++) {
+   for (int i = HistoryDealsTotal() - 1; i >= 0; i--) {
       ulong d = HistoryDealGetTicket(i); if (d == 0) continue;
       long e = HistoryDealGetInteger(d, DEAL_ENTRY);
       long t = HistoryDealGetInteger(d, DEAL_TYPE);
@@ -154,6 +166,12 @@ string DealsJson() {
    return out;
 }
 
+string JsonEscape(string value) {
+   StringReplace(value, "\\", "\\\\");
+   StringReplace(value, "\"", "\\\"");
+   StringReplace(value, "\r", "\\r"); StringReplace(value, "\n", "\\n"); StringReplace(value, "\t", "\\t");
+   return value;
+}
 void WriteSnapshot() {
    string pos = "";
    for (int i = 0; i < PositionsTotal(); i++) {
@@ -168,7 +186,7 @@ void WriteSnapshot() {
              ",\"sl\":" + DoubleToString(PositionGetDouble(POSITION_SL), dg) +
              ",\"tp\":" + DoubleToString(PositionGetDouble(POSITION_TP), dg) +
              ",\"profit\":" + DoubleToString(PositionGetDouble(POSITION_PROFIT), 2) +
-             ",\"comment\":\"" + PositionGetString(POSITION_COMMENT) + "\"}";
+             ",\"comment\":\"" + JsonEscape(PositionGetString(POSITION_COMMENT)) + "\"}";
    }
    double spr = SymbolInfoDouble(goldSym, SYMBOL_ASK) - SymbolInfoDouble(goldSym, SYMBOL_BID);
    string js = "{\"instruments\":{\"XAUUSD\":" + InstrumentJson(goldSym) + ",\"XAGUSD\":" + InstrumentJson(silverSym) + "},\"connected\":" + (TerminalInfoInteger(TERMINAL_CONNECTED) ? "true" : "false") + ",\"spread\":" + DoubleToString(spr, 2) + ",\"balance\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) +
@@ -223,7 +241,7 @@ void Handle(string cmdFile) {
    string file = "work_" + StringSubstr(cmdFile, 4);
    if (!FileMove(cmdFile, FILE_COMMON, file, FILE_COMMON)) return;
    int h = FileOpen(file, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
-   if (h == INVALID_HANDLE) return;
+   if (h == INVALID_HANDLE) { FileMove(file, FILE_COMMON, cmdFile, FILE_COMMON); return; }
    string keys[], vals[];
    while (!FileIsEnding(h)) {
       string line = FileReadString(h); int p = StringFind(line, "=");
@@ -247,7 +265,7 @@ void Handle(string cmdFile) {
    if (sym != goldSym && sym != silverSym) { Reply(id, false, 0, 0, "bad_symbol"); return; }
    SymbolSelect(sym, true);
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   bool ok = false;
+   bool ok = false; stopError = "";
 
    if (act == "BUY" || act == "SELL") {
       if (sym == silverSym && (lot < 0.00999999 || lot > 0.02000001)) { Reply(id, false, 0, 0, "silver_lot_001_002"); return; }
@@ -306,7 +324,7 @@ void Handle(string cmdFile) {
    else if (act == "SET_TP") ok = tp > 0 && trade.PositionModify(ticket, PositionGetDouble(POSITION_SL), NormalizeDouble(tp, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS))); // cloud Fibonacci runner target
    else if (act == "BREAKEVEN") ok = sl > 0 ? SafeSL(ticket, sl) : LockBE(ticket); // sl>0: server-chosen lock/trail (tighten only)
    else { Reply(id, false, ticket, 0, "bad_action"); return; }
-   Reply(id, ok, ticket, trade.ResultPrice(), ok ? "" : trade.ResultRetcodeDescription());
+   Reply(id, ok, ticket, trade.ResultPrice(), ok ? "" : (stopError != "" ? stopError : trade.ResultRetcodeDescription()));
    WriteSnapshot();
 }
 
@@ -412,8 +430,9 @@ void MediaCapture() {
 }
 
 void OnTimer() {
+   if (!isOwner || (long)GlobalVariableGet("MT5XDIAB_owner") != instanceId) return;
    if (busy) return; busy = true; lastRun = GetTickCount64();
-   if ((long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableSet("MT5XDIAB_beat", (double)TimeCurrent());
+   if ((long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableSet("MT5XDIAB_beat", (double)TimeLocal());
    string names[]; string name; long hf = FileFindFirst("cmd_*.txt", name, FILE_COMMON);
    if (hf != INVALID_HANDLE) {
       do { int n = ArraySize(names); if (n >= 10) break; ArrayResize(names, n + 1); names[n] = name; } while (FileFindNext(hf, name));

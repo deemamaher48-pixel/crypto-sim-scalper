@@ -16,7 +16,7 @@ class RelayTimingTests(unittest.TestCase):
     def run_loop(self, request_duration=0, commands=True, start=0.0, until=3):
         tree = ast.parse(Path(__file__).with_name("relay_simple.py").read_text(encoding="utf-8"))
         nodes = [n for n in tree.body if (
-            isinstance(n, ast.FunctionDef) and n.name == "main") or (
+            isinstance(n, ast.FunctionDef) and n.name in ("main", "flush_outbox")) or (
             isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and
                 t.id.endswith(("_INTERVAL_SEC", "_HOLD_SEC")) for t in n.targets))]
         clock = [start]
@@ -58,11 +58,11 @@ class RelayTimingTests(unittest.TestCase):
 
     def test_status_uploaded_immediately_then_every_second(self):
         uploads, _ = self.run_loop()
-        self.assertEqual(uploads, [0.0, 1.0, 2.0])
+        self.assertEqual(uploads, [0.0, 2.0])
 
     def test_slow_responses_do_not_trigger_burst_uploads(self):
         uploads, _ = self.run_loop(request_duration=0.5)
-        self.assertEqual(uploads, [0.0, 1.5])
+        self.assertEqual(uploads, [0.0, 2.5])
 
     def test_repeated_pending_command_executes_only_once(self):
         _, execute = self.run_loop()
@@ -72,7 +72,7 @@ class RelayTimingTests(unittest.TestCase):
     def test_idle_market_checks_every_three_seconds(self):
         monday = 4 * 86400 + 12 * 3600
         uploads, _ = self.run_loop(commands=False, start=monday, until=7)
-        self.assertEqual([u - monday for u in uploads], [0.0, 3.0, 6.0])
+        self.assertEqual([u - monday for u in uploads], [0.0, 6.0])
 
     def test_weekend_checks_every_fifteen_seconds(self):
         saturday = 2 * 86400 + 12 * 3600

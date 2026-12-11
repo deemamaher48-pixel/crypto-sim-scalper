@@ -59,7 +59,8 @@ export const Route = createFileRoute("/api/public/mt5/status")({
                 .select("ticket,result")
                 .eq("status", "executed")
                 .in("action", ["BUY", "SELL"])
-                .like("comment", "brain%");
+                .like("comment", "brain%")
+                .or(`ticket.in.(${prevTickets.join(",")}),result->>ticket.in.(${prevTickets.join(",")})`);
               botTickets = new Set(
                 (cmds ?? [])
                   .map((c: any) => Number(c.result?.ticket ?? c.ticket))
