@@ -20,11 +20,12 @@ export function aiModel(): string | null {
   return cfg().model ?? null;
 }
 
+export let aiLastError = "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function aiChat(messages: AiMessage[], opts: AiOptions = {}): Promise<string | null> {
   const { baseUrl, apiKey, model } = cfg();
-  if (!baseUrl || !apiKey || !model) return null;
+  if (!baseUrl || !apiKey || !model) { aiLastError = "config_missing"; return null; }
   const body = {
     model: opts.model ?? model,
     messages,
@@ -47,15 +48,17 @@ export async function aiChat(messages: AiMessage[], opts: AiOptions = {}): Promi
         if (i < retries) await sleep(400 * 2 ** i);
         continue;
       }
-      if (!res.ok) { lastErr = `http ${res.status}`; break; }
+      if (!res.ok) { lastErr = `http ${res.status} ${(await res.text().catch(() => "")).slice(0, 120)}`; break; }
       const data: any = await res.json();
       const text = data?.choices?.[0]?.message?.content;
-      return typeof text === "string" && text.trim() ? text.trim() : null;
+      if (typeof text === "string" && text.trim()) return text.trim();
+      lastErr = `empty ${data?.choices?.[0]?.finish_reason ?? ""}`; break;
     } catch (e) {
       lastErr = e instanceof Error ? e.name : "error";
       if (i < retries) await sleep(400 * 2 ** i);
     }
   }
+  aiLastError = lastErr;
   console.warn("[ai] failed:", lastErr);
   return null;
 }
