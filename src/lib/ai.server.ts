@@ -38,7 +38,7 @@ export async function aiChat(messages: AiMessage[], opts: AiOptions = {}): Promi
     try {
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, "User-Agent": "Mozilla/5.0 (compatible; MT5-X-DIAB-Advisor/1.0)" },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000),
       });
