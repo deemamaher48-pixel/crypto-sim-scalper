@@ -12,7 +12,6 @@
 # Agent rules
 - Percentage loss-brake enforcement and its panel state come from the shared pure riskBrake/sessionBrake helpers; disabled limits use null, not zero, so reporting cannot accidentally stop entries.
 - MT5 media runs in a sidecar to isolate trading failures.
-- Cross-metal evidence is a shared pure candle-only module: runners pass optional fresh peer frames; it adds at most one confirmation after a local setup, never owns orders/risk/management, and only confirmed peer leadership permits a lower silver breakout threshold, so existing strategy silos remain authoritative.
 - Recent MT5 commands are displayed on the authenticated operations page, not the dashboard; both reuse the existing overview query to keep execution behavior unchanged.
 - Telegram recent commands live in the read-only history sub-panel with refresh/back callbacks, not the main owner panel, to keep controls concise without changing trade execution.
 - Telegram's main panel shows operational status and confirmed executed-entry counts; strategy details, positions and settings use separate sub-panels to keep the owner view concise without changing entry logic.
@@ -20,8 +19,8 @@
 - Telegram panel formatting travels with its view; HTML views escape dynamic text and the webhook preserves their parse mode so emphasis renders safely on sends and refreshes.
 - Telegram symbol controls use explicit desired states in the same mt5_control fields as the website, with read-back verification; operational requests remain broker-confirmed, never reported as executed on queue insertion.
 - Trade history is never truncated on insert; account reads paginate until exhausted, and src/lib/trade-history.ts shares outcome presentation.
-- Pure trading logic (indicators, signals, risk) lives in src/lib/trading.ts with tests; server code imports it.
-- Bot execution runs in authenticated server functions (src/functions/bot.functions.ts) — workers are stateless, no in-memory bot state.
+- Pure trading logic (indicators, signals, risk) lives in src/lib/brain/ (htf.ts, scalp.ts, momentum.ts, news.ts) with tests; server code imports it.
+- Bot execution runs in server code (src/routes/api/public/jobs/bot-tick.ts and src/lib/brain/*.server.ts; authenticated owner actions in src/functions/mt5-admin.functions.ts) — workers are stateless, no in-memory bot state.
 - API credentials table has no client grants; only server functions read it via admin client — secrets never reach the browser.
 - Background bot: a managed schedule calls /api/public/jobs/bot-tick every minute, running only the MT5 X DIAB brain and watchdogs — keeps the system light.
 - src/lib has its own AGENTS.md (MT5 bot rules) — read it before changing files there.
@@ -43,8 +42,5 @@
 - Telegram "reset counters" also re-enables scalp and momentum and refreshes their status text; P&L, balance and loss brakes stay untouched.
 
 - AI is advisory only (src/lib/ai.server.ts, OpenAI-compatible fetch, AI_BASE_URL/AI_API_KEY/AI_MODEL from env): it never opens, closes or modifies trades and every failure returns null so trading continues.
-- fibManage accepts a per-call trailStartR: scalp and news use 1R, ordinary momentum retains 0.5R; this isolates M1 trailing without changing shared protection.
-- News analysis and fresh publication checks use newsSpreadAllowed; one policy prevents contradictory spread rejection.
-- momentumLot owns the 20 USD planned-risk cap in every momentum setup and publication recheck; shared scalp/news fitLot stays unchanged, and entries are skipped if broker-minimum volume exceeds the cap.
 - Emergency stop blocks only BUY/SELL (/pending + relay); expired commands swept at /pending and bot-tick.
 - Missed profits: display-only src/lib/telegram-missed.ts, never in the ledger/risk — keeps it truthful.
