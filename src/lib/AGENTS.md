@@ -38,4 +38,4 @@
 - Status close-alert lookup matches previous broker tickets in both command and result fields rather than arbitrary date/row limits; long-lived trades remain visible.
 - Relay outbox retries delivery at five-second per-item intervals without bypassing polling cadence; EA unread claims recover without overwriting commands and only the owner touches heartbeat/media.
 
-- Telegram advisor uses the AI Gateway SDK server-side, owner-only and rate-limited; broker context is read-only and paid inference never runs on execution acknowledgements.
+- Telegram advisor is local, owner-only and rate-limited; explain broker context in plain Syrian Arabic, label estimates and uncertainty, and never change execution or imply guaranteed protection.
