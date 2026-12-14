@@ -11,3 +11,6 @@
 
 - [x] Keep this pass limited to requested fixes and focused checks under the owner’s remaining-credit constraint
 - [ ] Owner: deploy and compile the updated EA and restart the updated relay on VPS (requires VPS access)
+
+- [x] Add isolated owner Telegram advisor and conflict notice; seven focused tests, live panel and live AI analysis passed
+- [x] Verify AI responds before buying additional usage; current live call succeeded

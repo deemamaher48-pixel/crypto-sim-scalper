@@ -90,6 +90,16 @@ export const Route = createFileRoute("/api/public/mt5/result")({
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
                 await notifyOwners(omsg);
+                // Never run paid inference on the execution acknowledgement path.
+                if (cm.startsWith("brain")) {
+                  const { data: snapshot } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
+                  const age = snapshot ? Date.now() - Date.parse(snapshot.updated_at) : Infinity;
+                  if (snapshot?.payload?.connected && age >= 0 && age <= 60_000) {
+                    const { advisorPositions, hasConflict } = await import("@/lib/brain/advisor");
+                    if (hasConflict(advisorPositions(snapshot.payload.positions), c.symbol, c.action))
+                      await notifyOwners("💡 تنبيه تعارض: انفتحت صفقة بوت عكس صفقة قائمة على نفس المعدن. هذا مو حكم بخطأ الصفقة. افتحي 📂 الصفقات ثم 💡 رأي المستشار للتحليل؛ ما تغيّر أي أمر تداول.");
+                  }
+                }
               } catch (e) {
                 console.error("notify", e);
               }

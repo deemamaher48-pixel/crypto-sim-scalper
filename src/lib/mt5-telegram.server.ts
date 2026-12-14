@@ -406,6 +406,7 @@ async function positionsPanel(): Promise<{ text: string; kb: Kb }> {
             ],
           ]
         : []),
+      [{ text: "💡 رأي المستشار", callback_data: "mt5:advisor" }],
       [{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:positions" }, ...back],
     ],
   };
@@ -534,6 +535,10 @@ export async function mt5Action(a: string): Promise<Panel> {
     return mt5Panel(`${SYMBOL_LABEL[symbol]} ${enabled ? "✅ تم تفعيله" : "⏸️ تم إيقاف دخوله"}`);
   }
   if (k === "swingv" || k === "scalpv" || k === "momv" || k === "pnl") return strategyPanel(k);
+  if (k === "advisor") {
+    const { advisePositions } = await import("@/lib/brain/advisor.server");
+    return { text: await advisePositions(), kb: [[{ text: "📂 الصفقات", callback_data: "mt5:positions" }, ...back]] };
+  }
   if (k === "positions") return positionsPanel();
   if (k === "details") return detailsPanel();
   if (k === "settings") {

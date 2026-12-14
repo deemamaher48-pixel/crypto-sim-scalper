@@ -37,3 +37,5 @@
 - Bridge result accepts authenticated late successes after expiry and restores only rejected entry signals; executed replies remain idempotent so broker executions are not orphaned.
 - Status close-alert lookup matches previous broker tickets in both command and result fields rather than arbitrary date/row limits; long-lived trades remain visible.
 - Relay outbox retries delivery at five-second per-item intervals without bypassing polling cadence; EA unread claims recover without overwriting commands and only the owner touches heartbeat/media.
+
+- Telegram advisor uses the AI Gateway SDK server-side, owner-only and rate-limited; broker context is read-only and paid inference never runs on execution acknowledgements.
