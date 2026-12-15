@@ -898,6 +898,7 @@ export type Database = {
         Args: { p_id: string; p_result: Json; p_success: boolean }
         Returns: string
       }
+      p8_report_stats: { Args: { p_from: string; p_to: string }; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "user"
