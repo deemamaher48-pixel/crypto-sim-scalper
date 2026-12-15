@@ -44,3 +44,6 @@
 - AI is advisory only (src/lib/ai.server.ts, OpenAI-compatible fetch, AI_BASE_URL/AI_API_KEY/AI_MODEL from env): it never opens, closes or modifies trades and every failure returns null so trading continues.
 - Emergency stop blocks only BUY/SELL (/pending + relay); expired commands swept at /pending and bot-tick.
 - Missed profits: display-only src/lib/telegram-missed.ts, never in the ledger/risk — keeps it truthful.
+
+- Scalp/momentum admission checks opposite unresolved swing exposure against broker-confirmed stops under a per-metal publication lease; swing/news admission rules are unchanged.
+- Entry planned price travels in the existing command comment via ptsTag/parsePts and relay planned_entry; EA rejects adverse price-unit movement above 2.50 gold / 0.05 silver, leaving protection and legacy commands unchanged.

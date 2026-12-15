@@ -236,6 +236,11 @@ void WriteCandles() {
    FileMove("candles.tmp", FILE_COMMON, "candles.json", FILE_COMMON | FILE_REWRITE);
 }
 
+// Price-unit adverse movement only; favourable moves and legacy commands remain allowed.
+bool EntrySlippageExceeded(bool buy, bool silver, double planned, double live) {
+   return planned > 0 && (buy ? live - planned : planned - live) > (silver ? 0.05 : 2.50) + 1e-9;
+}
+
 void Handle(string cmdFile) {
    // Atomic claim: only the copy that moves cmd_ to work_ may read and execute it.
    string file = "work_" + StringSubstr(cmdFile, 4);
@@ -254,6 +259,7 @@ void Handle(string cmdFile) {
    string id = Get(keys, vals, "id"), act = Get(keys, vals, "action"), sym = Get(keys, vals, "symbol");
    double lot = StringToDouble(Get(keys, vals, "lot")), sl = StringToDouble(Get(keys, vals, "sl")), tp = StringToDouble(Get(keys, vals, "tp"));
    double slPts = StringToDouble(Get(keys, vals, "sl_pts")), tpPts = StringToDouble(Get(keys, vals, "tp_pts"));
+   double plannedEntry = StringToDouble(Get(keys, vals, "planned_entry"));
    ulong ticket = (ulong)StringToInteger(Get(keys, vals, "ticket"));
    string cmt = Get(keys, vals, "comment");
    for (int i = 0; i < 20; i++) if (seenId[i] != "" && seenId[i] == id) { WriteReply(id, seenRes[i]); return; }
@@ -276,7 +282,12 @@ void Handle(string cmdFile) {
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
       double maxSpr = (sym == silverSym) ? SilverMaxSpreadPts : MaxSpreadPts;
       if (spr > maxSpr) { Reply(id, false, 0, 0, "spread_wide"); return; }
-      double px = buy ? SymbolInfoDouble(sym, SYMBOL_ASK) : SymbolInfoDouble(sym, SYMBOL_BID);
+      MqlTick quote;
+      if (!SymbolInfoTick(sym, quote) || quote.ask <= 0 || quote.bid <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }
+      double px = buy ? quote.ask : quote.bid;
+      if (EntrySlippageExceeded(buy, sym == silverSym, plannedEntry, px)) {
+         Reply(id, false, 0, 0, "slippage_guard_exceeded planned=" + DoubleToString(plannedEntry, dg) + " live=" + DoubleToString(px, dg)); return;
+      }
       if (px <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);
       if (tpPts > 0) tp = NormalizeDouble(buy ? px + tpPts : px - tpPts, dg);

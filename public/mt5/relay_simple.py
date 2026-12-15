@@ -141,7 +141,7 @@ def run_ea(c):
     cid = c["command_id"]
     lines = [f"id={cid}", f"action={c['action']}", f"symbol={SYMBOLS[c['symbol']]}",
              f"lot={c.get('lot') or 0}", f"sl={c.get('sl') or 0}", f"tp={c.get('tp') or 0}",
-             f"sl_pts={c.get('sl_pts') or 0}", f"tp_pts={c.get('tp_pts') or 0}",
+             f"planned_entry={c.get('planned_entry') or 0}", f"sl_pts={c.get('sl_pts') or 0}", f"tp_pts={c.get('tp_pts') or 0}",
              f"ticket={c.get('ticket') or 0}", f"comment={(c.get('comment') or '')[:25]}"]
     cmd, res = FILES / f"cmd_{cid}.txt", FILES / f"res_{cid}.txt"
     tmp = FILES / f"tmp_{cid}.txt"; tmp.write_text("\n".join(lines) + "\n"); os.replace(tmp, cmd)

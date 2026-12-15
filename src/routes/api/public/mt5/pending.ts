@@ -47,6 +47,7 @@ export const Route = createFileRoute("/api/public/mt5/pending")({
                 lot: Number(c.lot),
                 sl: c.sl == null ? null : Number(c.sl),
                 tp: c.tp == null ? null : Number(c.tp),
+                planned_entry: p.planned_entry,
                 sl_pts: p.sl_pts,
                 tp_pts: p.tp_pts,
                 ticket: c.ticket ?? 0,

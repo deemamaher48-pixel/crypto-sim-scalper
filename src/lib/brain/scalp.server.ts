@@ -327,7 +327,7 @@ export async function scalpTick(db: any) {
       }
     };
     if (live) {
-      if (!await withCoordinatedEntry(db, sym, s.side, started, publish)) {
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "scalp", (reason) => notes.push(`${tag}: ${reason} — انتظار تأمين السوينغ المعاكس`))) {
         notes.push(`${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
         continue;
       }

@@ -333,7 +333,7 @@ export async function momentumTick(db: any) {
       }
     };
     if (live) {
-      if (!await withCoordinatedEntry(db, sym, s.side, started, publish)) {
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "momentum", (reason) => notes.push(`${tag}: ${reason} — انتظار تأمين السوينغ المعاكس`))) {
         notes.push(`${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
         continue;
       }

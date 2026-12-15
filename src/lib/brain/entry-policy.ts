@@ -44,7 +44,7 @@ export function hourlyEntryBlock(h1: Bar[], m15: Bar[], side: Side): string | nu
 }
 
 export type CoordinatedPosition = {
-  symbol: string; side: Side; entry: number; sl: number;
+  symbol: string; side: Side; entry: number; sl: number; strategy?: string;
 };
 
 /** Secured means the BROKER stop is at entry or better, not merely a queued BE request. */
@@ -52,6 +52,11 @@ export function unprotectedSameSide(positions: CoordinatedPosition[], symbol: st
   const d = side === "long" ? 1 : -1;
   return positions.some((p) => symbolOf(p.symbol) === symbolOf(symbol) && p.side === side &&
     (!(p.entry > 0) || !(p.sl > 0) || (p.sl - p.entry) * d < 0));
+}
+/** Only scalp/momentum yield to an opposite swing until its actual broker stop is secured. */
+export function unprotectedOppositeSwing(positions: CoordinatedPosition[], symbol: string, side: Side): boolean {
+  return positions.some((p) => p.strategy === "swing" && symbolOf(p.symbol) === symbolOf(symbol) &&
+    p.side !== side && (!(p.entry > 0) || !(p.sl > 0) || (p.sl - p.entry) * (p.side === "long" ? 1 : -1) < 0));
 }
 /** Smart entry guards (owner): reject suicidal stops, buying a climax top / selling a
  * capitulation low, and re-riding a wave that just paid its target without a real pullback. */
