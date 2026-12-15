@@ -1,0 +1,16 @@
+CREATE TABLE public.brain_rejections (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(), symbol text NOT NULL, strategy text NOT NULL, side text NOT NULL, reason text NOT NULL, planned_entry numeric, sl_pts numeric, details jsonb NOT NULL DEFAULT '{}'::jsonb, event_key text NOT NULL UNIQUE);
+GRANT ALL ON public.brain_rejections TO service_role;
+REVOKE ALL ON public.brain_rejections FROM anon, authenticated;
+ALTER TABLE public.brain_rejections ENABLE ROW LEVEL SECURITY;
+CREATE INDEX brain_rejections_created_idx ON public.brain_rejections(created_at DESC);
+ALTER TABLE public.brain_signals ADD COLUMN planned_risk_usd numeric;
+COMMENT ON COLUMN public.brain_signals.planned_risk_usd IS 'Observation only: original planned risk, never used for trading admission or sizing.';
+CREATE TABLE public.p8_monitor_settings (id integer PRIMARY KEY DEFAULT 1, activated_at timestamptz);
+GRANT ALL ON public.p8_monitor_settings TO service_role;
+REVOKE ALL ON public.p8_monitor_settings FROM anon, authenticated;
+ALTER TABLE public.p8_monitor_settings ENABLE ROW LEVEL SECURITY;
+INSERT INTO public.p8_monitor_settings(id) VALUES (1);
+CREATE TABLE public.p8_notifications (event_key text NOT NULL, chat_id bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), status text NOT NULL DEFAULT 'sending', PRIMARY KEY(event_key,chat_id));
+GRANT ALL ON public.p8_notifications TO service_role;
+REVOKE ALL ON public.p8_notifications FROM anon, authenticated;
+ALTER TABLE public.p8_notifications ENABLE ROW LEVEL SECURITY;

@@ -103,6 +103,46 @@ export type Database = {
         }
         Relationships: []
       }
+      brain_rejections: {
+        Row: {
+          created_at: string
+          details: NonNullable<Json>
+          event_key: string
+          id: string
+          planned_entry: number | null
+          reason: string
+          side: string
+          sl_pts: number | null
+          strategy: string
+          symbol: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          details?: NonNullable<Json>
+          event_key: string
+          id?: string
+          planned_entry?: number | null
+          reason: string
+          side: string
+          sl_pts?: number | null
+          strategy: string
+          symbol: string
+        }
+        Update: {
+          created_at?: string
+          details?: NonNullable<Json>
+          event_key?: string
+          id?: string
+          planned_entry?: number | null
+          reason?: string
+          side?: string
+          sl_pts?: number | null
+          strategy?: string
+          symbol?: string
+        }
+        Relationships: []
+      }
       brain_signals: {
         Row: {
           bar_time: number | null
@@ -114,6 +154,7 @@ export type Database = {
           id: string
           lot: number
           outcome: string | null
+          planned_risk_usd: number | null
           realized_pnl: number | null
           regime: string
           resolved_at: string | null
@@ -138,6 +179,7 @@ export type Database = {
           id?: string
           lot: number
           outcome?: string | null
+          planned_risk_usd?: number | null
           realized_pnl?: number | null
           regime: string
           resolved_at?: string | null
@@ -161,6 +203,7 @@ export type Database = {
           id?: string
           lot?: number
           outcome?: string | null
+          planned_risk_usd?: number | null
           realized_pnl?: number | null
           regime?: string
           resolved_at?: string | null
@@ -538,6 +581,44 @@ export type Database = {
           fetched_at?: string | null
           id?: number
           tried_at?: string | null
+        }
+        Relationships: []
+      }
+      p8_monitor_settings: {
+        Row: {
+          activated_at: string | null
+          id: number
+        }
+        ComputedFields: never
+        Insert: {
+          activated_at?: string | null
+          id?: number
+        }
+        Update: {
+          activated_at?: string | null
+          id?: number
+        }
+        Relationships: []
+      }
+      p8_notifications: {
+        Row: {
+          chat_id: number
+          created_at: string
+          event_key: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          chat_id: number
+          created_at?: string
+          event_key: string
+          status?: string
+        }
+        Update: {
+          chat_id?: number
+          created_at?: string
+          event_key?: string
+          status?: string
         }
         Relationships: []
       }
