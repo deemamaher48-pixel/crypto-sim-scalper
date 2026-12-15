@@ -39,15 +39,6 @@ export function localAdvice(pos: AdvisorPosition[], market: AdvisorMarket[], bal
   const out: string[] = [`💰 رصيدك ${balance.toFixed(2)}$ · ربح/خسارة الصفقات المفتوحة ${money(equity - balance)} (لسه مو محقّق)`, "", "📈 شو عم يقول السوق؟"];
   for (const m of market) out.push(`• ${LBL[m.symbol] ?? m.symbol}: على الأربع ساعات ${tr(m.h4)}، وعلى الساعة ${tr(m.h1)}.${m.regime && regimeText[m.regime.kind] ? ` ${regimeText[m.regime.kind]}.` : ""}`);
   out.push("", "📂 شو وضع صفقات البوت؟");
-
-const tr = (s: Trend) => (s === "long" ? "صاعد" : s === "short" ? "هابط" : "غير محسوم");
-const money = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}$`;
-/** Local rule-based advisory text; read-only, no external AI. */
-export function localAdvice(pos: AdvisorPosition[], market: AdvisorMarket[], balance: number, equity: number): string {
-  const out: string[] = [`💰 الرصيد ${balance.toFixed(2)}$ · العائم ${money(equity - balance)}`, "", "📈 السوق:"];
-  for (const m of market) out.push(`• ${LBL[m.symbol] ?? m.symbol}: 4H ${tr(m.h4)} · 1H ${tr(m.h1)}${m.regime ? ` · ${m.regime.kind}` : ""}`);
-  out.push("", "📂 الصفقات:");
-
   if (!pos.length) out.push("• ما في صفقات بوت مفتوحة.");
   for (const p of pos) {
     const sym = symbolOf(p.symbol)!; const dir = p.type === "BUY" ? 1 : -1;
