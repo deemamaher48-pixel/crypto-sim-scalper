@@ -1,7 +1,7 @@
 import { validInstrument } from "@/lib/silver-risk";
-import type { Side } from "./htf";
+import { atrSeries, type Bar, type Side } from "./htf";
 
-export const PROFIT = { scalpMaxRR: 3.5, swingMaxRR: 4, harvestAt: 0.9, harvestFloor: 0.85, maxRiskUsd: 20 };
+export const PROFIT = { scalpMaxRR: 4, swingMaxRR: 4, harvestAt: 0.9, harvestFloor: 0.85, maxRiskUsd: 20 };
 
 /** Tick-rounded targets never sacrifice the strategy's minimum reward/risk. */
 export function boundedTarget(slPts: number, desired: number, tick: number, minRR: number, maxRR: number): number {
@@ -42,4 +42,37 @@ export function fixedStopPts(symbol: string, instrument?: unknown): number {
   const raw = FIXED_STOP_USD_PER_001 / (v * 0.01);
   const tick = validInstrument(instrument) ? instrument.tick_size : 0.01;
   return +(Math.round(raw / tick) * tick).toFixed(6);
+}
+
+/** P8 "Mode E": one stop manager for swing, scalp and momentum. Nothing moves before +1R; then the stop
+ * locks a small profit past entry and trails 1.5 ATR behind the best price since entry. Tighten only. */
+export const CHANDELIER = { atrMult: 1.5, minAtrBars: 15, minStepAtr: 0.05 };
+export function chandelierParams(symbol: string): { beLock: number; minStopDist: number } {
+  return symbol === "XAGUSD" ? { beLock: 0.02, minStopDist: 0.02 } : { beLock: 0.2, minStopDist: 0.2 };
+}
+export function chandelierStop(a: { side: Side; entry: number; price: number; slPts: number; curSl: number; barsSinceEntry: Bar[]; atrBars: Bar[]; digits: number; beLock: number; minStopDist: number }): number | null {
+  const d = a.side === "long" ? 1 : -1;
+  if (![a.entry, a.price, a.slPts, a.curSl, a.beLock, a.minStopDist].every(Number.isFinite) || a.entry <= 0 || a.price <= 0 || a.slPts <= 0) return null;
+  const profit = (a.price - a.entry) * d;
+  const secured = a.curSl > 0 && (a.curSl - a.entry) * d >= -1e-9;
+  if (profit < a.slPts - 1e-9 && !secured) return null;
+  const scale = 10 ** a.digits, tick = 1 / scale;
+  const lock = a.entry + d * a.beLock;
+  const candidates = [(a.price - lock) * d < a.minStopDist ? a.entry : lock];
+  const atr = a.atrBars.length >= CHANDELIER.minAtrBars ? (atrSeries(a.atrBars).at(-1) ?? 0) : 0;
+  if (atr > 0) {
+    let peak = a.price;
+    for (const b of a.barsSinceEntry) peak = d === 1 ? Math.max(peak, b.high) : Math.min(peak, b.low);
+    candidates.push(peak - d * CHANDELIER.atrMult * atr);
+  }
+  const step = Math.max(tick, CHANDELIER.minStepAtr * atr);
+  let sl: number | null = null;
+  for (const candidate of candidates) {
+    // Round away from market, never through the broker price.
+    const rounded = (d === 1 ? Math.floor(candidate * scale + 1e-8) : Math.ceil(candidate * scale - 1e-8)) / scale;
+    if (!Number.isFinite(rounded) || rounded <= 0 || (a.price - rounded) * d < a.minStopDist - 1e-9) continue;
+    if (a.curSl > 0 && (rounded - a.curSl) * d < step - 1e-9) continue;
+    if (sl == null || (rounded - sl) * d > 0) sl = rounded;
+  }
+  return sl;
 }

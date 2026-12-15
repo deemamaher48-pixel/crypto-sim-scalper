@@ -22,7 +22,7 @@ export const MOMENTUM = {
   slAtrMin: 0.5,
   slAtrMax: 2.5,
   minRR: 2,
-  maxRR: 3,
+  maxRR: 4, // P8: 4R finish line; the chandelier stop exits earlier
   newsAtr: 2.5, // news spike candle ≥ 2.5× ATR
   boxBars: 24, // 6h M15 range
   boxMinAtr: 2,
@@ -154,7 +154,7 @@ function decideBreakout(a: MomArgs): Decision {
   const target = round(
     entry +
       d *
-        momentumTargetPts(slPts, fib.targetPts, tick) *
+        momentumTargetPts(slPts, MOMENTUM.maxRR * slPts, tick) *
         tick,
   );
   const v = valuePerLot(a.symbol, a.instrument);
@@ -182,7 +182,7 @@ function decideBreakout(a: MomArgs): Decision {
 
 /** Shared sizing for reversal/range: ≤20 USD planned risk, ≥2R, broker tick rounding. */
 export function momentumTargetPts(slPts: number, desired: number, tick: number): number {
-  // Return tick units; ceil the minimum and floor the maximum so rounding never breaches 3R.
+  // Return tick units; ceil the minimum and floor the maximum so rounding never breaches maxRR.
   return Math.min(Math.floor((MOMENTUM.maxRR * slPts + 1e-9) / tick),
     Math.ceil(Math.max(MOMENTUM.minRR * slPts, desired) / tick - 1e-9));
 }
@@ -233,7 +233,7 @@ function sized(
   slPts = Math.abs(entry - stop);
   const available = target == null ? fib.targetPts : (target - entry) * d;
   if (target != null && available < MOMENTUM.minRR * slPts) return no("الهدف أقل من 2R");
-  const minT = entry + d * momentumTargetPts(slPts, available, tick) * tick;
+  const minT = entry + d * momentumTargetPts(slPts, MOMENTUM.maxRR * slPts, tick) * tick;
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? momentumLot(slPts, v, MOMENTUM.maxLot, a.instrument) : 0;
   const riskUsd = v ? slPts * (lot || MOMENTUM.lot) * v : NaN;
@@ -295,7 +295,7 @@ export function rangeBounce(a: MomArgs): Decision | null {
     target = side === "long" ? hi - 0.1 * atr : lo + 0.1 * atr;
   return sized(a, side, Math.abs(k.close - ext) + 0.1 * atr, atr, target, 3, [
     `📦 نطاق عرضي ${w.toFixed(2)} (4H محايد)`,
-    `🪤 كسر كاذب ${side === "long" ? "للقاع" : "للقمة"} ورجوع جوّا — هدف نحو الحد المقابل ضمن 2–3R`,
+    `🪤 كسر كاذب ${side === "long" ? "للقاع" : "للقمة"} ورجوع جوّا — الحد المقابل ≥2R · هدف 4R مع تريل`,
   ]);
 }
 

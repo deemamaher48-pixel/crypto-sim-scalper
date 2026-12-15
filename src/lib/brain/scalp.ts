@@ -267,7 +267,7 @@ export function decideScalp(a: {
   const target = round(
     entry +
       d *
-        boundedTarget(slPts, fib.targetPts * (slPts / fibSl), tick, minRR, PROFIT.scalpMaxRR),
+        boundedTarget(slPts, 4 * slPts, tick, minRR, PROFIT.scalpMaxRR), // P8: 4R, chandelier exits earlier
   );
   const v = valuePerLot(a.symbol, a.instrument);
   const lot = v ? fitLot(slPts, v, a.balance * SCALP.riskPct, SCALP.maxLot, a.instrument) : 0;

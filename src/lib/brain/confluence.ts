@@ -223,7 +223,8 @@ const why: string[] = [];
         : "الرصيد ما بيتحمل أقل لوت",
       score,
     );
-  const targetDistance = boundedTarget(distance, tgtDist, tick, HTF.minRR, PROFIT.swingMaxRR);
+  // P8: fixed 4R finish line; the chandelier stop harvests earlier exits.
+  const targetDistance = boundedTarget(distance, 4 * distance, tick, HTF.minRR, PROFIT.swingMaxRR);
   if (!targetDistance) return no("الهدف غير صالح بعد تقريب الوسيط", score);
   const target = round(entry + d * targetDistance);
   why.push(`⭐ التقييم ${score} (الحد ${CONF.minScore})`, `📏 ATR ${r2(atr)}`);
