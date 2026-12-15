@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundedTarget, protectedStop } from "./profit-policy";
+import { boundedTarget, chandelierParams, chandelierStop, PROFIT, protectedStop } from "./profit-policy";
 import { fitLot } from "./scalp";
 
 describe("fixed lot (owner rule: 0.02 for scalp and momentum)", () => {
@@ -41,5 +41,45 @@ describe("fixed scalp/momentum stop (owner: 10$ per 0.01)", () => {
   });
   it("silver without broker data has no stop", () => {
     expect(fixedStopPts("XAGUSD")).toBe(0);
+  });
+});
+
+describe("P8 chandelier stop (Mode E)", () => {
+  // 20 flat bars with a range of 2 → ATR 2, so the trail sits 3.00 behind the best price.
+  const atrBars = Array.from({ length: 20 }, (_, i) => ({ time: i * 900, open: 100, high: 101, low: 99, close: 100 }));
+  const base = { side: "long" as const, entry: 100, slPts: 10, curSl: 90, barsSinceEntry: [], atrBars, digits: 2, ...chandelierParams("XAUUSD") };
+  it("never moves the stop before +1R", () => {
+    expect(chandelierStop({ ...base, price: 109.99 })).toBeNull();
+    expect(chandelierStop({ ...base, side: "short", curSl: 110, price: 90.01 })).toBeNull();
+  });
+  it("secures entry plus the lock at +1R when the trail is still looser", () => {
+    const wide = atrBars.map((b) => ({ ...b, high: 105, low: 95 })); // ATR 10 → trail at 95
+    expect(chandelierStop({ ...base, atrBars: wide, price: 110 })).toBe(100.2);
+    expect(chandelierStop({ ...base, side: "short", curSl: 110, atrBars: wide, price: 90 })).toBe(99.8);
+  });
+  it("trails 1.5 ATR behind the best price since entry", () => {
+    expect(chandelierStop({ ...base, price: 120 })).toBe(117);
+    const peak = [{ time: 1, open: 120, high: 122, low: 119, close: 121 }];
+    expect(chandelierStop({ ...base, price: 121, barsSinceEntry: peak })).toBe(119);
+    const low = [{ time: 1, open: 80, high: 81, low: 78, close: 79 }];
+    expect(chandelierStop({ ...base, side: "short", curSl: 110, price: 79, barsSinceEntry: low })).toBe(81);
+  });
+  it("keeps trailing from the peak after a pullback below +1R once secured", () => {
+    const peak = [{ time: 1, open: 110, high: 112, low: 108, close: 109 }];
+    expect(chandelierStop({ ...base, curSl: 100.2, price: 109.5, barsSinceEntry: peak })).toBe(109);
+  });
+  it("never loosens and ignores moves smaller than the minimum step", () => {
+    expect(chandelierStop({ ...base, price: 120, curSl: 118 })).toBeNull();
+    expect(chandelierStop({ ...base, price: 120, curSl: 116.95 })).toBeNull(); // 0.05 < 0.05×ATR(2)=0.10
+    expect(chandelierStop({ ...base, price: 120, curSl: 116.5 })).toBe(117);
+  });
+  it("uses silver cents for the lock and still waits for +1R", () => {
+    const s = { ...base, entry: 43, slPts: 0.4, curSl: 42.6, digits: 3, atrBars: atrBars.map((b) => ({ ...b, open: 43, high: 43.5, low: 42.5, close: 43 })), ...chandelierParams("XAGUSD") };
+    expect(chandelierStop({ ...s, price: 43.39 })).toBeNull();
+    expect(chandelierStop({ ...s, price: 43.4 })).toBe(43.02);
+  });
+  it("scalp and swing share the 4R ceiling", () => {
+    expect(PROFIT.scalpMaxRR).toBe(4);
+    expect(boundedTarget(10, 40, 0.01, 2, PROFIT.scalpMaxRR)).toBe(40);
   });
 });

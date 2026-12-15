@@ -102,3 +102,32 @@ describe("durable cross-strategy admission", () => {
     expect(rows['mt5_rate_limits']).toHaveLength(0);
   });
 });
+
+describe("strategy-scoped swing conflict admission", () => {
+  it.each(["scalp", "momentum"] as const)("blocks %s and records the precise reason", async (strategy) => {
+    const { db, rows, position } = database(); position(101);
+    rows['brain_signals']![0].strategy = "swing";
+    const publish = vi.fn(async () => {}), blocked = vi.fn();
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, strategy, blocked)).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+    expect(blocked).toHaveBeenCalledWith("blocked_opposite_unsecured_swing");
+  });
+  it("allows a protected opposite swing and keeps swing/news admission unchanged", async () => {
+    const { db, rows, position } = database(); position(100);
+    rows['brain_signals']![0].strategy = "swing";
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, "scalp")).toBe(true);
+    rows['mt5_status']![0].payload.positions[0].sl = 101;
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {})).toBe(true);
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, true)).toBe(true);
+  });
+  it("serializes opposite-side publications on one metal without a timed cooldown", async () => {
+    const { db } = database();
+    const publish = vi.fn(async () => {});
+    const results = await Promise.all([
+      withCoordinatedEntry(db, "XAUUSD", "short", START, publish),
+      withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, "momentum"),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+});

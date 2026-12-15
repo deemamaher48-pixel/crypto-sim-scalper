@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hourlyBias, hourlyEntryBlock, unprotectedSameSide } from "./entry-policy";
+import { hourlyBias, hourlyEntryBlock, unprotectedSameSide, unprotectedOppositeSwing } from "./entry-policy";
 import { momentumTargetPts } from "./momentum";
 import type { Bar } from "./htf";
 
@@ -55,13 +55,35 @@ describe("same metal and side coordination", () => {
 });
 
 describe("momentum target tick rounding", () => {
-  it("turns the morning 55.04 distance into at most 3R, not a fixed dollar target", () => {
-    expect(momentumTargetPts(8.18, 55.04, 0.01) * 0.01).toBeCloseTo(24.54, 8);
+  it("turns the morning 55.04 distance into at most 4R, not a fixed dollar target", () => {
+    expect(momentumTargetPts(8.18, 55.04, 0.01) * 0.01).toBeCloseTo(32.72, 8);
     expect(momentumTargetPts(8.18, 1, 0.01) * 0.01).toBeCloseTo(16.36, 8);
   });
-  it("uses silver tick units and never rounds beyond 3R", () => {
+  it("uses silver tick units and never rounds beyond 4R", () => {
     const pts = momentumTargetPts(0.111, 1, 0.001) * 0.001;
-    expect(pts).toBeCloseTo(0.333, 8);
-    expect(pts).toBeLessThanOrEqual(3 * 0.111 + 1e-9);
+    expect(pts).toBeCloseTo(0.444, 8);
+    expect(pts).toBeLessThanOrEqual(4 * 0.111 + 1e-9);
+  });
+});
+
+describe("opposite unsecured swing", () => {
+  const swing = { symbol: "XAUUSD.INZO", side: "short" as const, entry: 100, sl: 101, strategy: "swing" };
+  it("blocks buying against an unsecured swing sell", () => {
+    expect(unprotectedOppositeSwing([swing], "XAUUSD", "long")).toBe(true);
+  });
+  it("blocks selling against an unsecured swing buy", () => {
+    expect(unprotectedOppositeSwing([{ ...swing, side: "long", sl: 99 }], "XAUUSD", "short")).toBe(true);
+  });
+  it("allows broker break-even and profit stops", () => {
+    expect(unprotectedOppositeSwing([{ ...swing, sl: 100 }], "XAUUSD", "long")).toBe(false);
+    expect(unprotectedOppositeSwing([{ ...swing, sl: 99 }], "XAUUSD", "long")).toBe(false);
+  });
+  it("does not block another metal, same side, or a non-swing position", () => {
+    expect(unprotectedOppositeSwing([swing], "XAGUSD", "long")).toBe(false);
+    expect(unprotectedOppositeSwing([swing], "XAUUSD", "short")).toBe(false);
+    expect(unprotectedOppositeSwing([{ ...swing, strategy: "scalp" }], "XAUUSD", "long")).toBe(false);
+  });
+  it("a missing stop cannot secure a swing", () => {
+    expect(unprotectedOppositeSwing([{ ...swing, sl: 0 }], "XAUUSD", "long")).toBe(true);
   });
 });

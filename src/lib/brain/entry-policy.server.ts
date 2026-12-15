@@ -1,13 +1,13 @@
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import type { BotSymbol } from "@/lib/symbol-config";
 import type { Bar, Side } from "./htf";
-import { overextendedBlock, postTargetBlock, SMART, stopCapBlock, unprotectedSameSide, type CoordinatedPosition } from "./entry-policy";
+import { overextendedBlock, postTargetBlock, SMART, stopCapBlock, unprotectedSameSide, unprotectedOppositeSwing, type CoordinatedPosition } from "./entry-policy";
 import { newsEntryBlock } from "./news-protocol.server";
 
 /** Exposure is re-read while a uniquely inserted database lease is held through publication.
  * Release after publication: secured trades do not suffer an arbitrary timed cooldown. */
-export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Side, started: string, publish: () => Promise<void>, news = false): Promise<boolean> {
-  const bucket = `entry:coord:${started}:${symbol}:${side}`;
+export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Side, started: string, publish: () => Promise<void>, news = false, strategy?: "scalp" | "momentum", onBlocked?: (reason: string) => void): Promise<boolean> {
+  const bucket = `entry:coord:${started}:${symbol}`;
   const token = new Date().toISOString();
   const { error: pruneError } = await db.from("mt5_rate_limits").delete().eq("bucket", bucket)
     .lt("window_start", new Date(Date.now() - 300_000).toISOString());
@@ -16,7 +16,7 @@ export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Sid
   if (leaseError?.code === "23505") return false;
   if (leaseError) throw leaseError;
   try {
-    if (!await exposureAllowsEntry(db, symbol, side, started)) return false;
+    if (!await exposureAllowsEntry(db, symbol, side, started, !news && strategy != null, onBlocked)) return false;
     const block = await newsEntryBlock(news);
     if (block) throw new Error(block);
     await publish();
@@ -27,18 +27,19 @@ export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Sid
   }
 }
 
-async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, started: string): Promise<boolean> {
+async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, started: string, guardSwing: boolean, onBlocked?: (reason: string) => void): Promise<boolean> {
   const { data: st, error: stError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   if (stError || entryDataBlock(st, Date.now())) return false;
   const { data: signals, error } = await db.from("brain_signals")
-    .select("command_id,broker_ticket").eq("symbol", symbol).eq("side", side)
+    .select("command_id,broker_ticket,side,strategy").eq("symbol", symbol)
     .eq("execution_mode", "live").gte("created_at", started).is("outcome", null).limit(100);
   if (error) throw error;
-  const ids = (signals ?? []).map((s: any) => s.command_id).filter(Boolean);
+  const relevant = (signals ?? []).filter((s: any) => s.side === side || (guardSwing && s.strategy === "swing"));
+  const ids = relevant.map((s: any) => s.command_id).filter(Boolean);
   const positions: CoordinatedPosition[] = [];
   if (ids.length) {
     const { data: commands, error: cmdError } = await db.from("mt5_commands")
-      .select("status,result,ticket").in("id", ids).limit(100);
+      .select("id,status,result,ticket").in("id", ids).limit(100);
     if (cmdError) throw cmdError;
     if (commands?.length !== ids.length) return false;
     const raw = Array.isArray(st?.payload?.positions) ? st.payload.positions : [];
@@ -56,8 +57,14 @@ async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, start
         if (!closed?.length) return false;
         continue;
       }
-      positions.push({ symbol: pos.symbol, side, entry: Number(pos.price_open), sl: Number(pos.sl) });
+      const signal = relevant.find((s: any) => s.command_id === cmd.id);
+      positions.push({ symbol: pos.symbol, side: signal?.side ?? side, strategy: signal?.strategy,
+        entry: Number(pos.price_open), sl: Number(pos.sl) });
     }
+  }
+  if (guardSwing && unprotectedOppositeSwing(positions, symbol, side)) {
+    onBlocked?.("blocked_opposite_unsecured_swing");
+    return false;
   }
   if (unprotectedSameSide(positions, symbol, side)) return false;
   return true;

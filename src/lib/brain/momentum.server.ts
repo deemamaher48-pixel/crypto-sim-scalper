@@ -3,10 +3,11 @@ import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
 // own switch (momentum_enabled), limits and P&L; it never reads or blocks swing/scalp positions.
 import { valuePerLot } from "./scalp";
-import { decideMomentum, MOMENTUM, momentumLot } from "@/lib/brain/momentum";
+import { decideMomentum, MOMENTUM, momentumLot, otherMetalMomentumOpen } from "@/lib/brain/momentum";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
-import { htfPartialLot, shadowOutcome } from "@/lib/brain/htf";
-import { fibManage } from "@/lib/brain/fib-live.server";
+import { shadowOutcome } from "@/lib/brain/htf";
+import { chandelierParams, chandelierStop } from "./profit-policy";
+import { sendManagedStop } from "./stop-manager.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
@@ -145,50 +146,20 @@ export async function momentumTick(db: any) {
       );
       const px = Number(pos?.price_current) || fr.px;
       if (pos && px) {
-        // TP1: close half (0.01 of 0.02) once at +1R; the rest runs to the broker TP.
-        const partial = htfPartialLot({
+        // P8 Mode E: no partial close; nothing moves before +1R, then lock entry and trail 1.5 ATR. Tighten only.
+        const t0 = Math.floor(Date.parse(sig.created_at) / 1000);
+        const nsl = chandelierStop({
           side: sig.side,
           entry: Number(pos.price_open) || Number(sig.entry),
-          slPts: Number(sig.sl_pts),
           price: px,
-          volume: Number(pos.volume) || 0,
-        });
-        if (partial != null) {
-          const pc = `brain mom partial ${sig.id}`;
-          const { data: done } = await db
-            .from("mt5_commands")
-            .select("id")
-            .eq("ticket", pos.ticket)
-            .eq("action", "CLOSE_PARTIAL") // one partial per ticket
-            .limit(1);
-          if (!done?.length) {
-            const { error } = await db.from("mt5_commands").insert({
-              action: "CLOSE_PARTIAL",
-              symbol: sym,
-              ticket: pos.ticket,
-              lot: partial,
-              status: "pending",
-              comment: pc,
-              expires_at: new Date(now + 30_000).toISOString(),
-            });
-            if (error) throw error;
-            await notifyOwners(
-              `🎯 MT5 X DIAB ┃ انفجار\n━━━━━━━━━━━━━━\n${tag} ┃ 🎫 ${pos.ticket}\n✂️ الهدف الأول (+1R): طلب سكّر ${partial} لوت\n⏳ بانتظار تأكيد MT5`,
-            ).catch(() => {});
-          }
-        }
-        await fibManage(db, {
-          tag: "mom",
-          sym,
-          pos,
-          side: sig.side,
-          entry: Number(pos.price_open) || Number(sig.entry),
           slPts: Number(sig.sl_pts),
-          price: px,
-          bars: fr.m15,
+          curSl: Number(pos.sl) || 0,
+          atrBars: fr.m15,
+          barsSinceEntry: fr.m15.filter((b) => b.time >= t0),
           digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
+          ...chandelierParams(sym),
         });
-
+        await sendManagedStop(db, { ticket: Number(pos.ticket), symbol: sym, sl: nsl, comment: `brain mom protect ${pos.ticket}` });
       }
     }
     if (sig) {
@@ -214,6 +185,18 @@ export async function momentumTick(db: any) {
       notes.push(`${tag}: انتظار إغلاق شمعة 15د`);
       continue;
     }
+    // P8: at most one momentum ticket across both metals (they move together — two is doubled risk).
+    const otherMetalOpen = async () => {
+      const { data, error } = await moms().is("outcome", null).limit(20);
+      if (error) throw error;
+      return otherMetalMomentumOpen(data ?? [], sym);
+    };
+    const otherMsg = `${tag}: توجد صفقة انفجار مفتوحة على المعدن الآخر — حد أقصى صفقة واحدة`;
+    if (await otherMetalOpen()) {
+      notes.push(otherMsg);
+      continue;
+    }
+    let skipped = false;
     const { data: today, error: te } = await moms().gte("created_at", dayStart);
     if (te) throw te;
     const tradesToday = (today ?? []).filter(
@@ -280,6 +263,10 @@ export async function momentumTick(db: any) {
     const publish = async () => {
       const news = await newsEntryBlock();
       if (news) throw new Error(news);
+      if (await otherMetalOpen()) {
+        skipped = true; // the other metal published first in this window
+        return;
+      }
       if (live) {
         const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
         const spec = latest?.payload?.instruments?.[sym];
@@ -333,11 +320,16 @@ export async function momentumTick(db: any) {
       }
     };
     if (live) {
-      if (!await withCoordinatedEntry(db, sym, s.side, started, publish)) {
-        notes.push(`${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
+      let blocked = "";
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "momentum", (reason) => { blocked = reason; })) {
+        notes.push(blocked ? `${tag}: ${blocked} — انتظار تأمين السوينغ المعاكس` : `${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
         continue;
       }
     } else await publish();
+    if (skipped) {
+      notes.push(otherMsg);
+      continue;
+    }
     notes.push(`${tag}: ${live ? "إشارة انفجار — بانتظار تأكيد MT5" : "إشارة انفجار مراقبة"}`);
     if (!live)
       await notifyOwners(

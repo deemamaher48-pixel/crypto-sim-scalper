@@ -1,4 +1,4 @@
-import { protectedStop } from "./profit-policy";
+import { chandelierParams, chandelierStop } from "./profit-policy";
 import { sendManagedStop } from "./stop-manager.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { quotaStart } from "@/lib/trading-session";
@@ -6,7 +6,7 @@ import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB SMC runner (metals): 4H trend + 1H BOS/retest. brain_mode "live" sends MT5 orders, "shadow" only logs, "off" stops.
 import { decideConfluence } from "@/lib/brain/confluence";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
-import { htfPartialLot, htfTrail, shadowOutcome, HTF } from "@/lib/brain/htf";
+import { shadowOutcome, HTF } from "@/lib/brain/htf";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf } from "@/lib/symbol-config";
@@ -192,57 +192,49 @@ export async function brainShadowTick(db: any) {
           `👁️ MT5 X DIAB ┃ نتيجة مراقبة\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n${o === "win" ? "✅ ضربت الهدف" : "❌ ضربت الستوب"} ┃ ${usd >= 0 ? "+" : ""}${usd.toFixed(2)}$ (افتراضي)\n🎯 ${s.entry} ← ${exit}`,
         );
       }
-      // Ride the Wave: at +1R close 50% (lot steps permitting) and secure entry; from +1.5R trail 1H structure, tighten only.
-      if (live && brokerOpen && open?.length) {
-        const sig = open[0],
-          lastBar = m15.at(-1);
-        if (!sig || !lastBar) continue;
+      // P8 Mode E: no partial close. Nothing moves before +1R; then lock entry and trail 1.5× 1H ATR. Tighten only.
+      // Re-read after the resolution loop so a just-resolved signal is never managed in place of the open one.
+      if (live && brokerOpen) {
+        const { data: openNow, error: openErr } = await db
+          .from("brain_signals")
+          .select("id,side,entry,sl_pts,created_at,command_id")
+          .eq("symbol", sym)
+          .eq("execution_mode", mode)
+          .eq("strategy", "swing")
+          .gte("created_at", state.started)
+          .is("outcome", null);
+        if (openErr) throw openErr;
         // Fresh broker position price keeps swing protection alive when 1m candles lag.
         const livePx = Number(symPos.find((x: any) => Number(x.price_current) > 0)?.price_current) || 0;
         const px = parseBrokerCandles(p, "1m", Date.now(), 60_000, sym)?.at(-1)?.close || livePx;
-        if (!px) continue;
-        const { data: entryCmd } = await db
-          .from("mt5_commands")
-          .select("status,result,ticket")
-          .eq("id", sig.command_id)
-          .maybeSingle();
-        const ownTicket =
-          entryCmd?.status === "executed" ? Number(entryCmd.result?.ticket ?? entryCmd.ticket) : 0;
-        for (const pos of symPos) {
-          if (!ownTicket || Number(pos.ticket) !== ownTicket) continue;
-          const base = {
+        const closed15 = m15.slice(0, -1);
+        for (const sig of px ? (openNow ?? []) : []) {
+          const { data: entryCmd } = await db
+            .from("mt5_commands")
+            .select("status,result,ticket")
+            .eq("id", sig.command_id)
+            .maybeSingle();
+          const ownTicket =
+            entryCmd?.status === "executed" ? Number(entryCmd.result?.ticket ?? entryCmd.ticket) : 0;
+          const pos = symPos.find((x: any) => ownTicket && Number(x.ticket) === ownTicket);
+          if (!pos) continue;
+          const t0 = Math.floor(Date.parse(sig.created_at) / 1000);
+          const first15 = closed15[0]?.time ?? Infinity;
+          const nsl = chandelierStop({
             side: sig.side,
             entry: Number(pos.price_open) || Number(sig.entry),
             slPts: Number(sig.sl_pts),
-            price: px,
-            digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
+            price: Number(pos.price_current) || px,
             curSl: Number(pos.sl) || 0,
-          };
-          const nsl = protectedStop({ ...base, price: Number(pos.price_current) || px, target: Number(pos.tp) || 0,
-            volume: Number(pos.volume) || 0, structure: htfTrail({ ...base, h1 }) }).sl;
-          const partial = htfPartialLot({ ...base, volume: Number(pos.volume) || 0 });
-          if (partial != null) {
-            const comment = `brain partial ${sig.id}`;
-            // One automatic partial per signal/ticket, including failed requests (failures already alert the owner).
-            const { data: existing } = await db
-              .from("mt5_commands")
-              .select("id")
-              .eq("ticket", pos.ticket)
-              .eq("action", "CLOSE_PARTIAL") // one partial per ticket
-              .limit(1);
-            if (!existing?.length) {
-              const { error: pErr } = await db.from("mt5_commands").insert({
-                action: "CLOSE_PARTIAL",
-                symbol: sym,
-                ticket: pos.ticket,
-                lot: partial,
-                status: "pending",
-                comment,
-                expires_at: new Date(Date.now() + 30_000).toISOString(),
-              });
-              if (pErr) throw pErr;
-            }
-          }
+            atrBars: h1,
+            // 15m bars since entry; 1H bars cover the part of a long trade older than the 15m window.
+            barsSinceEntry: [
+              ...h1.filter((b: any) => b.time >= t0 && b.time + 3600 <= first15),
+              ...closed15.filter((b: any) => b.time >= t0),
+            ],
+            digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
+            ...chandelierParams(sym),
+          });
           await sendManagedStop(db, { ticket: Number(pos.ticket), symbol: sym, sl: nsl, comment: `brain protect ${pos.ticket}` });
         }
       }
