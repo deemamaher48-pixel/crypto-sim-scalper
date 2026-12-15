@@ -15,5 +15,7 @@
 - [x] Add isolated owner Telegram advisor and conflict notice; seven focused tests, live panel and live AI analysis passed
 - [x] Verify AI responds before buying additional usage; current live call succeeded
 
-- [ ] Implement and test opposite-unsecured-swing filter for scalp/momentum only and adverse entry slippage transport/EA guard
+- [x] Implement and test opposite-unsecured-swing filter for scalp/momentum only and adverse entry slippage transport/EA guard
 - [ ] Owner: update relay and compile updated SimpleBridge on VPS; confirm live guard after publishing
+
+- [x] Link Cloudflare API and GitHub API in the workspace moved during this request

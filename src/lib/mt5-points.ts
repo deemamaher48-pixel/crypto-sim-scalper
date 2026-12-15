@@ -2,7 +2,7 @@
 // Tag lives in the command comment ("pts:SL/TP") to avoid a schema change; /pending strips and parses it.
 
 export function ptsTag(price: number, b: { stop: number; target: number }, digits = 2) {
-  return `entry:${price.toFixed(digits)} pts:${Math.abs(price - b.stop).toFixed(digits)}/${Math.abs(b.target - price).toFixed(digits)}`;
+  return `pts:${Math.abs(price - b.stop).toFixed(digits)}/${Math.abs(b.target - price).toFixed(digits)} entry:${price.toFixed(digits)}`;
 }
 
 export function parsePts(comment: string | null | undefined): {
