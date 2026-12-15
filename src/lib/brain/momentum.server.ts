@@ -281,9 +281,9 @@ export async function momentumTick(db: any) {
     const publish = async () => {
       const news = await newsEntryBlock();
       if (news) {
-      if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
-      throw new Error(news);
-    }
+        if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
+        throw new Error(news);
+      }
       if (await otherMetalOpen()) {
         if (live) await recordRejection(db, observed, "momentum_other_metal_open", { source: "cloud" });
         skipped = true; // the other metal published first in this window

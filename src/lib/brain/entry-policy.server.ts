@@ -76,7 +76,10 @@ async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, start
 /** Shared smart guard for all runners: stop cap (fixed-lot systems), overextension, post-target cooldown. */
 export async function smartEntryBlock(db: any, symbol: BotSymbol, side: Side, bars: Bar[], slPts: number | null, nowSec: number, skipOverextended = false, observeReason?: (reason: string) => void): Promise<string | null> {
   const news = await newsEntryBlock();
-  if (news) { observeReason?.("news_freeze"); return news; }
+  if (news) {
+    try { observeReason?.("news_freeze"); } catch (e) { console.error("P8 observation failed", e); }
+    return news;
+  }
   const cap = slPts == null ? null : stopCapBlock(symbol, slPts);
   if (cap) return cap;
     if (!skipOverextended) {

@@ -413,9 +413,9 @@ export async function brainShadowTick(db: any) {
       const publish = async () => {
         const news = await newsEntryBlock();
         if (news) {
-        if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
-        throw new Error(news);
-      }
+          if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
+          throw new Error(news);
+        }
         const signalId = crypto.randomUUID();
         const { error: signalError } = await db.from("brain_signals").insert({
           id: signalId,
@@ -429,7 +429,7 @@ export async function brainShadowTick(db: any) {
           stop: s.stop,
           target: s.target,
           sl_pts: s.slPts,
-        planned_risk_usd: s.riskUsd,
+          planned_risk_usd: s.riskUsd,
           score: s.score,
           lot: s.lot,
           why: s.why.join(" | "),

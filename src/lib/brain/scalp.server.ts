@@ -254,9 +254,9 @@ export async function scalpTick(db: any) {
     const publish = async () => {
       const news = await newsEntryBlock();
       if (news) {
-      if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
-      throw new Error(news);
-    }
+        if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
+        throw new Error(news);
+      }
       if (live) {
         const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
         const spec = latest?.payload?.instruments?.[sym];

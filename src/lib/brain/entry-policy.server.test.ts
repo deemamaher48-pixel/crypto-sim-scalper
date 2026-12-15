@@ -131,3 +131,31 @@ describe("strategy-scoped swing conflict admission", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 });
+
+
+describe("P8 observational entry hooks", () => {
+  it("records only the exact same-side predicate, and failed observation cannot publish", async () => {
+    const { db, position } = database(); position(101);
+    const publish = vi.fn(async () => {});
+    const observe = vi.fn(async () => { throw new Error("observation offline"); });
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, publish, false, undefined, undefined, observe)).toBe(false);
+    expect(observe).toHaveBeenCalledWith("same_side_unsecured");
+    expect(publish).not.toHaveBeenCalled();
+  });
+  it("records the coordinated news gate without changing its original failure", async () => {
+    const { db } = database(); const publish = vi.fn(async () => {}), observe = vi.fn(async () => {});
+    vi.mocked(newsEntryBlock).mockResolvedValue("حماية الأخبار");
+    await expect(withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, undefined, undefined, observe)).rejects.toThrow("حماية الأخبار");
+    expect(observe).toHaveBeenCalledWith("news_freeze"); expect(publish).not.toHaveBeenCalled();
+  });
+  it("records the opposite swing without misclassifying lease contention", async () => {
+    const { db, rows, position } = database(); position(101); rows['brain_signals']![0].strategy = "swing";
+    const observe = vi.fn(async () => {});
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, "scalp", undefined, observe)).toBe(false);
+    expect(observe).toHaveBeenCalledWith("opposite_swing_unsecured");
+    rows['mt5_rate_limits']!.push({ bucket: `entry:coord:${START}:XAUUSD`, window_start: new Date().toISOString() });
+    observe.mockClear();
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, "scalp", undefined, observe)).toBe(false);
+    expect(observe).not.toHaveBeenCalled();
+  });
+});
