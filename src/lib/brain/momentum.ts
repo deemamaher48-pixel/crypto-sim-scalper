@@ -316,3 +316,8 @@ export function decideMomentum(a: MomArgs): Decision {
   }
   return setupBlock ?? b;
 }
+
+/** P8: one momentum ticket across both metals — an unresolved momentum signal on the other metal blocks a new entry. */
+export function otherMetalMomentumOpen(open: { symbol: string; outcome?: string | null }[], symbol: string): boolean {
+  return open.some((x) => x.symbol !== symbol && x.outcome == null);
+}

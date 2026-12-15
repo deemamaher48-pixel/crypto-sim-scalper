@@ -1,3 +1,4 @@
+// SimpleBridge v18 (P8): stop-relative slippage cap, one momentum ticket across metals, no scalp/momentum against an unsecured swing.
 // SimpleBridge v17: resolves broker metal names, single instance, atomic command claim/reply, id replay cache.
 // SimpleBridge v16: accepts plain or broker metal names.
 // SimpleBridge v15: cross-strategy same-side entries require existing broker stops at entry or better. Demo only.
@@ -141,6 +142,30 @@ bool UnprotectedSameSide(string sym, bool buy) {
    return false;
 }
 
+// v18: scalp/momentum never open against a swing whose broker stop has not reached entry.
+bool UnprotectedOppositeSwing(string sym, bool buy) {
+   for (int i = PositionsTotal() - 1; i >= 0; i--) {
+      if (PositionGetSymbol(i) != sym) continue;
+      string c = PositionGetString(POSITION_COMMENT);
+      if (StringFind(c, "brain") != 0 || StrategyOf(c) != 0) continue;
+      bool existingBuy = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
+      if (existingBuy == buy) continue;
+      double entry = PositionGetDouble(POSITION_PRICE_OPEN), sl = PositionGetDouble(POSITION_SL);
+      if (sl <= 0 || (existingBuy ? sl < entry : sl > entry)) return true;
+   }
+   return false;
+}
+// v18: one momentum ticket across both metals (news trades are a separate strategy).
+bool MomentumOpenAnywhere() {
+   for (int i = PositionsTotal() - 1; i >= 0; i--) {
+      string s = PositionGetSymbol(i);
+      if (s != goldSym && s != silverSym) continue;
+      string c = PositionGetString(POSITION_COMMENT);
+      if (StringFind(c, "brain") == 0 && StrategyOf(c) == 2) return true;
+   }
+   return false;
+}
+
 // Today's closed positions with real broker net profit (profit + commission + swap), keyed by position id.
 string DealsJson() {
    datetime now = TimeCurrent(), from = now - 3 * 86400;  // 72h: closes the midnight gap; ledger dedupes
@@ -237,8 +262,11 @@ void WriteCandles() {
 }
 
 // Price-unit adverse movement only; favourable moves and legacy commands remain allowed.
-bool EntrySlippageExceeded(bool buy, bool silver, double planned, double live) {
-   return planned > 0 && (buy ? live - planned : planned - live) > (silver ? 0.05 : 2.50) + 1e-9;
+// v18: the cap scales with the stop (25% of it) between the fixed floor and a hard ceiling.
+bool EntrySlippageExceeded(bool buy, bool silver, double planned, double live, double slPts) {
+   double minCap = silver ? 0.05 : 2.50, maxCap = silver ? 0.15 : 6.00;
+   double cap = slPts > 0 ? MathMin(maxCap, MathMax(minCap, 0.25 * slPts)) : minCap;
+   return planned > 0 && (buy ? live - planned : planned - live) > cap + 1e-9;
 }
 
 void Handle(string cmdFile) {
@@ -279,13 +307,16 @@ void Handle(string cmdFile) {
       if (CountOn(sym, StrategyOf(cmt)) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       if (StringFind(cmt, "brain") == 0 && UnprotectedSameSide(sym, buy)) { Reply(id, false, 0, 0, "same_side_unsecured"); return; }
+      int strat = StringFind(cmt, "brain") == 0 ? StrategyOf(cmt) : -1;
+      if (strat == 2 && MomentumOpenAnywhere()) { Reply(id, false, 0, 0, "momentum_other_metal_open"); return; }
+      if ((strat == 1 || strat == 2) && UnprotectedOppositeSwing(sym, buy)) { Reply(id, false, 0, 0, "opposite_swing_unsecured"); return; }
       double spr = SymbolInfoDouble(sym, SYMBOL_ASK) - SymbolInfoDouble(sym, SYMBOL_BID);
       double maxSpr = (sym == silverSym) ? SilverMaxSpreadPts : MaxSpreadPts;
       if (spr > maxSpr) { Reply(id, false, 0, 0, "spread_wide"); return; }
       MqlTick quote;
       if (!SymbolInfoTick(sym, quote) || quote.ask <= 0 || quote.bid <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }
       double px = buy ? quote.ask : quote.bid;
-      if (EntrySlippageExceeded(buy, sym == silverSym, plannedEntry, px)) {
+      if (EntrySlippageExceeded(buy, sym == silverSym, plannedEntry, px, slPts)) {
          Reply(id, false, 0, 0, "slippage_guard_exceeded planned=" + DoubleToString(plannedEntry, dg) + " live=" + DoubleToString(px, dg)); return;
       }
       if (px <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }

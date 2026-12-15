@@ -67,11 +67,11 @@ describe("momentum breakout", () => {
   it("silver needs broker contract data", () => {
     expect(decideMomentum(base({ symbol: "XAGUSD" })).signal).toBeNull();
   });
-  it("caps breakout targets at 3R without dropping the 2R minimum", () => {
+  it("sends breakout targets at 4R (P8)", () => {
     const s = decideMomentum(base()).signal;
     if (!s) throw new Error("Expected breakout");
-    expect(Math.abs(s.target - s.entry)).toBeLessThanOrEqual(3 * s.slPts + 1e-9);
-    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 1e-9);
+    expect(Math.abs(s.target - s.entry)).toBeLessThanOrEqual(4 * s.slPts + 1e-9);
+    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(4 * s.slPts - 0.011);
   });
 });
 
@@ -115,11 +115,11 @@ describe("news reversal and range bounce (no contradiction with 4H)", () => {
       2 * d.signal!.slPts - 0.011,
     );
   });
-  it("caps a distant range-edge target at 3R", () => {
+  it("sends an accepted range bounce with a 4R target (P8)", () => {
     const s = decideMomentum(base({ m15: [...box(), fake] })).signal;
     if (!s) throw new Error("Expected range bounce");
-    expect(Math.abs(s.target - s.entry)).toBeLessThanOrEqual(3 * s.slPts + 1e-9);
-    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(2 * s.slPts - 1e-9);
+    expect(Math.abs(s.target - s.entry)).toBeLessThanOrEqual(4 * s.slPts + 1e-9);
+    expect(Math.abs(s.target - s.entry)).toBeGreaterThanOrEqual(4 * s.slPts - 0.011);
   });
   it("range bounce never trades when 4H has a clear trend", () => {
     const down4h = up4h.map((b) => ({
@@ -146,5 +146,19 @@ describe("momentum-only 20 USD planned-risk cap", () => {
     const instrument = { tick_size: 0.001, tick_value_loss: 5, volume_min: 0.02, volume_step: 0.02, digits: 3 };
     expect(momentumLot(0.274, 5000, 0.02, instrument)).toBe(0);
     expect(momentumLot(10, 100, 0.01)).toBe(0.01);
+  });
+});
+
+describe("P8: one momentum ticket across both metals", () => {
+  it("blocks gold while a silver momentum trade is unresolved, and the reverse", async () => {
+    const { otherMetalMomentumOpen } = await import("./momentum");
+    expect(otherMetalMomentumOpen([{ symbol: "XAGUSD", outcome: null }], "XAUUSD")).toBe(true);
+    expect(otherMetalMomentumOpen([{ symbol: "XAUUSD", outcome: null }], "XAGUSD")).toBe(true);
+  });
+  it("ignores the same metal and resolved trades", async () => {
+    const { otherMetalMomentumOpen } = await import("./momentum");
+    expect(otherMetalMomentumOpen([{ symbol: "XAUUSD", outcome: null }], "XAUUSD")).toBe(false);
+    expect(otherMetalMomentumOpen([{ symbol: "XAGUSD", outcome: "win" }], "XAUUSD")).toBe(false);
+    expect(otherMetalMomentumOpen([], "XAUUSD")).toBe(false);
   });
 });

@@ -55,14 +55,14 @@ describe("same metal and side coordination", () => {
 });
 
 describe("momentum target tick rounding", () => {
-  it("turns the morning 55.04 distance into at most 3R, not a fixed dollar target", () => {
-    expect(momentumTargetPts(8.18, 55.04, 0.01) * 0.01).toBeCloseTo(24.54, 8);
+  it("turns the morning 55.04 distance into at most 4R, not a fixed dollar target", () => {
+    expect(momentumTargetPts(8.18, 55.04, 0.01) * 0.01).toBeCloseTo(32.72, 8);
     expect(momentumTargetPts(8.18, 1, 0.01) * 0.01).toBeCloseTo(16.36, 8);
   });
-  it("uses silver tick units and never rounds beyond 3R", () => {
+  it("uses silver tick units and never rounds beyond 4R", () => {
     const pts = momentumTargetPts(0.111, 1, 0.001) * 0.001;
-    expect(pts).toBeCloseTo(0.333, 8);
-    expect(pts).toBeLessThanOrEqual(3 * 0.111 + 1e-9);
+    expect(pts).toBeCloseTo(0.444, 8);
+    expect(pts).toBeLessThanOrEqual(4 * 0.111 + 1e-9);
   });
 });
 

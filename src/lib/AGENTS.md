@@ -28,3 +28,5 @@
 - Relay outbox retries delivery at five-second per-item intervals without bypassing polling cadence; EA unread claims recover without overwriting commands and only the owner touches heartbeat/media.
 
 - Telegram advisor is local, owner-only and rate-limited; explain broker context in plain Syrian Arabic, label estimates and uncertainty, and never change execution or imply guaranteed protection.
+
+- P8: the three runners manage stops only with chandelierStop (no partial closes, 4R targets) — see src/lib/brain/AGENTS.md. EA v18 adds final guards: stop-relative adverse slippage cap (25% of the stop, 2.50–6.00 gold / 0.05–0.15 silver), momentum_other_metal_open, and opposite_swing_unsecured for scalp/momentum; the cloud checks stay the first line, the EA the last.
