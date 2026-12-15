@@ -165,7 +165,7 @@ export async function scalpTick(db: any) {
       continue;
     }
     // P8: silver scalp takes no new entries (gold only); an already open silver scalp stays managed above.
-    if (sym === "XAGUSD") {
+    if ((sym as string) === "XAGUSD") {
       notes.push(`${tag}: سكالب الفضة متوقف (نظام P8 — ذهب فقط)`);
       continue;
     }
