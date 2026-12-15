@@ -24,4 +24,4 @@
 - [x] Link Cloudflare API and GitHub API in the workspace moved during this request
 
 - [x] P8 upgrade: chandelier stop for swing/scalp/momentum, 4R targets, no partials, gold-only scalp, one momentum ticket across metals, EA v18 guards, tests
-- [ ] Owner: copy EA v18 (SimpleBridge.mq5) to the VPS and compile; relay unchanged
+- [ ] Owner: copy EA v18.1 (SimpleBridge.mq5) into MQL5\Experts on the VPS and compile there; relay unchanged

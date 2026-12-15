@@ -1,3 +1,4 @@
+// SimpleBridge v18.1 (P8): entry slippage guard compares Bid to Bid for both sides.
 // SimpleBridge v18 (P8): stop-relative slippage cap, one momentum ticket across metals, no scalp/momentum against an unsecured swing.
 // SimpleBridge v17: resolves broker metal names, single instance, atomic command claim/reply, id replay cache.
 // SimpleBridge v16: accepts plain or broker metal names.
