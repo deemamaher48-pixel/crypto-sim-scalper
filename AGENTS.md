@@ -47,3 +47,5 @@
 
 - Scalp/momentum admission checks opposite unresolved swing exposure against broker-confirmed stops under a per-metal publication lease; swing/news admission rules are unchanged.
 - Entry planned price travels via ptsTag/parsePts and relay planned_entry as candle Bid; EA compares fresh Bid for both sides with its stop-relative cap, while BUY execution uses Ask and spread is guarded separately — avoids counting spread as adverse movement.
+
+- P8 observation hooks never alter trading; server-only reports use owner-confirmed activation, ticket-matched ledger aggregates and separate holidays. Durable per-owner event claims suppress duplicate alerts; missing risk is excluded from R only.

@@ -1,3 +1,4 @@
+import { recordRejection, observeCandidate } from "@/lib/p8-monitor.server";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
@@ -212,8 +213,11 @@ export async function scalpTick(db: any) {
     }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
-    const smart = await smartEntryBlock(db, sym, s.side, fr.m5, s.slPts, nowSec);
+    const observed = { symbol: sym, strategy: "scalp", side: s.side, entry: s.entry, slPts: s.slPts, barTime: s.barTime };
+    let smartReason = "smart_entry_block";
+    const smart = await smartEntryBlock(db, sym, s.side, fr.m5, s.slPts, nowSec, false, (reason) => { smartReason = reason; });
     if (smart) {
+      if (live) await observeCandidate(db, observed, smart, smartReason);
       notes.push(`${tag}: ${smart}`);
       continue;
     }
@@ -249,7 +253,10 @@ export async function scalpTick(db: any) {
     }
     const publish = async () => {
       const news = await newsEntryBlock();
-      if (news) throw new Error(news);
+      if (news) {
+      if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
+      throw new Error(news);
+    }
       if (live) {
         const { data: latest, error: riskError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
         const spec = latest?.payload?.instruments?.[sym];
@@ -271,6 +278,7 @@ export async function scalpTick(db: any) {
         stop: s.stop,
         target: s.target,
         sl_pts: s.slPts,
+        planned_risk_usd: s.riskUsd,
         score: s.score,
         lot: s.lot,
         why: [
@@ -304,7 +312,7 @@ export async function scalpTick(db: any) {
     };
     if (live) {
       let blocked = "";
-      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "scalp", (reason) => { blocked = reason; })) {
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "scalp", (reason) => { blocked = reason; }, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
         notes.push(blocked ? `${tag}: ${blocked} — انتظار تأمين السوينغ المعاكس` : `${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
         continue;
       }

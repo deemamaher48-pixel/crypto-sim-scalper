@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { REJECTION_AR } from "@/lib/p8-monitor";
 import { bridgeDb, rateLimit, verifyBridge, withRequestLog } from "@/lib/mt5-bridge.server";
 
 const Body = z
@@ -117,11 +118,25 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                 CLOSE_PARTIAL: "الإغلاق الجزئي",
                 BREAKEVEN: "التأمين",
               };
+              const rejectionReason = String(r.error ?? "").split(" ")[0] ?? "";
+              // Existing failure alert remains the single Telegram notice; this sink is isolated.
+              if (["BUY", "SELL"].includes(c.action) && String(c.comment ?? "").startsWith("brain") &&
+                  ["slippage_guard_exceeded", "spread_wide", "momentum_other_metal_open", "opposite_swing_unsecured"].includes(rejectionReason)) {
+                try {
+                  const { data: signal } = await db.from("brain_signals").select("symbol,strategy,side,entry,sl_pts,bar_time").eq("command_id", c.id).maybeSingle();
+                  if (signal) {
+                    const { recordRejection } = await import("@/lib/p8-monitor.server");
+                    await recordRejection(db, { symbol: signal.symbol, strategy: signal.strategy, side: signal.side,
+                      entry: Number(signal.entry), slPts: Number(signal.sl_pts), barTime: Number(signal.bar_time ?? 0) },
+                      rejectionReason, { source: "ea", message: r.error ?? "", result: r }, c.id, false);
+                  }
+                } catch (e) { console.error("P8 EA rejection observation failed", e); }
+              }
               const why =
                 r.error === "ea_not_running"
                   ? "الميتاتريدر فاصل أو الإكسبيرت واقف على الـ VPS — لازم إعادة تشغيل"
-                  : (r.error ?? "غير معروف");
-              const msg = `🚨 MT5 X DIAB ┃ أمر ما تنفّذ\n━━━━━━━━━━━━━━\n⚠️ ${name[c.action] ?? c.action}${c.lot ? ` ┃ 📦 ${c.lot}` : ""}\n🎫 ${c.ticket || "-"}\n💬 السبب: ${why}`;
+                  : (REJECTION_AR[rejectionReason] ?? r.error ?? "غير معروف");
+              const msg = `🚨 MT5 X DIAB ┃ أمر ما تنفّذ\n━━━━━━━━━━━━━━\n⚠️ ${name[c.action] ?? c.action} · ${c.symbol}${c.lot ? ` ┃ 📦 ${c.lot}` : ""}\n🎫 ${c.ticket || "-"}\n💬 السبب: ${why}`;
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
                 await notifyOwners(msg);

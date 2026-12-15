@@ -1,3 +1,4 @@
+import { recordRejection, observeCandidate } from "@/lib/p8-monitor.server";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Momentum runner (metals, M15 breakouts). Own silo like scalp: strategy "momentum", "brain mom" comments,
@@ -193,6 +194,20 @@ export async function momentumTick(db: any) {
     };
     const otherMsg = `${tag}: توجد صفقة انفجار مفتوحة على المعدن الآخر — حد أقصى صفقة واحدة`;
     if (await otherMetalOpen()) {
+      if (live) {
+        try {
+          const { data: rows, error: qe } = await moms().gte("created_at", dayStart);
+          if (qe) throw qe;
+          const diagnostic = decideMomentum({ m15: fr.m15, h1: fr.h1, h4: fr.h4,
+            peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "15m", now),
+            nowSec, balance, symbol: sym,
+            tradesToday: (rows ?? []).filter((x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed").length,
+            lossesToday: (rows ?? []).filter((x: any) => x.symbol === sym && x.outcome === "loss").length,
+            ...(p.instruments?.[sym] ? { instrument: p.instruments[sym] } : {}) }).signal;
+          if (diagnostic) await recordRejection(db, { symbol: sym, strategy: "momentum", side: diagnostic.side,
+            entry: diagnostic.entry, slPts: diagnostic.slPts, barTime: diagnostic.barTime }, "momentum_other_metal_open", { source: "cloud", diagnostic_only: true });
+        } catch (e) { console.error("P8 diagnostic observation failed", e); }
+      }
       notes.push(otherMsg);
       continue;
     }
@@ -223,8 +238,11 @@ export async function momentumTick(db: any) {
     }
     const s = d.signal,
       commandId = live ? crypto.randomUUID() : null;
-    const smart = await smartEntryBlock(db, sym, s.side, fr.m15, s.slPts, nowSec, true);
+    const observed = { symbol: sym, strategy: "momentum", side: s.side, entry: s.entry, slPts: s.slPts, barTime: s.barTime };
+    let smartReason = "smart_entry_block";
+    const smart = await smartEntryBlock(db, sym, s.side, fr.m15, s.slPts, nowSec, true, (reason) => { smartReason = reason; });
     if (smart) {
+      if (live) await observeCandidate(db, observed, smart, smartReason);
       notes.push(`${tag}: ${smart}`);
       continue;
     }
@@ -262,8 +280,12 @@ export async function momentumTick(db: any) {
     }
     const publish = async () => {
       const news = await newsEntryBlock();
-      if (news) throw new Error(news);
+      if (news) {
+      if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
+      throw new Error(news);
+    }
       if (await otherMetalOpen()) {
+        if (live) await recordRejection(db, observed, "momentum_other_metal_open", { source: "cloud" });
         skipped = true; // the other metal published first in this window
         return;
       }
@@ -288,6 +310,7 @@ export async function momentumTick(db: any) {
         stop: s.stop,
         target: s.target,
         sl_pts: s.slPts,
+        planned_risk_usd: s.riskUsd,
         score: s.score,
         lot: s.lot,
         why: [
@@ -321,7 +344,7 @@ export async function momentumTick(db: any) {
     };
     if (live) {
       let blocked = "";
-      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "momentum", (reason) => { blocked = reason; })) {
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "momentum", (reason) => { blocked = reason; }, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
         notes.push(blocked ? `${tag}: ${blocked} — انتظار تأمين السوينغ المعاكس` : `${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
         continue;
       }

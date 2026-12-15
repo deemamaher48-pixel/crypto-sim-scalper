@@ -96,6 +96,11 @@ async function handle(u: any) {
     .trim()
     .replace(/[٠-٩]/g, (c: string) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)));
   if (msg) {
+    if (/^\/p8report(?:@[A-Za-z0-9_]+)?$/i.test(raw)) {
+      const { p8Report } = await import("@/lib/p8-monitor.server");
+      await T.tg("sendMessage", { chat_id: chatId, text: await p8Report(db) });
+      return;
+    }
     // Persistent bottom button: one tap = quick system health check.
     const kbd = { keyboard: [[{ text: CHECK_BTN }]], resize_keyboard: true, is_persistent: true };
     await T.tg("sendMessage", { chat_id: chatId, text: await healthText(db), reply_markup: kbd });

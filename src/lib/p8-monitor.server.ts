@@ -30,10 +30,8 @@ export async function recordRejection(db: any, c: RejectionCandidate, reason: st
     if (notify) await sendP8Once(db, `rejection:${key}`, `⛔ P8 ┃ إشارة مرفوضة\n${c.symbol} · ${c.strategy.toUpperCase()} · ${c.side === 'long' ? 'شراء' : 'بيع'}\nالسبب: ${REJECTION_AR[reason] ?? reason}\nالسعر المخطط: ${c.entry} · مسافة الستوب: ${c.slPts}\n${String(details['message'] ?? '')}\nما انفتحت صفقة بسبب هالإشارة.`);
   } catch (e) { console.error('P8 rejection observation failed', e); }
 }
-export async function observeCandidate(db: any, c: RejectionCandidate, message: string): Promise<void> {
-  // News gates return Arabic text; preserve it in details and classify without touching that gate.
-  const news = /خبر|أخبار|الأخبار|أجندة/.test(message);
-  await recordRejection(db, c, news ? 'news_freeze' : 'smart_entry_block', { source: 'cloud', message });
+export async function observeCandidate(db: any, c: RejectionCandidate, message: string, reason = "smart_entry_block"): Promise<void> {
+  await recordRejection(db, c, reason, { source: 'cloud', message });
 }
 export async function observeProfitMilestones(db: any, payload: any): Promise<void> {
   try {
@@ -73,7 +71,7 @@ export async function p8Report(db: any, now = new Date()): Promise<string> {
   const r = report as { regular: P8Stats; holiday: P8Stats; groups: { strategy: string; side: string; stats: P8Stats }[]; rejections: { reason: string; count: number }[] };
   return [`📊 P8 ┃ تقييم آخر 7 أيام (UTC)`, `${from.slice(0, 16)} → ${now.toISOString().slice(0, 16)}`,
     `العينة العادية: ${statsLine(r.regular)}`,
-    ...(r.groups ?? []).map(g => `${g.strategy.toUpperCase()} · ${g.side === 'long' ? 'شراء' : 'بيع'}: ${statsLine(g.stats)}`),
+    ...(r.groups ?? []).map(g => `${g.strategy === 'all' ? 'كل المحركات' : g.strategy.toUpperCase()} · ${g.side === 'all' ? 'الاتجاهين' : g.side === 'long' ? 'شراء' : 'بيع'}: ${statsLine(g.stats)}`),
     `فترة الأعياد 24/12–02/01 (منفصلة): ${statsLine(r.holiday)}`,
     `R متاح لـ ${r.regular.r_count}/${r.regular.count}؛ المخاطرة المفقودة ما انحسبت صفر.`,
     'المرفوضات:', ...(r.rejections?.length ? r.rejections.map(x => `${REJECTION_AR[x.reason] ?? x.reason}: ${x.count}`) : ['لا يوجد رفض مسجل بالفترة']),

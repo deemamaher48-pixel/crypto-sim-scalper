@@ -1,3 +1,4 @@
+import { recordRejection, observeCandidate } from "@/lib/p8-monitor.server";
 import { chandelierBars, chandelierParams, chandelierStop } from "./profit-policy";
 import { sendManagedStop } from "./stop-manager.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
@@ -334,8 +335,11 @@ export async function brainShadowTick(db: any) {
       }
       const s = d.signal;
       // Swing keeps its structural stop (no cap); overextension and post-target cooldown apply.
-      const smart = await smartEntryBlock(db, sym, s.side, h1, null, nowSec);
+      const observed = { symbol: sym, strategy: "swing", side: s.side, entry: s.entry, slPts: s.slPts, barTime: h1.at(-1)?.time ?? 0 };
+      let smartReason = "smart_entry_block";
+      const smart = await smartEntryBlock(db, sym, s.side, h1, null, nowSec, false, (reason) => { smartReason = reason; });
       if (smart) {
+        if (live) await observeCandidate(db, observed, smart, smartReason);
         await status(`انتظار فرصة: ${smart}`);
         continue;
       }
@@ -408,7 +412,10 @@ export async function brainShadowTick(db: any) {
       // Reserve the hourly signal before queuing. A unique index prevents concurrent ticks from sending duplicates.
       const publish = async () => {
         const news = await newsEntryBlock();
-        if (news) throw new Error(news);
+        if (news) {
+        if (live) await recordRejection(db, observed, "news_freeze", { source: "cloud", message: news });
+        throw new Error(news);
+      }
         const signalId = crypto.randomUUID();
         const { error: signalError } = await db.from("brain_signals").insert({
           id: signalId,
@@ -422,6 +429,7 @@ export async function brainShadowTick(db: any) {
           stop: s.stop,
           target: s.target,
           sl_pts: s.slPts,
+        planned_risk_usd: s.riskUsd,
           score: s.score,
           lot: s.lot,
           why: s.why.join(" | "),
@@ -450,7 +458,7 @@ export async function brainShadowTick(db: any) {
         }
       };
       if (live) {
-        if (!await withCoordinatedEntry(db, sym, s.side, state.started, publish)) {
+        if (!await withCoordinatedEntry(db, sym, s.side, state.started, publish, false, undefined, undefined, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
           await status("انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق");
           continue;
         }

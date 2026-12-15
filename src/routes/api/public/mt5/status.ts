@@ -46,6 +46,8 @@ export const Route = createFileRoute("/api/public/mt5/status")({
             .upsert({ id: 1, payload: next as any, updated_at: new Date().toISOString() });
           const { recordSessionDeals } = await import("@/lib/trading-session.server");
           await recordSessionDeals(db, next);
+          const { observeProfitMilestones } = await import("@/lib/p8-monitor.server");
+          await observeProfitMilestones(db, next);
           if (parsed.data.connected !== false && Array.isArray(parsed.data.positions)) {
             // Manual trades are invisible: only tickets the bot itself opened may produce close alerts.
             const prevPayload = (prev?.payload ?? {}) as { positions?: { ticket?: unknown }[] };
