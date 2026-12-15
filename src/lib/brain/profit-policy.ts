@@ -50,6 +50,13 @@ export const CHANDELIER = { atrMult: 1.5, minAtrBars: 15, minStepAtr: 0.05 };
 export function chandelierParams(symbol: string): { beLock: number; minStopDist: number } {
   return symbol === "XAGUSD" ? { beLock: 0.02, minStopDist: 0.02 } : { beLock: 0.2, minStopDist: 0.2 };
 }
+/** Only fully post-entry, closed candles: M1 fills the entry M15 gap without importing pre-entry extremes. */
+export function chandelierBars(m1: Bar[], m15: Bar[], t0: number, now: number, h1: Bar[] = []): Bar[] {
+  if (!Number.isFinite(t0) || !Number.isFinite(now)) return [];
+  const closed = (bars: Bar[], period: number) => bars.filter((b) => b.time >= t0 && b.time + period <= now);
+  const first15 = m15[0]?.time ?? Infinity;
+  return [...closed(h1, 3600).filter((b) => b.time + 3600 <= first15), ...closed(m15, 900), ...closed(m1, 60)];
+}
 export function chandelierStop(a: { side: Side; entry: number; price: number; slPts: number; curSl: number; barsSinceEntry: Bar[]; atrBars: Bar[]; digits: number; beLock: number; minStopDist: number }): number | null {
   const d = a.side === "long" ? 1 : -1;
   if (![a.entry, a.price, a.slPts, a.curSl, a.beLock, a.minStopDist].every(Number.isFinite) || a.entry <= 0 || a.price <= 0 || a.slPts <= 0) return null;

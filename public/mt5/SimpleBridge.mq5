@@ -261,7 +261,7 @@ void WriteCandles() {
    FileMove("candles.tmp", FILE_COMMON, "candles.json", FILE_COMMON | FILE_REWRITE);
 }
 
-// Price-unit adverse movement only; favourable moves and legacy commands remain allowed.
+// Bid-to-Bid adverse movement only; spread has its own guard, execution still uses Ask for BUY.
 // v18: the cap scales with the stop (25% of it) between the fixed floor and a hard ceiling.
 bool EntrySlippageExceeded(bool buy, bool silver, double planned, double live, double slPts) {
    double minCap = silver ? 0.05 : 2.50, maxCap = silver ? 0.15 : 6.00;
@@ -316,8 +316,8 @@ void Handle(string cmdFile) {
       MqlTick quote;
       if (!SymbolInfoTick(sym, quote) || quote.ask <= 0 || quote.bid <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }
       double px = buy ? quote.ask : quote.bid;
-      if (EntrySlippageExceeded(buy, sym == silverSym, plannedEntry, px, slPts)) {
-         Reply(id, false, 0, 0, "slippage_guard_exceeded planned=" + DoubleToString(plannedEntry, dg) + " live=" + DoubleToString(px, dg)); return;
+      if (EntrySlippageExceeded(buy, sym == silverSym, plannedEntry, quote.bid, slPts)) {
+         Reply(id, false, 0, 0, "slippage_guard_exceeded planned=" + DoubleToString(plannedEntry, dg) + " live=" + DoubleToString(quote.bid, dg)); return;
       }
       if (px <= 0) { Reply(id, false, 0, 0, "no_quote"); return; }
       if (slPts > 0) sl = NormalizeDouble(buy ? px - slPts : px + slPts, dg);

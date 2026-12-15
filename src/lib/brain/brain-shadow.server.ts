@@ -1,4 +1,4 @@
-import { chandelierParams, chandelierStop } from "./profit-policy";
+import { chandelierBars, chandelierParams, chandelierStop } from "./profit-policy";
 import { sendManagedStop } from "./stop-manager.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { quotaStart } from "@/lib/trading-session";
@@ -206,7 +206,8 @@ export async function brainShadowTick(db: any) {
         if (openErr) throw openErr;
         // Fresh broker position price keeps swing protection alive when 1m candles lag.
         const livePx = Number(symPos.find((x: any) => Number(x.price_current) > 0)?.price_current) || 0;
-        const px = parseBrokerCandles(p, "1m", Date.now(), 60_000, sym)?.at(-1)?.close || livePx;
+        const m1 = parseBrokerCandles(p, "1m", Date.now(), 60_000, sym) ?? [];
+        const px = m1.at(-1)?.close || livePx;
         const closed15 = m15.slice(0, -1);
         for (const sig of px ? (openNow ?? []) : []) {
           const { data: entryCmd } = await db
@@ -219,7 +220,6 @@ export async function brainShadowTick(db: any) {
           const pos = symPos.find((x: any) => ownTicket && Number(x.ticket) === ownTicket);
           if (!pos) continue;
           const t0 = Math.floor(Date.parse(sig.created_at) / 1000);
-          const first15 = closed15[0]?.time ?? Infinity;
           const nsl = chandelierStop({
             side: sig.side,
             entry: Number(pos.price_open) || Number(sig.entry),
@@ -227,11 +227,8 @@ export async function brainShadowTick(db: any) {
             price: Number(pos.price_current) || px,
             curSl: Number(pos.sl) || 0,
             atrBars: h1,
-            // 15m bars since entry; 1H bars cover the part of a long trade older than the 15m window.
-            barsSinceEntry: [
-              ...h1.filter((b: any) => b.time >= t0 && b.time + 3600 <= first15),
-              ...closed15.filter((b: any) => b.time >= t0),
-            ],
+            // M1 covers the entry gap; 1H preserves older history beyond the M15 window.
+            barsSinceEntry: chandelierBars(m1, closed15, t0, Date.now() / 1000, h1),
             digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
             ...chandelierParams(sym),
           });

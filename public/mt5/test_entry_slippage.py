@@ -45,6 +45,25 @@ class EntrySlippageTests(unittest.TestCase):
             subprocess.run(["g++", str(cpp), "-o", str(binary)], check=True, capture_output=True)
             subprocess.run([str(binary)], check=True)
 
+    def test_actual_entry_call_compares_bid_for_both_sides(self):
+        source = (ROOT / "SimpleBridge.mq5").read_text()
+        function = re.search(r"bool EntrySlippageExceeded\([^}]+}", source).group(0)
+        call = re.search(r"if \((EntrySlippageExceeded\([^\n]+\))\) \{", source).group(1)
+        checks = []
+        # Execute the actual call site: spread alone must not consume the adverse-movement cap.
+        for buy, bid, expected in [(True, 43.1, False), (False, 43.1, False),
+                                   (True, 43.15, False), (False, 43.05, False),
+                                   (True, 43.151, True), (False, 43.049, True)]:
+            checks.append("{ bool buy = " + str(buy).lower() + "; Quote quote{" + str(bid) + ", " + str(bid + 0.038) + "}; "
+                          "double px = buy ? quote.ask : quote.bid; if (" + call + " != " + str(expected).lower() + ") return 1; }")
+        with tempfile.TemporaryDirectory() as tmp:
+            cpp, binary = Path(tmp) / "entry.cpp", Path(tmp) / "entry"
+            cpp.write_text("#include <algorithm>\n#define MathMin std::min\n#define MathMax std::max\n"
+                           + function + "\nstruct Quote { double bid, ask; };\nint main() { int sym = 1, silverSym = 1; "
+                           "double plannedEntry = 43.1, slPts = 0.1; " + "".join(checks) + "return 0;}")
+            subprocess.run(["g++", str(cpp), "-o", str(binary)], check=True, capture_output=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_relay_serializes_planned_entry_to_actual_ea_file(self):
         tree = ast.parse((ROOT / "relay_simple.py").read_text())
         nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run_ea"]

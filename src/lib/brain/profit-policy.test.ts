@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundedTarget, chandelierParams, chandelierStop, PROFIT, protectedStop } from "./profit-policy";
+import { boundedTarget, chandelierBars, chandelierParams, chandelierStop, PROFIT, protectedStop } from "./profit-policy";
 import { fitLot } from "./scalp";
 
 describe("fixed lot (owner rule: 0.02 for scalp and momentum)", () => {
@@ -81,5 +81,26 @@ describe("P8 chandelier stop (Mode E)", () => {
   it("scalp and swing share the 4R ceiling", () => {
     expect(PROFIT.scalpMaxRR).toBe(4);
     expect(boundedTarget(10, 40, 0.01, 2, PROFIT.scalpMaxRR)).toBe(40);
+  });
+});
+
+describe("safe post-entry chandelier candles", () => {
+  const bar = (time: number, high = 122, low = 78) => ({ time, open: 100, high, low, close: 100 });
+  it("uses closed M1 after a mid-M15 entry, never the earlier M15 or entry-minute extreme", () => {
+    const bars = chandelierBars([bar(660, 140, 60), bar(720), bar(780, 150, 50)], [bar(0, 160, 40)], 667, 800);
+    expect(bars).toEqual([bar(720)]);
+    const atrBars = Array.from({ length: 20 }, (_, i) => ({ time: i * 900, open: 100, high: 101, low: 99, close: 100 }));
+    const base = { entry: 100, slPts: 10, atrBars, barsSinceEntry: bars, digits: 2, ...chandelierParams("XAUUSD") };
+    expect(chandelierStop({ ...base, side: "long", price: 121, curSl: 90 })).toBe(119);
+    expect(chandelierStop({ ...base, side: "short", price: 79, curSl: 110 })).toBe(81);
+  });
+  it("keeps closed M15 history after M1 rolls off and excludes forming candles", () => {
+    expect(chandelierBars([], [bar(900), bar(1800)], 667, 2000)).toEqual([bar(900)]);
+  });
+  it("retains older swing H1 history without including the pre-entry H1 candle", () => {
+    expect(chandelierBars([], [bar(7200)], 667, 9000, [bar(0), bar(3600), bar(7200)])).toEqual([bar(3600), bar(7200)]);
+  });
+  it("fails safely on an invalid entry timestamp", () => {
+    expect(chandelierBars([bar(720)], [], NaN, 800)).toEqual([]);
   });
 });

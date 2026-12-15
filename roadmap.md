@@ -1,4 +1,7 @@
 # Roadmap
+- [x] Correct EA slippage to Bid-to-Bid and add safe closed M1 chandelier history for all three P8 runners
+- [x] Run focused regressions: 89 Vitest tests, 3 Python/actual-EA-function tests, and build OK
+- [ ] Owner: publish corrected cloud code and compile corrected EA on VPS; requires deployment and VPS access
 - [x] Connect Cloudflare API (new workspace)
 - [x] Connect GitHub API (new workspace)
 - [ ] Owner: copy SimpleBridge.mq5, relay_simple.py, media_worker.py to VPS and compile

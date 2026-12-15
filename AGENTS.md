@@ -46,4 +46,4 @@
 - Missed profits: display-only src/lib/telegram-missed.ts, never in the ledger/risk — keeps it truthful.
 
 - Scalp/momentum admission checks opposite unresolved swing exposure against broker-confirmed stops under a per-metal publication lease; swing/news admission rules are unchanged.
-- Entry planned price travels in the existing command comment via ptsTag/parsePts and relay planned_entry; EA rejects adverse price-unit movement above 2.50 gold / 0.05 silver, leaving protection and legacy commands unchanged.
+- Entry planned price travels via ptsTag/parsePts and relay planned_entry as candle Bid; EA compares fresh Bid for both sides with its stop-relative cap, while BUY execution uses Ask and spread is guarded separately — avoids counting spread as adverse movement.

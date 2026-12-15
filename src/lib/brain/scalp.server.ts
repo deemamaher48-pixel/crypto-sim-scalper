@@ -5,7 +5,7 @@ import { outcomeOfPnl } from "./htf";
 import { decideScalp, SCALP, fitLot, valuePerLot } from "@/lib/brain/scalp";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
 import { shadowOutcome } from "@/lib/brain/htf";
-import { chandelierParams, chandelierStop } from "./profit-policy";
+import { chandelierBars, chandelierParams, chandelierStop } from "./profit-policy";
 import { sendManagedStop } from "./stop-manager.server";
 import { parseBrokerCandles } from "@/lib/broker-candles";
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
@@ -27,7 +27,7 @@ function frames(payload: unknown, sym: BotSymbol, now: number) {
     h4 = f("4h"),
     m1 = f("1m");
   if (!m5 || !m15 || !h1 || !h4) return null;
-  return { m5: m5.slice(0, -1), m15: m15.slice(0, -1), h1: h1.slice(0, -1), h4: h4.slice(0, -1), px: m1?.at(-1)?.close };
+  return { m1: m1 ?? [], m5: m5.slice(0, -1), m15: m15.slice(0, -1), h1: h1.slice(0, -1), h4: h4.slice(0, -1), px: m1?.at(-1)?.close };
 }
 
 export async function scalpTick(db: any) {
@@ -153,7 +153,7 @@ export async function scalpTick(db: any) {
           slPts: Number(sig.sl_pts),
           curSl: Number(pos.sl) || 0,
           atrBars: fr.m15,
-          barsSinceEntry: fr.m15.filter((b) => b.time >= t0),
+          barsSinceEntry: chandelierBars(fr.m1, fr.m15, t0, Date.now() / 1000),
           digits: sym === "XAGUSD" ? Number(p.instruments?.XAGUSD?.digits ?? 3) : 2,
           ...chandelierParams(sym),
         });
