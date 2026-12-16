@@ -10,3 +10,6 @@
 - [x] P8 v18.1 identity pass: Telegram panels/alerts/advisor/reports and web dashboard texts, masculine wording, close confirmation (presentation only)
 - [x] Reconnected GitHub API and Cloudflare API after the latest workspace move
 - [ ] Identity pass b5c5b1c: confirm GitHub main sync and Cloudflare deploy after the platform push
+
+- [ ] Smart Sync: update EA/relay/media timing only and verify Python + Vitest regressions
+- [ ] Smart Sync: published/VPS activation and GitHub delivery verification wait for platform sync and VPS installation

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Minimal MT5 relay: cloud /pending -> EA file -> cloud /result. No ledger, no halt."""
+import http.client, urllib.parse
 import ast, ctypes, json, os, socket, subprocess, sys, threading, time, urllib.request, urllib.error, logging, shutil
 from datetime import datetime
 from pathlib import Path
@@ -90,18 +91,35 @@ def supervise_update(parent_pid, task_id):
 
 KEY = None  # Helper mode must not start trading or load credentials.
 
+_api_lock = threading.Lock()
+_api_connection = None
+
 def api(method, path, body=None):
+    """Reuse TLS; serialize request/read pairs across the maintenance thread."""
+    global _api_connection
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(BASE + path, data=data, method=method, headers={
-        "Authorization": "Bearer " + KEY, "Content-Type": "application/json",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, json.loads(r.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        return e.code, {}
-    except Exception:
-        return 0, {}
+    url = urllib.parse.urlsplit(BASE)
+    headers = {"Authorization": "Bearer " + KEY, "Content-Type": "application/json",
+               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
+    with _api_lock:
+        for attempt in range(2):
+            try:
+                if _api_connection is None:
+                    _api_connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=10)
+                _api_connection.request(method, url.path + path, body=data, headers=headers)
+                response = _api_connection.getresponse()
+                raw = response.read()  # fully drain before another thread reuses it
+                status = response.status
+                if response.will_close:
+                    _api_connection.close(); _api_connection = None
+                if status >= 400: return status, {}
+                try: return status, json.loads(raw or b"{}")
+                except ValueError: return status, {}
+            except (OSError, http.client.HTTPException):
+                if _api_connection is not None:
+                    _api_connection.close(); _api_connection = None
+                if attempt: return 0, {}
+    return 0, {}
 
 def jload(p, d):
     try: return json.loads(p.read_text())
@@ -116,10 +134,63 @@ MAX_LOT = 1.50  # transport ceiling; EA and cloud enforce instrument-specific ri
 SNAPSHOT = FILES / "snapshot.json"
 CANDLES = FILES / "candles.json"
 STALE_SEC = 90  # only a real freeze (90s+) counts as disconnected
-STATUS_INTERVAL_SEC = 2.0  # active cadence
-IDLE_INTERVAL_SEC = 6.0  # market open, idle
-WEEKEND_INTERVAL_SEC = 15.0  # metals closed; well inside the 60s cloud freshness window
-ACTIVE_HOLD_SEC = 120  # stay fast after any command so execution and read-back are immediate
+ACTIVE_STATUS_SEC = 4.0
+IDLE_STATUS_SEC = 12.0
+WEEKEND_STATUS_SEC = 30.0
+CRON_BURST_POLL_SEC = 1.0
+ACTIVE_POLL_SEC = 2.0
+IDLE_POLL_SEC = 3.5
+WEEKEND_POLL_SEC = 15.0
+ACTIVE_HOLD_SEC = 60
+
+def market_weekend(now=None):
+    t = time.time() if now is None else now
+    wd = (int(t // 86400) + 3) % 7; hr = (t % 86400) / 3600
+    return wd == 5 or (wd == 6 and hr < 21.5) or (wd == 4 and hr >= 21.5)
+
+def cadence(has_pos=False, active_until=0.0):
+    t = time.time()
+    if market_weekend(t): return WEEKEND_STATUS_SEC, WEEKEND_POLL_SEC
+    active = has_pos or time.monotonic() < active_until
+    status = ACTIVE_STATUS_SEC if active else IDLE_STATUS_SEC
+    poll = CRON_BURST_POLL_SEC if 2 <= int(t % 60) <= 14 else ACTIVE_POLL_SEC if active else IDLE_POLL_SEC
+    return status, poll
+
+def snapshot_mtime():
+    def stamp(path):
+        try: return path.stat().st_mtime_ns
+        except OSError: return 0
+    return stamp(SNAPSHOT), stamp(CANDLES)
+
+def status_due(now, last_snap, last_snap_mtime, status_every):
+    return now - last_snap >= status_every and (snapshot_mtime() != last_snap_mtime or now - last_snap >= 15)
+
+def parse_res_file(res_path, cid, delete=True):
+    kv = dict(l.split("=", 1) for l in res_path.read_text(errors="ignore").splitlines() if "=" in l)
+    out = {"command_id": cid, "success": kv.get("success") == "1"}
+    if kv.get("ticket", "0").isdigit() and int(kv["ticket"]) > 0: out["ticket"] = int(kv["ticket"])
+    try:
+        if float(kv.get("price", 0)) > 0: out["price"] = float(kv["price"])
+    except ValueError: pass
+    if kv.get("error"): out["error"] = kv["error"][:500]
+    if delete: res_path.unlink(missing_ok=True)
+    return out
+
+def reap_late_results(outbox, retry_at):
+    """Recover acknowledgments only; never resend an EA command."""
+    recovered = False
+    for res in FILES.glob("res_*.txt"):
+        cid = res.name[4:-4]
+        try:
+            result = parse_res_file(res, cid, delete=False)
+            # A cached confirmed success cannot be overwritten by a stale failure.
+            if not outbox.get(cid, {}).get("success") or result.get("success"):
+                outbox[cid] = result
+            jsave(PENDING_RESULTS, outbox)  # durable before deleting the broker reply
+            res.unlink(missing_ok=True); retry_at.pop(cid, None)
+            log.info("late_res_recovered %s", cid); recovered = True
+        except (OSError, ValueError) as e: log.warning("late result %s: %s", cid, e)
+    return recovered
 
 def ea_alive():
     try: return time.time() - SNAPSHOT.stat().st_mtime < STALE_SEC
@@ -145,18 +216,9 @@ def run_ea(c):
              f"ticket={c.get('ticket') or 0}", f"comment={(c.get('comment') or '')[:25]}"]
     cmd, res = FILES / f"cmd_{cid}.txt", FILES / f"res_{cid}.txt"
     tmp = FILES / f"tmp_{cid}.txt"; tmp.write_text("\n".join(lines) + "\n"); os.replace(tmp, cmd)
-    for _ in range(350):  # up to 35s: Wine file I/O on the VPS can lag
-        time.sleep(0.1)
-        if res.exists():
-            kv = dict(l.split("=", 1) for l in res.read_text(errors="ignore").splitlines() if "=" in l)
-            res.unlink(missing_ok=True)
-            out = {"command_id": cid, "success": kv.get("success") == "1"}
-            if kv.get("ticket", "0").isdigit() and int(kv["ticket"]) > 0: out["ticket"] = int(kv["ticket"])
-            try:
-                if float(kv.get("price", 0)) > 0: out["price"] = float(kv["price"])
-            except ValueError: pass
-            if kv.get("error"): out["error"] = kv["error"][:500]
-            return out
+    for index in range(370):  # 40 x 50ms + 330 x 100ms = 35 seconds
+        time.sleep(0.05 if index < 40 else 0.1)
+        if res.exists(): return parse_res_file(res, cid)
     if cmd.exists():  # EA never picked it up -> safe, nothing executed
         cmd.unlink(missing_ok=True); return {"command_id": cid, "success": False, "error": "ea_not_running"}
     return {"command_id": cid, "success": False, "error": "ea_timeout_check_mt5"}
@@ -360,7 +422,7 @@ def vps_loop():
                     time.sleep(3)
         except Exception as e:
             log.warning("vps loop error: %s", e)
-        time.sleep(60)
+        time.sleep(120 if market_weekend() else 60)
 
 def flush_outbox(outbox, retry_at, now):
     """Retry delivery only, never execution; each item waits at least five seconds."""
@@ -383,20 +445,14 @@ def main():
             log.error("another relay_simple is already running - exiting"); return
     FILES.mkdir(parents=True, exist_ok=True)
     done = set(jload(DONE, [])); outbox = jload(PENDING_RESULTS, {}); retry_at = {}
-    log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, STATUS_INTERVAL_SEC)
+    log.info("relay_simple start dry_run=%s files=%s status_interval=%ss", DRY, FILES, ACTIVE_STATUS_SEC)
     if not DRY: threading.Thread(target=vps_loop, daemon=True).start()  # maintenance never blocks trading loop
     if not DRY:
         try: start_media_worker()
         except Exception as e: log.warning("media startup skipped: %s", str(e)[:200])
-    last_snap = float("-inf"); last_candles = 0
+    last_snap = float("-inf"); last_snap_mtime = 0; last_candles = 0
     last_poll = float("-inf"); active_until = 0.0; has_pos = False
 
-    def cadence():  # adaptive: fast with positions/commands, calm when idle, slow on weekends
-        if has_pos or time.monotonic() < active_until: return STATUS_INTERVAL_SEC, 1.0
-        t = time.time(); wd = (int(t // 86400) + 3) % 7; hr = (t % 86400) / 3600
-        if wd == 5 or (wd == 6 and hr < 21.5) or (wd == 4 and hr >= 21.5):
-            return WEEKEND_INTERVAL_SEC, 5.0
-        return IDLE_INTERVAL_SEC, IDLE_INTERVAL_SEC
     ready_task = sys.argv[sys.argv.index("--update-ready") + 1] if "--update-ready" in sys.argv else None
     while True:
         try:
@@ -409,8 +465,12 @@ def main():
                     subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--apply-update", str(os.getpid()), _update_request],
                                      cwd=str(Path(__file__).resolve().parent), creationflags=0x00000008)
                     return  # Supervisor waits for this process to exit.
-            status_every, poll_every = cadence()
-            if time.monotonic() - last_snap >= status_every:  # live balance/positions; stale file = MT5 disconnected
+            if reap_late_results(outbox, retry_at):
+                last_snap = float("-inf"); last_snap_mtime = 0
+            status_every, poll_every = cadence(has_pos, active_until)
+            if status_due(time.monotonic(), last_snap, last_snap_mtime, status_every):  # live balance/positions; stale file = MT5 disconnected
+                upload_mtime = snapshot_mtime()
+                candle_mtime = last_candles
                 snap = jload(SNAPSHOT, None) if SNAPSHOT.exists() else None
                 if not ea_alive() or not isinstance(snap, dict):
                     snap = {**(snap if isinstance(snap, dict) else {}), "connected": False, "stale": True}
@@ -419,13 +479,15 @@ def main():
                         m = CANDLES.stat().st_mtime
                         if m != last_candles and time.time() - m < STALE_SEC:
                             cd = jload(CANDLES, None)
-                            if isinstance(cd, dict): snap["candles"] = cd; last_candles = m
+                            if isinstance(cd, dict): snap["candles"] = cd; candle_mtime = m
                     except OSError: pass
                 bot_positions = [p for p in (snap.get("positions") or []) if "brain" in str(p.get("comment", "")).lower()]
                 has_pos = bool(bot_positions)
                 st, _ = api("POST", "/status", snap)
                 if st != 200: log.warning("status HTTP %s", st)
                 last_snap = time.monotonic()
+                if st == 200:
+                    last_snap_mtime = upload_mtime; last_candles = candle_mtime
                 if ready_task and st == 200 and snap.get("connected") is not False:
                     update_result(ready_task, True, "الريلي تحدّث ورجع يبعت بيانات؛ MT5 ما انعاد تشغيله")
                     outbox.update(jload(PENDING_RESULTS, {}))
@@ -433,7 +495,7 @@ def main():
                     ready_task = None
             flush_outbox(outbox, retry_at, time.monotonic())
             if time.monotonic() - last_poll < poll_every:
-                time.sleep(0.25); continue
+                time.sleep(0.1); continue
             last_poll = time.monotonic()
             st, data = api("GET", "/pending")
             if st != 200: log.warning("pending HTTP %s", st); time.sleep(5); continue
@@ -460,11 +522,12 @@ def main():
                 log.info("executed %s %s -> %s", cid, c["action"], result)
                 outbox[cid] = result; jsave(PENDING_RESULTS, outbox)
                 st, _ = api("POST", "/result", result)
+                last_snap = float("-inf"); last_snap_mtime = 0
                 if st in (200, 400, 404): outbox.pop(cid); jsave(PENDING_RESULTS, outbox)
                 else: retry_at[cid] = time.monotonic() + 5.0
         except Exception as e:
             log.warning("loop error: %s", e)
-        time.sleep(0.25)
+        time.sleep(0.1)
 
 if __name__ == "__main__":
     if "--apply-update" in sys.argv:

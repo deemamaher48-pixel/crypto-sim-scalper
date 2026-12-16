@@ -1,4 +1,4 @@
-// SimpleBridge v18.1 (P8): entry slippage guard compares Bid to Bid for both sides.
+// SimpleBridge v18.2 (P8 Smart Sync): synchronized timing; entry slippage still compares Bid to Bid.
 // SimpleBridge v18 (P8): stop-relative slippage cap, one momentum ticket across metals, no scalp/momentum against an unsecured swing.
 // SimpleBridge v17: resolves broker metal names, single instance, atomic command claim/reply, id replay cache.
 // SimpleBridge v16: accepts plain or broker metal names.
@@ -58,7 +58,7 @@ bool LockBE(ulong tk) {
 // v8: no EA trailing/TP extension — the cloud brain manages stops on 1H structure.
 datetime lastSnap = 0;
 
-// v5 stable: calm 1s timer (Wine-safe), ticks throttled, never exits on errors.
+// Smart Sync: 200ms command timer, ticks throttled, never exits on errors.
 bool busy = false; ulong lastRun = 0;
 int OnInit() {
    // Single instance: a live heartbeat from another chart means this copy must not compete for commands.
@@ -83,14 +83,16 @@ int OnInit() {
    goldSym = ResolveSymbol(CandleSymbol, "XAUUSD"); silverSym = ResolveSymbol(SilverSymbol, "XAGUSD");
    Print("SimpleBridge symbols: gold=", goldSym, " silver=", silverSym);
    trade.SetDeviationInPoints(50);
-   if (!EventSetTimer(1)) { Print("SimpleBridge: timer failed, retrying on ticks"); }
+   if (!EventSetMillisecondTimer(200)) {
+      if (!EventSetTimer(1)) Print("SimpleBridge: timer failed, retrying on ticks");
+   }
    SymbolSelect(goldSym, true); SymbolSelect(silverSym, true);
    WriteSnapshot();
    int mh = FileOpen("media_capable.txt", FILE_WRITE | FILE_TXT | FILE_COMMON);
    if (mh != INVALID_HANDLE) { FileWriteString(mh, "14"); FileClose(mh); }
    return INIT_SUCCEEDED; // never fail init: keeps the EA on the chart
 }
-void OnTick() { if (GetTickCount64() - lastRun >= 1000) OnTimer(); } // at most once per second
+void OnTick() { if (GetTickCount64() - lastRun >= 200) OnTimer(); } // at most once per 200ms
 void OnDeinit(const int r) { EventKillTimer(); if (isOwner && GlobalVariableCheck("MT5XDIAB_owner") && (long)GlobalVariableGet("MT5XDIAB_owner") == instanceId) GlobalVariableDel("MT5XDIAB_owner"); if (isOwner) FileDelete("media_capable.txt", FILE_COMMON); if (mediaChart > 0) ChartClose(mediaChart); Print("SimpleBridge removed, reason=", r); }
 
 string Get(string &keys[], string &vals[], string k) {
@@ -482,7 +484,7 @@ void OnTimer() {
       FileFindClose(hf); // close the search before touching files (Wine-safe)
    }
    for (int i = 0; i < ArraySize(names); i++) Handle(names[i]);
-   if (TimeLocal() - lastSnap >= 3) { WriteSnapshot(); lastSnap = TimeLocal(); }
+   if (TimeLocal() - lastSnap >= (PositionsTotal() > 0 ? 4 : 10)) { WriteSnapshot(); lastSnap = TimeLocal(); }
    if (TimeLocal() - lastCandles >= 10) { WriteCandles(); lastCandles = TimeLocal(); }
    // Orders, snapshot and candles have priority; media is bounded to one request/deal per tick.
    MediaDeals(); MediaCapture();
