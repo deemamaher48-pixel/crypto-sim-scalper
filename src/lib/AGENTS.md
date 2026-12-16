@@ -30,3 +30,7 @@
 - Telegram advisor is local, owner-only and rate-limited; explain broker context in plain Syrian Arabic, label estimates and uncertainty, and never change execution or imply guaranteed protection.
 
 - P8: the three runners manage stops only with chandelierStop (no partial closes, 4R targets) — see src/lib/brain/AGENTS.md. EA v18 adds final guards: stop-relative adverse slippage cap (25% of the stop, 2.50–6.00 gold / 0.05–0.15 silver), momentum_other_metal_open, and opposite_swing_unsecured for scalp/momentum; the cloud checks stay the first line, the EA the last.
+
+- P8 observation hooks never alter trading; server-only reports use owner-confirmed activation, ticket-matched ledger aggregates and separate holidays. Durable per-owner event claims suppress duplicate alerts; missing risk is excluded from R only.
+- Telegram identity (brand.ts: logo, divider, html escape): messages built with it are HTML and callers pass parse_mode; /p8report text stays tag-free, the panel button formats it — one escape path.
+- Telegram bulk-close buttons open an askclose confirmation; only closeall/silverclose queue, and push notifications carry no close button — prevents accidental closes.
