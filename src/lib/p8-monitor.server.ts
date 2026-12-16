@@ -69,11 +69,17 @@ export async function p8Report(db: any, now = new Date()): Promise<string> {
   const { data: report, error: re } = await db.rpc('p8_report_stats', { p_from: from, p_to: now.toISOString() });
   if (re) throw re;
   const r = report as { regular: P8Stats; holiday: P8Stats; groups: { strategy: string; side: string; stats: P8Stats }[]; rejections: { reason: string; count: number }[] };
-  return [`📊 P8 ┃ تقييم آخر 7 أيام (UTC)`, `${from.slice(0, 16)} → ${now.toISOString().slice(0, 16)}`,
-    `العينة العادية: ${statsLine(r.regular)}`,
-    ...(r.groups ?? []).map(g => `${g.strategy === 'all' ? 'كل المحركات' : g.strategy.toUpperCase()} · ${g.side === 'all' ? 'الاتجاهين' : g.side === 'long' ? 'شراء' : 'بيع'}: ${statsLine(g.stats)}`),
-    `فترة الأعياد 24/12–02/01 (منفصلة): ${statsLine(r.holiday)}`,
-    `R متاح لـ ${r.regular.r_count}/${r.regular.count}؛ المخاطرة المفقودة ما انحسبت صفر.`,
-    'المرفوضات:', ...(r.rejections?.length ? r.rejections.map(x => `${REJECTION_AR[x.reason] ?? x.reason}: ${x.count}`) : ['لا يوجد رفض مسجل بالفترة']),
-    'نتائج وسيط مؤكدة فقط؛ بدون صفقات يدوية أو أخبار أو تعديلات أرباح عرضية.'].join('\n');
+  const summary = (s: P8Stats): string => {
+    const n = Number(s.count);
+    const pf = Number(s.gross_loss) > 0 ? (Number(s.gross_win) / Number(s.gross_loss)).toFixed(2) : Number(s.gross_win) > 0 ? '∞ (بلا خسائر)' : '—';
+    const averageR = s.avg_r == null ? 'غير متاح' : Number(s.avg_r).toFixed(2);
+    return `• الصفقات المغلقة: ${n} · نسبة النجاح: ${n ? (Number(s.wins) / n * 100).toFixed(1) : '0'}%\n\n• الصافي: ${Number(s.net).toFixed(2)}$ · PF: ${pf} · متوسط R: ${averageR} (${Number(s.r_count)}/${n})`;
+  };
+  return ['📊 P8 ┃ تقييم الأداء (UTC)',
+    `الفترة: ${from.slice(0, 16).replace('T', ' ')} ← ${now.toISOString().slice(0, 16).replace('T', ' ')}`,
+    `🔹 العينة العادية:\n\n${summary(r.regular)}`,
+    ...(r.groups?.length ? [`تفصيل حسب المحرك والاتجاه:\n\n${r.groups.map(g => `• ${g.strategy === 'all' ? 'كل المحركات' : g.strategy.toUpperCase()} · ${g.side === 'all' ? 'الاتجاهين' : g.side === 'long' ? 'شراء' : 'بيع'}: ${statsLine(g.stats)}`).join('\n')}`] : []),
+    `🎄 فترة الأعياد (24/12 – 02/01 — منفصلة):\n\n${summary(r.holiday)}`,
+    `🚫 الإشارات المرفوضة:\n\n${r.rejections?.length ? r.rejections.map(x => `• ${REJECTION_AR[x.reason] ?? x.reason}: ${x.count}`).join('\n') : '• لا توجد إشارات مرفوضة خلال الفترة'}`,
+    'ℹ️ ملاحظة: تُحتسب الصفقات المغلقة المؤكدة من الوسيط فقط (الصفقات المفتوحة لا تُدرج حتى تُغلق)، ولا تُستبدل المخاطرة الناقصة بصفر؛ بدون صفقات يدوية أو أخبار.'].join('\n\n');
 }
