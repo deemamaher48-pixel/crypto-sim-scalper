@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { REJECTION_AR } from "@/lib/p8-monitor";
+import { BRAND, LINE, html } from "@/lib/brand";
 import { bridgeDb, rateLimit, verifyBridge, withRequestLog } from "@/lib/mt5-bridge.server";
 
 const Body = z
@@ -61,7 +62,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
               const side = c.action === "BUY" ? "🟢 شراء" : "🔴 بيع";
               const cm = String(c.comment ?? "");
               const kind = cm.startsWith("brain")
-                ? "🧠 MT5 X DIAB (تلقائي)"
+                ? "🧠 تلقائي"
                 : cm.startsWith("auto")
                   ? "🤖 تلقائي"
                   : "✋ يدوي";
@@ -73,24 +74,21 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                 .maybeSingle();
               const strat: Record<string, string> = { swing: "🏄 سوينغ H1", scalp: "⚡ سكالب M5", momentum: "🚀 انفجار M15", news: "📰 أخبار M1" };
               const rr = sg && Math.abs(sg.entry - sg.stop) > 0 ? (Math.abs(sg.target - sg.entry) / Math.abs(sg.entry - sg.stop)).toFixed(1) : null;
-              const why = sg?.why ? String(sg.why).split(" | ").filter(Boolean).map((w) => `• ${w}`).join("\n") : "";
-              const L = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈";
+              const why = sg?.why ? String(sg.why).split(" | ").filter(Boolean).map((w) => `• ${html(w)}`).join("\n") : "";
               const omsg = [
-                `◆ MT5 X DIAB ┃ ✅ تم فتح صفقة`,
-                L,
-                `${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"}  ·  ${side}  ·  📦 ${c.lot ?? "-"} لوت`,
-                ...(sg ? [`🧭 النظام: ${strat[sg.strategy] ?? sg.strategy}`] : []),
-                L,
-                `🎯 سعر التنفيذ: ${r.price ?? "-"}`,
-                ...(c.sl ? [`🛑 الستوب: ${c.sl}`] : []),
-                ...(c.tp ? [`🏁 الهدف: ${c.tp}${rr ? `  (${rr}R)` : ""}`] : []),
-                ...(why ? [L, "📋 سبب الدخول:", why] : []),
-                L,
-                `🎫 ${r.ticket || "-"}  ·  ${kind}`,
+                `${BRAND} ┃ ✅ تم فتح صفقة`,
+                LINE,
+                `<b>${html(name[c.symbol] ?? c.symbol ?? "🥇 ذهب")}</b> · ${side} · <code>${html(c.lot ?? "-")}</code> لوت`,
+                ...(sg ? [`🧭 ${html(strat[sg.strategy] ?? sg.strategy)}`] : []),
+                `🎯 التنفيذ <code>${html(r.price ?? "-")}</code>`,
+                ...(c.sl ? [`🛑 الستوب <code>${html(c.sl)}</code>`] : []),
+                ...(c.tp ? [`🏁 الهدف <code>${html(c.tp)}</code>${rr ? ` (<code>${rr}R</code>)` : ""}`] : []),
+                ...(why ? [`<blockquote><b>سبب الدخول</b>\n${why}</blockquote>`] : []),
+                `🎫 <code>${r.ticket || "-"}</code> · ${kind}`,
               ].join("\n");
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-                await notifyOwners(omsg);
+                await notifyOwners(omsg, "HTML");
                 // Never run paid inference on the execution acknowledgement path.
                 if (cm.startsWith("brain")) {
                   const { data: snapshot } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
@@ -98,7 +96,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                   if (snapshot?.payload?.connected && age >= 0 && age <= 60_000) {
                     const { advisorPositions, hasConflict } = await import("@/lib/brain/advisor");
                     if (hasConflict(advisorPositions(snapshot.payload.positions), c.symbol, c.action))
-                      await notifyOwners("💡 تنبيه تعارض: انفتحت صفقة بوت عكس صفقة قائمة على نفس المعدن. هذا مو حكم بخطأ الصفقة. افتح 📂 الصفقات ثم 💡 رأي المستشار للتحليل؛ ما تغيّر أي أمر تداول.");
+                      await notifyOwners(`${BRAND} ┃ 💡 تنبيه تعارض\n${LINE}\n<blockquote>انفتحت صفقة بوت عكس صفقة قائمة على نفس المعدن. هذا ليس حكماً بخطأ الصفقة.</blockquote>افتح 📂 الصفقات ثم 💡 المستشار للتحليل؛ لم يتغيّر أي أمر تداول.`, "HTML");
                   }
                 }
               } catch (e) {
@@ -116,7 +114,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                 SELL: "فتح بيع",
                 CLOSE: "الإغلاق",
                 CLOSE_PARTIAL: "الإغلاق الجزئي",
-                BREAKEVEN: "التأمين",
+                BREAKEVEN: "حماية الستوب",
               };
               const rejectionReason = String(r.error ?? "").split(" ")[0] ?? "";
               // Existing failure alert remains the single Telegram notice; this sink is isolated.
@@ -136,10 +134,16 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                 r.error === "ea_not_running"
                   ? "الميتاتريدر فاصل أو الإكسبيرت واقف على الـ VPS — لازم إعادة تشغيل"
                   : (REJECTION_AR[rejectionReason] ?? r.error ?? "غير معروف");
-              const msg = `◆ MT5 X DIAB ┃ 🚨 أمر ما تنفّذ\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n⚠️ ${name[c.action] ?? c.action} · ${c.symbol}${c.lot ? ` ┃ 📦 ${c.lot}` : ""}\n🎫 ${c.ticket || "-"}\n💬 السبب: ${why}`;
+              const msg = [
+                `${BRAND} ┃ 🚨 أمر لم يُنفّذ`,
+                LINE,
+                `⚠️ <b>${html(name[c.action] ?? c.action)}</b> · ${html(c.symbol)}${c.lot ? ` · <code>${html(c.lot)}</code> لوت` : ""}`,
+                `🎫 <code>${html(c.ticket || "-")}</code>`,
+                `<blockquote><b>السبب:</b> ${html(why)}</blockquote>`,
+              ].join("\n");
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
-                await notifyOwners(msg);
+                await notifyOwners(msg, "HTML");
               } catch (e) {
                 console.error("notify", e);
               }

@@ -71,7 +71,7 @@ export async function mediaPanel(
   return {
     parse_mode: "HTML" as const,
     text: [
-      "🎬 <b>MT5 X DIAB ┃ مركز الوسائط</b>",
+      "◆ <b>MT5 X DIAB</b> ┃ 🎬 مركز الوسائط",
       "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
       `التوثيق التلقائي: <b>${s.enabled ? "🟢 مفعّل" : "⏸ متوقف"}</b>`,
       `📸 صور وبطاقات: ${live && cap.renderer ? "🟢 جاهزة" : "⚠️ بحاجة تجهيز الريلي"}`,
@@ -86,7 +86,7 @@ export async function mediaPanel(
               `${j.symbol === "XAUUSD" ? "🥇" : "🥈"} ${MEDIA_EVENTS[j.event] ?? "صورة"} · ${status[j.status] ?? j.status}${j.result ? `\n<i>${esc(j.result).slice(0, 160)}</i>` : ""}`,
           )
         : ["لا يوجد توثيق بعد"]),
-      ...(note ? ["┈┈┈┈┈┈┈┈┈┈┈┈┈┈", esc(note)] : []),
+      ...(note ? [`<blockquote>${esc(note)}</blockquote>`] : []),
     ].join("\n"),
     kb: [
       [

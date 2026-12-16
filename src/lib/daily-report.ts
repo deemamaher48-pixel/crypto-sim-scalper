@@ -1,4 +1,5 @@
-// Pure nightly Telegram summary of today's MT5 trades (bot vs manual, wins/losses, net, best/worst reasons).
+import { BRAND, LINE, html } from "./brand";
+// Pure nightly Telegram (HTML) summary of today's MT5 trades (bot vs manual, wins/losses, net, best/worst reasons).
 export type ReportTrade = {
   side: "long" | "short";
   pnl: number;
@@ -9,7 +10,7 @@ export type ReportTrade = {
 };
 
 const ENTRY: Record<string, string> = { fvg: "SMC + ICT · FVG", ob: "SMC + ICT · Order Block" };
-const EXIT: Record<string, string> = { BREAKEVEN: "وقف التعادل", CLOSE_PARTIAL: "إغلاق جزئي +1R" };
+const EXIT: Record<string, string> = { BREAKEVEN: "حماية شاندلير" };
 
 export function entryReason(comment: string): string {
   const tag = comment.split(" ")[1] ?? "";
@@ -82,43 +83,33 @@ export function dailyReport(
     losses = bot.filter((t) => t.pnl < 0);
   const rate = bot.length ? Math.round((wins.length / bot.length) * 100) : 0;
   const sum = (a: ReportTrade[]) => +a.reduce((s, t) => s + t.pnl, 0).toFixed(2);
-  const sign = (n: number) => `${n >= 0 ? "🟢 +" : "🔴 "}${n.toFixed(2)}$`;
   const net = sum(trades);
   const pct = net != null && startBal ? ` (${((net / startBal) * 100).toFixed(2)}%)` : "";
   const best = bot.length ? bot.reduce((a, b) => (b.pnl > a.pnl ? b : a)) : null;
   const worst = bot.length ? bot.reduce((a, b) => (b.pnl < a.pnl ? b : a)) : null;
   const manual = trades.length - bot.length;
+  const usd = (n: number) =>
+    `${n >= 0 ? "🟢" : "🔴"} <code>${n >= 0 ? "+" : ""}${n.toFixed(2)}$</code>`;
   const lines = [
-    "◈ MT5 X DIAB ┃ حصيلة الذهب والفضة اليومية",
-    "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
-    startBal != null ? `🏦 رصيد البداية: ${startBal.toFixed(2)}$` : "🏦 الرصيد غير متوفر",
-    endBal != null ? `🏁 رصيد النهاية: ${endBal.toFixed(2)}$` : "",
-    "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
-    `🟢 إجمالي الربح: +${sum(wins).toFixed(2)}$`,
-    `🔴 إجمالي الخسارة: ${sum(losses).toFixed(2)}$`,
-    `💰 صافي البوت: ${sign(sum(bot))}`,
-    net != null ? `💼 صافي الصفقات المؤكدة: ${sign(net)}${pct}` : "",
-    "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
-    `🤖 صفقات البوت: ${bot.length}`,
-    `✅ رابحة: ${wins.length}`,
-    `❌ خاسرة: ${losses.length}`,
-    `🎯 نسبة النجاح: ${rate}%`,
-    "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
-    `🧠 MT5 X DIAB: ${bot.length} صفقة ${sign(sum(bot))}`,
-    manual ? `✋ صفقات يدوية: ${manual} (خارج التقييم)` : "",
-    best ? "┈┈┈┈┈┈┈┈┈┈┈┈┈┈" : "",
-    best ? `🏆 أفضل صفقة: ${sign(best.pnl)}` : "",
-    best ? `📝 السبب: ${tradeReason(best)}` : "",
-    worst ? `⚠️ أسوأ صفقة: ${sign(worst.pnl)}` : "",
-    worst ? `📝 السبب: ${tradeReason(worst)}` : "",
-    "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
+    `${BRAND} ┃ 🌙 الحصيلة اليومية`,
+    LINE,
+    startBal != null ? `🏦 رصيد البداية <code>${startBal.toFixed(2)}$</code>` : "",
+    endBal != null ? `🏁 رصيد النهاية <code>${endBal.toFixed(2)}$</code>` : "🏦 الرصيد غير متوفر",
+    LINE,
+    `🤖 صفقات البوت <code>${bot.length}</code> · ✅ <code>${wins.length}</code> · ❌ <code>${losses.length}</code> · نجاح <code>${rate}%</code>`,
+    `الربح <code>+${sum(wins).toFixed(2)}$</code> · الخسارة <code>${sum(losses).toFixed(2)}$</code>`,
+    `💰 صافي البوت ${usd(sum(bot))}`,
+    net != null && manual ? `💼 صافي كل الصفقات المؤكدة ${usd(net)}${pct}` : "",
+    manual ? `✋ صفقات يدوية <code>${manual}</code> (خارج التقييم)` : "",
+    best ? LINE : "",
+    best ? `🏆 الأفضل ${usd(best.pnl)}\n<blockquote>${html(tradeReason(best))}</blockquote>` : "",
+    worst && worst !== best
+      ? `⚠️ الأسوأ ${usd(worst.pnl)}\n<blockquote>${html(tradeReason(worst))}</blockquote>`
+      : "",
+    LINE,
     !bot.length
-      ? "😴 ما في صفقات تلقائية اليوم — السوق ما أعطى إشارة مكتملة."
-      : rate >= 55
-        ? "✅ حصيلة نتائج MT5 المؤكدة؛ الأداء السابق لا يضمن النتائج المقبلة."
-        : losses.length >= 3
-          ? "💡 يوم متذبذب: خسائر متكررة — حد الخسارة اليومي ملغي؛ الحماية الأسبوعية والستوبات باقية."
-          : "📊 نقيّم النتائج الفعلية بدون تقديرات.",
+      ? "<i>لا صفقات تلقائية اليوم — السوق لم يعطِ إشارة مكتملة.</i>"
+      : "<i>نتائج MT5 المؤكدة فقط؛ الأداء السابق لا يضمن النتائج المقبلة.</i>",
   ];
   return lines.filter(Boolean).join("\n");
 }

@@ -13,14 +13,14 @@ const overview = (fn: () => ReturnType<typeof getMt5Overview>) =>
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "MT5 X DIAB — لوحة الذهب والفضة SMC" },
+      { title: "MT5 X DIAB ┃ P8 — لوحة الذهب والفضة" },
       {
         name: "description",
         content:
-          "لوحة الذهب XAUUSD والفضة XAGUSD باستراتيجية SMC: الحساب، الصفقات المفتوحة، وإشارات كسر الهيكل.",
+          "لوحة MT5 X DIAB بنسخة P8: الحساب، الصفقات المفتوحة، وحالة محركات الذهب والفضة.",
       },
-      { property: "og:title", content: "MT5 X DIAB — لوحة الذهب والفضة SMC" },
-      { property: "og:description", content: "متابعة الذهب والفضة باستراتيجية SMC على MT5." },
+      { property: "og:title", content: "MT5 X DIAB ┃ P8 — لوحة الذهب والفضة" },
+      { property: "og:description", content: "متابعة محركات الذهب والفضة بنسخة P8 على MT5." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -32,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 const money = (n: number | null) => (n == null ? "—" : `${n.toFixed(2)}$`);
 const MODE: Record<string, string> = {
   live: "🟢 تداول حي",
-  shadow: "👁️ مراقبة بس",
+  shadow: "👁️ مراقبة فقط",
   off: "⏸️ مطفي",
 };
 const OUT: Record<string, string> = { win: "✅ هدف", loss: "❌ ستوب", closed: "انسكرت" };
@@ -67,6 +67,20 @@ function Dashboard() {
   }
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-xl font-bold">
+          <span className="text-primary">◆</span> MT5 X DIAB
+        </h1>
+        <span className="num rounded border border-primary/40 px-2 py-0.5 text-xs text-primary">
+          P8 v18.1
+        </span>
+        <span
+          className={`ms-auto flex items-center gap-2 text-sm ${data.connected && data.candlesOk ? "text-bull" : "text-bear"}`}
+        >
+          <span className="h-2 w-2 rounded-full bg-current" />
+          {data.connected ? (data.candlesOk ? "متصل" : "الشموع واقفة") : "غير متصل"}
+        </span>
+      </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card
           label="الاتصال"
@@ -84,12 +98,15 @@ function Dashboard() {
 
       {data.control && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3 text-sm">
-          <span className="font-semibold">🥇 الذهب · 🥈 الفضة · SMC + ICT</span>
+          <span className="font-semibold">
+            <span className="text-gold">🥇 الذهب</span> ·{" "}
+            <span className="text-silver">🥈 الفضة</span>
+          </span>
           <span>
             {data.control.stop ? "⏸️ متوقف" : (MODE[data.control.mode] ?? data.control.mode)}
           </span>
           <span className="text-muted-foreground">
-            سبريد {data.spread == null ? "—" : data.spread.toFixed(2)}
+            سبريد <span className="num">{data.spread == null ? "—" : data.spread.toFixed(2)}</span>
           </span>
           <Button
             size="sm"
@@ -110,7 +127,8 @@ function Dashboard() {
             onClick={() => toggleMetal("XAUUSD", !data.control?.gold)}
           >
             {" "}
-            <Power className="h-4 w-4" /> الذهب · {data.control.gold ? "مفعّل" : "متوقف"}
+            <Power className="h-4 w-4" /> <span className="text-gold">الذهب</span> ·{" "}
+            {data.control.gold ? "مفعّل" : "متوقف"}
           </Button>
           <Button
             size="sm"
@@ -118,12 +136,13 @@ function Dashboard() {
             onClick={() => toggleMetal("XAGUSD", !data.control?.silver)}
           >
             {" "}
-            <Power className="h-4 w-4" /> الفضة · {data.control.silver ? "مفعّلة" : "متوقفة"} · 0.01
+            <Power className="h-4 w-4" /> <span className="text-silver">الفضة</span> ·{" "}
+            {data.control.silver ? "مفعّلة" : "متوقفة"}
           </Button>
         </section>
       )}
       <section className="border-y py-4 text-sm" aria-label="حالة البوت">
-        <h2 className="mb-2 font-semibold">حالة محرك SMC + ICT</h2>
+        <h2 className="mb-2 font-semibold text-gold">🥇 الذهب · حالة المحرك</h2>
         {data.trading.blockers.length ? (
           <ul className="space-y-1 text-destructive">
             {data.trading.blockers.map((reason) => (
@@ -131,7 +150,7 @@ function Dashboard() {
             ))}
           </ul>
         ) : (
-          <p className="text-primary">🟢 {data.trading.status}</p>
+          <p className="text-bull">🟢 {data.trading.status}</p>
         )}
         <p className="mt-2 text-muted-foreground">
           آخر فحص:{" "}
@@ -140,10 +159,10 @@ function Dashboard() {
             : "بانتظار أول فحص"}
         </p>
         <div className="mt-3 flex flex-wrap gap-4">
-          <span>رصيد البداية: {money(data.trading.startingBalance)}</span>
-          <span>صافي المرحلة: {money(data.trading.totalPnl)}</span>
-          <span>اليوم: {money(data.trading.todayPnl)}</span>
-          <span>الأسبوع: {money(data.trading.weekPnl)}</span>
+          <Stat label="رصيد البداية" value={data.trading.startingBalance} plain />
+          <Stat label="صافي المرحلة" value={data.trading.totalPnl} />
+          <Stat label="اليوم" value={data.trading.todayPnl} />
+          <Stat label="الأسبوع" value={data.trading.weekPnl} />
         </div>
         <p className="mt-1 text-muted-foreground">
           النتائج من صفقات MT5 المؤكدة منذ البداية الجديدة؛ الإيداعات والصفقات القديمة خارج الحسبة.
@@ -151,7 +170,7 @@ function Dashboard() {
       </section>
 
       <section className="border-y py-4 text-sm" aria-label="حالة الفضة">
-        <h2 className="mb-2 font-semibold">🥈 الفضة XAGUSD.INZO · لوت 0.01</h2>
+        <h2 className="mb-2 font-semibold text-silver">🥈 الفضة · حالة المحرك</h2>
         {data.silver.blockers.length ? (
           <ul className="space-y-1 text-destructive">
             {data.silver.blockers.map((reason) => (
@@ -159,21 +178,25 @@ function Dashboard() {
             ))}
           </ul>
         ) : (
-          <p className="text-primary">🟢 {data.silver.status}</p>
+          <p className="text-bull">🟢 {data.silver.status}</p>
         )}
       </section>
       <section className="rounded-lg border bg-card p-3 text-sm">
-        <h2 className="mb-2 font-semibold">قواعد الاستراتيجية</h2>
+        <h2 className="mb-2 flex items-center gap-2 font-semibold">
+          قواعد الاستراتيجية
+          <span className="num rounded border border-primary/40 px-1.5 text-xs text-primary">
+            P8 v18.1
+          </span>
+        </h2>
         <ul className="grid gap-1 text-muted-foreground md:grid-cols-2">
-          <li>📐 الاتجاه من 4 ساعات — مع الاتجاه بس</li>
-          <li>💥 كسر هيكل على الساعة أولاً</li>
-          <li>🧱 دخول عند إعادة اختبار FVG أو Order Block</li>
-          <li>📅 حتى 3 فرص لكل رمز باليوم عند تحقق تقييم SMC + ICT</li>
-          <li>📦 مخاطرة 1.5% · هدف 2R أو أكتر</li>
-          <li>
-            🏄 عند +1R: سكّر 50% إذا سمح اللوت والوقف للتعادل · بعد +1.5R: ملاحقة قمم/قيعان 1H
-          </li>
-          <li>🛡️ حد خسارة 3% يومي / 6% أسبوعي</li>
+          <li>🛡️ شاندلير موحّد: لا تحريك للستوب قبل +1R، بعدها قفل الدخول وتريل 1.5× ATR — تشديد فقط</li>
+          <li>🎯 هدف 4R لكل المحركات · بدون إغلاق جزئي</li>
+          <li>🏛 سوينغ 1H: اتجاه 4H · إعادة اختبار FVG أو Order Block · مخاطرة 1.5% · حتى 3 لكل معدن يومياً</li>
+          <li>⚡ سكالب M5: ذهب فقط · لوت حتى 0.02 · سقف مخاطرة 20$ · صفقتان يومياً</li>
+          <li>🚀 انفجار M15: صفقة واحدة مفتوحة عبر المعدنين · سقف مخاطرة 20$</li>
+          <li>🧷 حارس انزلاق: 25% من مسافة الستوب مقارنةً بالسعر المخطط</li>
+          <li>📰 حماية الأخبار: تجميد الدخول قبل 20 دقيقة · إغلاق صفقات البوت قبل 5 دقائق</li>
+          <li>♾️ حدّا الخسارة اليومي والأسبوعي ملغيان — الحماية بالستوب لكل صفقة</li>
         </ul>
       </section>
 
@@ -185,17 +208,19 @@ function Dashboard() {
         <h2 className="mb-2 font-semibold">الصفقات المفتوحة</h2>
         {data.positions.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            لا يوجد — البوت ناطر كسر هيكل وإعادة اختبار
+            لا يوجد — المحركات بانتظار إشارة مكتملة
           </p>
         ) : (
           <ul className="space-y-1 text-sm">
             {data.positions.map((p) => (
               <li key={p.ticket} className="flex flex-wrap justify-between gap-2">
                 <span>
-                  {p.symbol} · {p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} {p.volume} @ {p.price} · 🛑{" "}
-                  {p.sl || "—"} · 🎯 {p.tp || "—"}
+                  {p.symbol} · {p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"}{" "}
+                  <span className="num">{p.volume}</span> @ <span className="num">{p.price}</span> · 🛑{" "}
+                  <span className="num">{p.sl || "—"}</span> · 🎯{" "}
+                  <span className="num">{p.tp || "—"}</span>
                 </span>
-                <span className={p.profit >= 0 ? "text-primary" : "text-destructive"}>
+                <span className={`num ${p.profit >= 0 ? "text-bull" : "text-bear"}`}>
                   {p.profit >= 0 ? "+" : ""}
                   {p.profit.toFixed(2)}$
                 </span>
@@ -206,17 +231,18 @@ function Dashboard() {
       </section>
 
       <section className="rounded-lg border bg-card p-3">
-        <h2 className="mb-2 font-semibold">آخر إشارات SMC</h2>
+        <h2 className="mb-2 font-semibold">آخر الإشارات</h2>
         {data.signals.length === 0 ? (
-          <p className="text-sm text-muted-foreground">لسا ما في إشارات</p>
+          <p className="text-sm text-muted-foreground">لا إشارات بعد</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {data.signals.map((s) => (
               <li key={s.id} className="flex flex-wrap justify-between gap-2">
                 <span>
                   {s.symbol} · {s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ·{" "}
-                  {s.type === "fvg" ? "FVG" : "Order Block"} · {s.entry} → 🎯 {s.target} · 🛑{" "}
-                  {s.stop}
+                  {s.type === "fvg" ? "FVG" : "Order Block"} ·{" "}
+                  <span className="num">{s.entry}</span> → 🎯 <span className="num">{s.target}</span>{" "}
+                  · 🛑 <span className="num">{s.stop}</span>
                 </span>
                 <span className="text-muted-foreground">
                   {s.outcome ? (OUT[s.outcome] ?? s.outcome) : "⏳ مفتوحة"} ·{" "}
@@ -236,12 +262,21 @@ function Dashboard() {
   );
 }
 
+function Stat({ label, value, plain }: { label: string; value: number | null; plain?: boolean }) {
+  const tone = plain || value == null || value === 0 ? "" : value > 0 ? "text-bull" : "text-bear";
+  return (
+    <span>
+      {label}: <span className={`num ${tone}`}>{money(value)}</span>
+    </span>
+  );
+}
+
 function Card({ label, value, tone }: { label: string; value: string; tone?: "up" | "down" }) {
   return (
     <div className="rounded-lg border bg-card p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div
-        className={`text-lg font-bold ${tone === "up" ? "text-primary" : tone === "down" ? "text-destructive" : ""}`}
+        className={`num text-right text-lg font-bold ${tone === "up" ? "text-bull" : tone === "down" ? "text-bear" : ""}`}
       >
         {value}
       </div>

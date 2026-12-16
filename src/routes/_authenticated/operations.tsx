@@ -11,9 +11,9 @@ const overview = (fn: () => ReturnType<typeof getMt5Overview>) =>
 export const Route = createFileRoute("/_authenticated/operations")({
   head: () => ({
     meta: [
-      { title: "سجل العمليات — MT5 X DIAB" },
+      { title: "سجل العمليات — MT5 X DIAB ┃ P8" },
       { name: "description", content: "سجل آخر أوامر الذهب والفضة وحالة تنفيذها على MT5." },
-      { property: "og:title", content: "سجل العمليات — MT5 X DIAB" },
+      { property: "og:title", content: "سجل العمليات — MT5 X DIAB ┃ P8" },
       { property: "og:description", content: "متابعة أوامر البوت والأوامر اليدوية وحالة تنفيذها." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -28,7 +28,7 @@ const ACTION: Record<string, string> = {
   SELL: "بيع",
   CLOSE: "إغلاق",
   CLOSE_PARTIAL: "إغلاق جزئي",
-  BREAKEVEN: "تعادل / ملاحقة",
+  BREAKEVEN: "حماية شاندلير",
 };
 const STATUS: Record<string, string> = {
   executed: "تنفّذ",
@@ -50,7 +50,7 @@ function Operations() {
           <h1 className="flex items-center gap-2 text-xl font-semibold">
             <History className="h-5 w-5" /> سجل العمليات
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">آخر 15 أمر · الذهب والفضة</p>
+          <p className="mt-1 text-sm text-muted-foreground">MT5 X DIAB ┃ P8 · آخر 15 أمر · الذهب والفضة</p>
         </div>
         <Button asChild variant="outline" size="sm">
           <Link to="/dashboard">
@@ -77,7 +77,7 @@ function Operations() {
             <tbody>
               {data.commands.map((c) => (
                 <tr key={c.id} className="border-b border-border hover:bg-muted/40">
-                  <td className="px-3 py-3">
+                  <td className="num px-3 py-3">
                     {new Date(c.at).toLocaleString("ar", {
                       month: "2-digit",
                       day: "2-digit",
@@ -90,7 +90,7 @@ function Operations() {
                     {c.symbol === "XAGUSD" ? "🥈" : "🥇"} {c.symbol}
                   </td>
                   <td className="px-3 py-3">{ACTION[c.action] ?? c.action}</td>
-                  <td className="px-3 py-3">{c.lot ?? "—"}</td>
+                  <td className="num px-3 py-3">{c.lot ?? "—"}</td>
                   <td className="px-3 py-3 text-muted-foreground">{c.auto ? "بوت" : "يدوي"}</td>
                   <td
                     className={`px-3 py-3 ${c.status === "failed" ? "text-destructive" : c.status === "executed" ? "text-primary" : "text-muted-foreground"}`}

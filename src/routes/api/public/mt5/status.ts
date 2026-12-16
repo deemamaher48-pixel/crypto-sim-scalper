@@ -78,7 +78,7 @@ export const Route = createFileRoute("/api/public/mt5/status")({
             const msgs = closedTrades(botPrev as any, parsed.data as any);
             for (const m of msgs) {
               try {
-                await notifyOwners(m);
+                await notifyOwners(m, "HTML");
               } catch (e) {
                 console.error("close notify", e);
               }

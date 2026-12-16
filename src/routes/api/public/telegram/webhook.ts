@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createHash, timingSafeEqual } from "crypto";
 import { parseBrokerCandles } from "@/lib/broker-candles";
-import { HTF } from "@/lib/brain/htf";
+import { BRAND, LINE as L, html } from "@/lib/brand";
 
 function syncEnv() {
   const g = (globalThis as unknown as { __env__?: Record<string, unknown> }).__env__;
@@ -66,7 +66,7 @@ async function handle(u: any) {
     if (first)
       await T.tg("sendMessage", {
         chat_id: chatId,
-        text: "⛔ MT5 X DIAB\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nهذا النظام خاص ومغلق.\nسيتم حظرك من النظام مؤقتاً.",
+        text: "◆ MT5 X DIAB\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n⛔ هذا النظام خاص ومغلق.\nسيتم حظرك من النظام مؤقتاً.",
       });
     return;
   }
@@ -103,7 +103,7 @@ async function handle(u: any) {
     }
     // Persistent bottom button: one tap = quick system health check.
     const kbd = { keyboard: [[{ text: CHECK_BTN }]], resize_keyboard: true, is_persistent: true };
-    await T.tg("sendMessage", { chat_id: chatId, text: await healthText(db), reply_markup: kbd });
+    await T.tg("sendMessage", { chat_id: chatId, text: await healthText(db), parse_mode: "HTML", reply_markup: kbd });
     if (raw.includes("فحص النظام")) return;
     return show(await M.mt5Panel());
   }
@@ -117,9 +117,10 @@ async function handle(u: any) {
       d === "mt5:health"
         ? {
             text: await healthText(db),
+            parse_mode: "HTML" as const,
             kb: [
               [
-                { text: "🔃 تحديث", style: "primary", callback_data: "mt5:health" },
+                { text: "🔄 تحديث", style: "primary", callback_data: "mt5:health" },
                 { text: "🏠 اللوحة", callback_data: "mt5" },
               ],
             ],
@@ -134,7 +135,6 @@ async function handle(u: any) {
 }
 
 const CHECK_BTN = "📡 فحص النظام";
-const L = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈";
 
 async function healthText(db: any): Promise<string> {
   const { tradingState } = await import("@/lib/trading-session.server");
@@ -184,7 +184,7 @@ async function healthText(db: any): Promise<string> {
       (f) =>
         `${f === "4h" ? "4H" : f === "1h" ? "1H" : f === "5m" ? "5M" : "15M"} ${parseBrokerCandles(p, f, Date.now(), 180_000) ? "✅" : "⚠️"}`,
     )
-    .join(" ┃ ");
+    .join(" · ");
   const mode = c?.emergency_stop
     ? "⏸️ متوقف (طوارئ)"
     : c?.brain_mode === "live"
@@ -194,27 +194,28 @@ async function healthText(db: any): Promise<string> {
         : "👁️ مراقبة بس";
   const last = sig?.[0];
   const lastLine = last
-    ? `${last.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${last.type === "fvg" ? "🕳️ FVG" : "🧱 Order Block"} ┃ قبل ${Math.round((Date.now() - Date.parse(last.created_at)) / 60000)} د`
-    : "لسا ما في إشارات";
+    ? `${last.side === "long" ? "🟢 شراء" : "🔴 بيع"} · ${last.type === "fvg" ? "FVG" : "Order Block"} · قبل ${Math.round((Date.now() - Date.parse(last.created_at)) / 60000)} د`
+    : "لا إشارات بعد";
   const spread = typeof p.spread === "number" ? p.spread : null;
+  const ready = (x: { blockers: string[]; statusText: string }) =>
+    x.blockers.length ? x.blockers.map((b) => `⛔ ${html(b)}`).join("\n") : `🟢 ${html(x.statusText)}`;
   return [
-    "📡 MT5 X DIAB ┃ تشخيص التشغيل",
-    L,
-    session.blockers.length ? `⛔ ${session.blockers.join("\n⛔ ")}` : `🟢 ${session.statusText}`,
+    `${BRAND} ┃ 📡 فحص النظام`,
     L,
     live
-      ? `🟢 الميتاتريدر متصل ┃ قبل ${age} ث`
-      : `🚨 الميتاتريدر فاصل${age != null ? ` ┃ آخر نبض قبل ${age} ث` : ""}`,
-    cAge != null && cAge < 180 ? `🕯️ الشموع واصلة ┃ قبل ${cAge} ث` : "⚠️ الشموع ما عم توصل",
-    `📊 الفريمات: ${frames}`,
-    `🧠 العقل: ${mode}`,
+      ? `🟢 MT5 متصل · قبل <code>${age}</code> ث`
+      : `🚨 MT5 فاصل${age != null ? ` · آخر نبض قبل <code>${age}</code> ث` : ""}`,
+    cAge != null && cAge < 180 ? `🕯️ الشموع واصلة · قبل <code>${cAge}</code> ث` : "⚠️ الشموع غير واصلة",
+    `📊 ${frames}`,
+    `🧠 العقل: <b>${mode}</b>`,
     L,
-    `${c?.gold_enabled !== false && !c?.emergency_stop ? "🟢" : "🔴"} 🥇 الذهب XAUUSD ┃ سبريد ${spread != null ? spread.toFixed(2) : "—"}`,
-    `🥈 الفضة XAGUSD · لوت 0.01\n${silver.blockers.length ? silver.blockers.join("\n") : silver.statusText}`,
-    `📅 صفقة اليوم: ${Math.min(today?.length ?? 0, HTF.maxPerDay)}/${HTF.maxPerDay} ┃ 📂 مفتوح: ${pos}`,
-    `💰 الرصيد: ${p.balance != null ? Number(p.balance).toFixed(2) + "$" : "—"}`,
+    `🥇 <b>الذهب</b> · سبريد <code>${spread != null ? spread.toFixed(2) : "—"}</code>`,
+    ready(session),
+    `🥈 <b>الفضة</b>`,
+    ready(silver),
     L,
-    "🧭 SMC + ICT: اتجاه الفريم الكبير · مناطق FVG / OB · سحب سيولة + MSS",
+    `📅 إشارات الذهب اليوم <code>${today?.length ?? 0}</code> · 📂 مفتوح <code>${pos}</code>`,
+    `💼 الرصيد <code>${p.balance != null ? Number(p.balance).toFixed(2) + "$" : "—"}</code>`,
     `⚡ آخر إشارة: ${lastLine}`,
   ].join("\n");
 }

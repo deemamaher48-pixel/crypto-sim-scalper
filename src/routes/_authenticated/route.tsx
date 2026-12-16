@@ -30,10 +30,13 @@ function Shell() {
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4">
-          <Link to="/dashboard" className="text-lg font-bold">
-            MT5 X DIAB<span className="text-primary">.</span>
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 sm:gap-5">
+          <Link to="/dashboard" className="shrink-0 text-lg font-bold">
+            <span className="text-primary">◆</span> MT5 X DIAB
           </Link>
+          <span className="num rounded border border-primary/40 px-2 py-0.5 text-xs text-primary">
+            P8 v18.1
+          </span>
           <nav className="flex gap-1">
             {nav.map((n) => (
               <Link
@@ -49,8 +52,8 @@ function Shell() {
               </Link>
             ))}
           </nav>
-          <span className="ms-auto rounded border border-primary/40 px-2 py-0.5 text-xs text-primary">MT5 LIVE</span>
-          <button onClick={signOut} className="text-muted-foreground hover:text-foreground" aria-label="تسجيل الخروج">
+          <span className="ms-auto hidden text-xs tracking-widest text-muted-foreground sm:inline">PRIVATE QUANT TERMINAL</span>
+          <button onClick={signOut} className="ms-auto text-muted-foreground hover:text-foreground sm:ms-0" aria-label="تسجيل الخروج">
             <LogOut className="h-4 w-4" />
           </button>
         </div>

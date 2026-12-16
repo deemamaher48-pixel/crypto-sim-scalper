@@ -7,3 +7,5 @@
 - [x] Published monitoring route on Lovable confirmed (unauthenticated POST correctly returns 401)
 - [ ] GitHub synchronization/Cloudflare: main still 602efd1 and new worker route returns 404; waits for platform Git sync and the existing main-branch deploy action
 - [x] Reconnect GitHub API and Cloudflare API after workspace move
+- [x] P8 v18.1 identity pass: Telegram panels/alerts/advisor/reports and web dashboard texts, masculine wording, close confirmation (presentation only)
+- [ ] Reconnect GitHub API and Cloudflare API after the latest workspace move, then confirm sync/deploy

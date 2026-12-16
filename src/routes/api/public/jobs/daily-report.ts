@@ -44,7 +44,7 @@ export const Route = createFileRoute("/api/public/jobs/daily-report")({
         const { trades, start } = buildReportTrades(cmds, deals, end);
         const { notifyOwners } = await import("@/lib/mt5-telegram.server");
         const report = dailyReport(trades, start, end);
-        await notifyOwners(report + "\n✅ نتائج MT5 المؤكدة منذ البداية الجديدة");
+        await notifyOwners(report, "HTML");
         return Response.json({ ok: true, trades: trades.length });
       },
     },

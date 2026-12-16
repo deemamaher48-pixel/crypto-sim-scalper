@@ -110,6 +110,16 @@ describe("Telegram controls (gold only)", () => {
     expect(state.commands.map((c) => c.symbol)).toEqual(["XAGUSD"]);
     expect(state.commands[0]?.action).toBe("CLOSE");
   });
+  it("close buttons ask for confirmation first and queue nothing", async () => {
+    const gold = await mt5Action("askclose:XAUUSD");
+    const silver = await mt5Action("askclose:XAGUSD");
+    expect(state.commands).toHaveLength(0);
+    expect(gold.kb[0]?.[0]?.callback_data).toBe("mt5:closeall");
+    expect(silver.kb[0]?.[0]?.callback_data).toBe("mt5:silverclose");
+    expect(gold.kb[0]?.[1]?.callback_data).toBe("mt5:positions");
+    await mt5Action("askclose:EURUSD");
+    expect(state.commands).toHaveLength(0);
+  });
   it("retired manual entry buttons never queue trades", async () => {
     await mt5Action("buy");
     await mt5Action("sell");

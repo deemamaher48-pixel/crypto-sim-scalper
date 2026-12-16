@@ -16,13 +16,13 @@ describe("news calendar freshness", () => {
     expect(await newsCalendar(NOW + 30 * 60_000)).toHaveLength(1);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-  it("never reuses a snapshot six hours old", async () => {
+  it("reuses a same-week snapshot six hours old during a feed outage", async () => {
     vi.resetModules();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(feed))).mockRejectedValue(new Error("offline")));
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { newsCalendar } = await import("./news-calendar.server");
     expect(await newsCalendar(NOW)).toHaveLength(1);
-    expect(await newsCalendar(NOW + 6 * 60 * 60_000)).toBeNull();
+    expect(await newsCalendar(NOW + 6 * 60 * 60_000)).toHaveLength(1);
   });
   it("does not fetch during Saturday or Sunday before 20 UTC, and resumes at 20 UTC", async () => {
     vi.resetModules();

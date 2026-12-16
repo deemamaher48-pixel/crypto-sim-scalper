@@ -49,3 +49,5 @@
 - Entry planned price travels via ptsTag/parsePts and relay planned_entry as candle Bid; EA compares fresh Bid for both sides with its stop-relative cap, while BUY execution uses Ask and spread is guarded separately — avoids counting spread as adverse movement.
 
 - P8 observation hooks never alter trading; server-only reports use owner-confirmed activation, ticket-matched ledger aggregates and separate holidays. Durable per-owner event claims suppress duplicate alerts; missing risk is excluded from R only.
+- Telegram identity lives in src/lib/brand.ts (logo, divider, html escape): owner messages built with it are HTML and callers pass parse_mode; plain /p8report text stays tag-free and the panel button formats it — one escape path avoids broken messages.
+- Telegram bulk-close buttons open an askclose confirmation; closeall/silverclose stay the only queuing callbacks and push notifications carry no close button — prevents accidental closes.

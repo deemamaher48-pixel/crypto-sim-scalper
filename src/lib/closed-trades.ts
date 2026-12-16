@@ -1,4 +1,4 @@
-// Pure: detect positions that disappeared between two broker snapshots and build the Telegram text.
+// Pure: detect positions that disappeared between two broker snapshots and build the Telegram HTML text.
 type Pos = {
   ticket?: unknown;
   type?: unknown;
@@ -11,6 +11,7 @@ type Pos = {
 type Snap = { balance?: number; positions?: Pos[] } | null | undefined;
 
 import { symbolOf, SYMBOL_LABEL } from "./symbol-config";
+import { BRAND, LINE, html } from "./brand";
 const NAME = (s: unknown) => {
   const sym = symbolOf(s);
   return sym ? SYMBOL_LABEL[sym] : String(s ?? "");
@@ -39,15 +40,15 @@ export function closedTrades(prev: Snap, next: Snap): string[] {
     const win = profit >= 0;
     const side = p.type === "BUY" ? "🟢 شراء" : "🔴 بيع";
     const lines = [
-      win ? "💎 MT5 X DIAB ┃ صفقة رابحة" : "🛡️ MT5 X DIAB ┃ وقف خسارة",
-      "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
-      `${NAME(p.symbol)}  ·  ${side}  ·  📦 ${p.volume ?? "-"} لوت`,
-      "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
-      `🎯 الدخول: ${p.price_open ?? "-"}`,
-      `${win ? "💰" : "📉"} النتيجة: ${win ? "+" : ""}${profit.toFixed(2)}$`,
+      `${BRAND} ┃ ${win ? "💎 صفقة رابحة" : "🛡️ وقف خسارة"}`,
+      LINE,
+      `<b>${html(NAME(p.symbol))}</b> · ${side} · <code>${html(p.volume ?? "-")}</code> لوت`,
+      `🎯 الدخول <code>${html(p.price_open ?? "-")}</code>`,
+      `${win ? "💰" : "📉"} النتيجة <code>${win ? "+" : ""}${profit.toFixed(2)}$</code>`,
     ];
-    if (typeof next?.balance === "number") lines.push(`🏦 الرصيد: ${next.balance.toFixed(2)}$`);
-    lines.push("┈┈┈┈┈┈┈┈┈┈┈┈┈┈", `🎫 ${Number(p.ticket)}`);
+    if (typeof next?.balance === "number")
+      lines.push(`🏦 الرصيد <code>${next.balance.toFixed(2)}$</code>`);
+    lines.push(`🎫 <code>${Number(p.ticket)}</code>`);
     return lines.join("\n");
   });
 }
