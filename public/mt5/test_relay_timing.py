@@ -177,3 +177,51 @@ class KeepAliveTests(unittest.TestCase):
         first.close.assert_called_once(); self.assertEqual(constructor.call_count,2)
 
 if __name__=='__main__': unittest.main()
+
+class SidecarAndEATimingTests(unittest.TestCase):
+    def test_media_heartbeat_45_and_jobs_60_or_120(self):
+        import sys
+        from unittest.mock import patch
+        tree=ast.parse(Path(__file__).with_name('media_worker.py').read_text())
+        main=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='main')
+        heartbeat=next(n for n in main.body if isinstance(n,ast.FunctionDef) and n.name=='heartbeat')
+        for weekend, expected in [(False,60),(True,120)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                sleeps=[]
+                def sleep(sec): sleeps.append(sec); raise StopLoop()
+                relay=SimpleNamespace(KEY=None,HOME=Path(tmp),FILES=Path(tmp),load_key=lambda:'test-only',
+                    market_weekend=lambda:weekend,api=lambda *a:(200,{}),ea_alive=lambda:True,log=MagicMock())
+                env={'os':SimpleNamespace(name='posix'),'threading':SimpleNamespace(Thread=MagicMock()),
+                     'read_json':lambda p,d:d,'write_json':MagicMock(),'time':SimpleNamespace(sleep=sleep,time=lambda:0)}
+                exec(compile(ast.Module(body=[main],type_ignores=[]),'media','exec'),env)
+                with patch.dict(sys.modules,{'relay_simple':relay}):
+                    with self.assertRaises(StopLoop): env['main']()
+                self.assertEqual(sleeps,[expected])
+                env.update({'relay':relay,'Path':Path,'VERSION':'test'})
+                exec(compile(ast.Module(body=[heartbeat],type_ignores=[]),'media','exec'),env)
+                with patch.dict(sys.modules,{'PIL':SimpleNamespace(),'imageio_ffmpeg':SimpleNamespace(get_ffmpeg_exe=lambda:'/none')}):
+                    with self.assertRaises(StopLoop): env['heartbeat']()
+                self.assertEqual(sleeps[-1],45)
+
+    def test_actual_ea_tick_and_snapshot_conditions(self):
+        import re, subprocess
+        source=Path(__file__).with_name('SimpleBridge.mq5').read_text()
+        tick=re.search(r'void OnTick\(\) \{[^}]+}',source).group(0)
+        condition=re.search(r'if \((TimeLocal\(\) - lastSnap >= [^\n]+?)\) \{ WriteSnapshot',source).group(1)
+        timer=re.search(r'if \(!EventSetMillisecondTimer\(200\)\) \{[^}]+}',source).group(0)
+        cpp='''using ulong = unsigned long; ulong now=0, lastRun=0; int runs=0;
+ulong GetTickCount64(){return now;} void OnTimer(){runs++;lastRun=now;}
+long lastSnap=100, local=100; int positions=0; long TimeLocal(){return local;} int PositionsTotal(){return positions;}
+int ms=0,sec=0; bool msOk=true; bool EventSetMillisecondTimer(int x){ms=x;return msOk;}
+bool EventSetTimer(int x){sec=x;return true;} void Print(const char*){}
+'''+tick+'\nbool due(){return '+condition+';}\nvoid init(){'+timer+'}\n'+'''
+int main(){ now=199;OnTick();if(runs) return 1;now=200;OnTick();if(runs!=1) return 2;
+now=399;OnTick();if(runs!=1) return 3;now=400;OnTick();if(runs!=2) return 4;
+positions=1;local=103;if(due())return 5;local=104;if(!due())return 6;
+positions=0;local=109;if(due())return 7;local=110;if(!due())return 8;
+init();if(ms!=200 || sec) return 9;msOk=false;init();if(sec!=1) return 10;return 0;}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'timer.cpp'; binary=Path(tmp)/'timer';path.write_text(cpp)
+            subprocess.run(['g++',str(path),'-o',str(binary)],check=True,capture_output=True)
+            subprocess.run([str(binary)],check=True)

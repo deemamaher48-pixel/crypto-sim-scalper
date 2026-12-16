@@ -11,5 +11,6 @@
 - [x] Reconnected GitHub API and Cloudflare API after the latest workspace move
 - [ ] Identity pass b5c5b1c: confirm GitHub main sync and Cloudflare deploy after the platform push
 
-- [ ] Smart Sync: update EA/relay/media timing only and verify Python + Vitest regressions
+- [x] Smart Sync: EA/relay/media timing upgraded; Python 36/36 and Vitest 293/293 passed; src and trading logic unchanged
 - [ ] Smart Sync: published/VPS activation and GitHub delivery verification wait for platform sync and VPS installation
+- [x] Reconnected Cloudflare API and GitHub API after workspace move during Smart Sync
