@@ -168,7 +168,7 @@ def status_due(now, last_snap, last_snap_mtime, status_every):
 def parse_res_file(res_path, cid, delete=True):
     kv = dict(l.split("=", 1) for l in res_path.read_text(errors="ignore").splitlines() if "=" in l)
     out = {"command_id": cid, "success": kv.get("success") == "1"}
-    if kv.get("ticket", "0").isdigit() and int(kv["ticket"]) > 0: out["ticket"] = int(kv["ticket"])
+    if kv.get("ticket", "0").isdigit() and int(kv.get("ticket", "0")) > 0: out["ticket"] = int(kv["ticket"])
     try:
         if float(kv.get("price", 0)) > 0: out["price"] = float(kv["price"])
     except ValueError: pass
