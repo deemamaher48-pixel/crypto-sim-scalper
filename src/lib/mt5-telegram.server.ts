@@ -16,6 +16,7 @@ import { HTF } from "@/lib/brain/htf";
 import { tradingState } from "@/lib/trading-session.server";
 import { VPS_NEEDS_CONFIRM, VPS_TASK_AR, isVpsTask, type VpsTask } from "@/lib/vps-tasks";
 import { mediaPanel, requestChart } from "@/lib/mt5-media.server";
+import { BRAND, LINE, html } from "@/lib/brand";
 
 type Kb = { text: string; callback_data: string; style?: "success" | "danger" | "primary" }[][];
 type Panel = { text: string; kb: Kb; parse_mode?: "HTML" };
@@ -37,10 +38,9 @@ const ACT_AR: Record<string, string> = {
   SELL: "🔴 بيع",
   CLOSE: "❌ إغلاق",
   CLOSE_PARTIAL: "✂️ إغلاق جزئي",
-  BREAKEVEN: "🔒 تأمين",
+  BREAKEVEN: "🛡 حماية شاندلير",
 };
-const back = [{ text: "🏠 رجوع للوحة", callback_data: "mt5" }];
-const LINE = "━━━━━━━━━━━━━━";
+const back = [{ text: "🏠 اللوحة", callback_data: "mt5" }];
 
 async function control() {
   const { data, error } = await (await db()).from("mt5_control").select("*").eq("id", 1).single();
@@ -67,7 +67,6 @@ const dam = (iso: string) =>
   });
 
 const sign = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}$`;
-const html = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const metalPositions = (p: any): any[] =>
   (Array.isArray(p.positions) ? p.positions : []).filter((x: any) => symbolOf(x.symbol) != null);
 
@@ -79,39 +78,29 @@ export async function mt5Panel(note?: string): Promise<Panel> {
   const day0 = new Date();
   day0.setUTCHours(0, 0, 0, 0);
   const start = quotaStart(c, day0.getTime(), session.started ?? new Date().toISOString());
-  const counts = await Promise.all(
-    BOT_SYMBOLS.map((symbol) =>
-      d
-        .from("mt5_commands")
-        .select("id", { count: "exact", head: true })
-        .eq("symbol", symbol)
-        .in("action", ["BUY", "SELL"])
-        .eq("status", "executed")
-        .like("comment", "brain%")
-        .not("comment", "like", "brain scalp%")
-        .not("comment", "like", "brain mom%")
-        .gte("created_at", start),
-    ),
-  );
-  const { count: scalpCount, error: scErr } = await d
-    .from("mt5_commands")
-    .select("id", { count: "exact", head: true })
-    .in("action", ["BUY", "SELL"])
-    .eq("status", "executed")
-    .like("comment", "brain scalp%")
-    .gte("created_at", start);
-  if (scErr) throw new Error("تعذّر قراءة صفقات السكالب المؤكدة");
-  const { count: momCount, error: moErr } = await d
-    .from("mt5_commands")
-    .select("id", { count: "exact", head: true })
-    .in("action", ["BUY", "SELL"])
-    .eq("status", "executed")
-    .like("comment", "brain mom%")
-    .gte("created_at", start);
-  if (moErr) throw new Error("تعذّر قراءة صفقات الانفجار المؤكدة");
-  if (counts.some((r) => r.error)) throw new Error("تعذّر قراءة صفقات اليوم المؤكدة");
-  const goldCount = counts[0]?.count ?? 0,
-    silverCount = counts[1]?.count ?? 0;
+  // Confirmed executions only, per metal and per engine (display only).
+  const executed = (symbol: string, like: string, not: string[] = []) => {
+    let q = d
+      .from("mt5_commands")
+      .select("id", { count: "exact", head: true })
+      .eq("symbol", symbol)
+      .in("action", ["BUY", "SELL"])
+      .eq("status", "executed")
+      .like("comment", like);
+    for (const n of not) q = q.not("comment", "like", n);
+    return q.gte("created_at", start);
+  };
+  const [gold, silver, scalpGold, momGold, momSilver] = await Promise.all([
+    executed("XAUUSD", "brain%", ["brain scalp%", "brain mom%"]),
+    executed("XAGUSD", "brain%", ["brain scalp%", "brain mom%"]),
+    executed("XAUUSD", "brain scalp%"),
+    executed("XAUUSD", "brain mom%"),
+    executed("XAGUSD", "brain mom%"),
+  ]);
+  if (scalpGold.error) throw new Error("تعذّر قراءة صفقات السكالب المؤكدة");
+  if (momGold.error || momSilver.error) throw new Error("تعذّر قراءة صفقات الانفجار المؤكدة");
+  if (gold.error || silver.error) throw new Error("تعذّر قراءة صفقات اليوم المؤكدة");
+  const n = (r: { count?: number | null }) => r.count ?? 0;
   const pos = metalPositions(p);
   const mode = c.emergency_stop
     ? "⏸ متوقف"
@@ -124,8 +113,6 @@ export async function mt5Panel(note?: string): Promise<Panel> {
   const online = age < 60_000 && p.connected !== false;
   const bal = p.balance == null ? "—" : `${Number(p.balance).toFixed(2)}$`;
   const floating = pos.reduce((n: number, x: any) => n + Number(x.profit ?? 0), 0);
-  const scalpMax = SCALP.maxPerDay * 2,
-    momMax = MOMENTUM.maxPerDay * 2;
   const pnlDot = (v: number) => (v > 0 ? "🟢" : v < 0 ? "🔴" : "⚪️");
   const startBal = Number(c.starting_balance ?? 0);
   const pct = (v: number) =>
@@ -138,49 +125,65 @@ export async function mt5Panel(note?: string): Promise<Panel> {
   const monthT = +(session.bot.all.monthPnl + mz.month).toFixed(2),
     totalT = +(session.bot.all.totalPnl + mz.total).toFixed(2);
   const onOff = (on: boolean) => (on ? "🟢" : "⏸");
+  const perf = (label: string, v: number) =>
+    `${pnlDot(v)} ${label}  <code>${sign(v)}</code>${pct(v)}`;
+  const clock = new Date().toLocaleTimeString("en-GB", {
+    timeZone: "Asia/Damascus",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const text = [
-    "✦ 🧠 <b>MT5 X DIAB</b> ✦",
-    `<b>${mode}</b> ┃ ${online ? "🟢 متصل" : "🔴 غير متصل"}`,
+    `${BRAND}  ┃  <code>P8</code>`,
+    `<b>${mode}</b> · ${online ? "🟢 متصل" : "🔴 غير متصل"} · <code>${clock}</code> دمشق`,
     LINE,
-    `💼 الرصيد  <b>${bal}</b>`,
-    `${pnlDot(today)} ربح اليوم    <b>${sign(today)}</b>${pct(today)}`,
-    `${pnlDot(weekly.total)} ربح الأسبوع  <b>${sign(weekly.total)}</b>${pct(weekly.total)}`,
-    `${pnlDot(monthT)} ربح الشهر    <b>${sign(monthT)}</b>${pct(monthT)}`,
-    `${pnlDot(totalT)} الفترة كاملة <b>${sign(totalT)}</b>${pct(totalT)}`,
-    "<i>👻 الأرقام تشمل الأرباح الفائتة</i>",
-    LINE,
-    "📊 <b>صفقات اليوم</b>",
-    `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ   🥇 <b>${goldCount}/${HTF.maxPerDay}</b> · 🥈 <b>${silverCount}/${HTF.maxPerDay}</b>`,
-    `${onOff(c.scalp_enabled)} ⚡ سكالب   <b>${scalpCount ?? 0}/${scalpMax}</b>`,
-    `${onOff(c.momentum_enabled)} 🚀 انفجار   <b>${momCount ?? 0}/${momMax}</b>`,
-    `${onOff(c.nas_enabled)} 📰 أخبار   <b>صفقة لكل خبر</b>`,
-    LINE,
+    `💼 الرصيد  <code>${bal}</code>`,
     pos.length
-      ? `📂 مفتوحة <b>${pos.length}</b> · عائم ${pnlDot(floating)} <b>${sign(floating)}</b>`
+      ? `📂 مفتوحة <code>${pos.length}</code> · عائم ${pnlDot(floating)} <code>${sign(floating)}</code>`
       : "📂 لا توجد صفقات مفتوحة",
-    session.analysisAt ? `<i>🕒 ${dam(session.analysisAt)} دمشق</i>` : "<i>بانتظار أول فحص</i>",
-    ...(note ? [`💬 ${html(note)}`] : []),
+    LINE,
+    "📈 <b>الأداء</b>",
+    perf("اليوم", today),
+    perf("الأسبوع", weekly.total),
+    perf("الشهر", monthT),
+    perf("الإجمالي", totalT),
+    "<i>الأرقام تشمل الأرباح الفائتة</i>",
+    LINE,
+    "⚙️ <b>نبض المحركات اليوم</b>",
+    `${onOff(c.gold_enabled || c.silver_enabled)} 🏛 سوينغ  🥇 <code>${n(gold)}/${HTF.maxPerDay}</code> · 🥈 <code>${n(silver)}/${HTF.maxPerDay}</code>`,
+    `${onOff(c.scalp_enabled)} ⚡ سكالب  🥇 <code>${n(scalpGold)}/${SCALP.maxPerDay}</code> · 🥈 موقوف (P8)`,
+    `${onOff(c.momentum_enabled)} 🚀 انفجار  🥇 <code>${n(momGold)}/${MOMENTUM.maxPerDay}</code> · 🥈 <code>${n(momSilver)}/${MOMENTUM.maxPerDay}</code> · صفقة واحدة عبر المعدنين`,
+    `📰 أخبار  ${c.nas_enabled ? "دخول مفعّل" : "دخول مطفي"} · حماية 🛡 نشطة`,
+    LINE,
+    session.analysisAt
+      ? `<i>🕒 آخر فحص ${dam(session.analysisAt)} دمشق</i>`
+      : "<i>بانتظار أول فحص</i>",
+    ...(note ? [`<blockquote>${html(note)}</blockquote>`] : []),
   ].join("\n");
   const kb: Kb = [
+    [
+      { text: "📂 الصفقات", style: "success", callback_data: "mt5:positions" },
+      { text: "📊 الأرباح", style: "success", callback_data: "mt5:pnl" },
+      { text: "🧪 تقرير P8", style: "success", callback_data: "mt5:p8report" },
+    ],
     [
       { text: "🏛 السوينغ", style: "primary", callback_data: "mt5:swingv" },
       { text: "⚡ السكالب", style: "primary", callback_data: "mt5:scalpv" },
       { text: "🚀 الانفجار", style: "primary", callback_data: "mt5:momv" },
     ],
-    [{ text: "📰 نظام الأخبار", style: "primary", callback_data: "mt5:newsv" }],
     [
-      { text: "📊 الأرباح", style: "success", callback_data: "mt5:pnl" },
-      { text: "📂 الصفقات", style: "success", callback_data: "mt5:positions" },
+      { text: "💡 المستشار", style: "primary", callback_data: "mt5:advisor" },
+      { text: "📰 الأخبار", callback_data: "mt5:newsv" },
+      { text: "📡 فحص النظام", callback_data: "mt5:health" },
     ],
     [
-      { text: "🔄 تحديث", style: "primary", callback_data: "mt5" },
       { text: "🧾 السجل", callback_data: "mt5:history" },
-      { text: "🧠 الشرح", callback_data: "mt5:details" },
+      { text: "📘 قواعد P8", callback_data: "mt5:details" },
+      { text: "⚙️ الإعدادات", callback_data: "mt5:settings" },
     ],
     [
-      { text: "⚙️ الإعدادات", style: "primary", callback_data: "mt5:settings" },
-      { text: "🖥 VPS", style: "primary", callback_data: "mt5:vps" },
-      { text: "🎬 الوسائط", style: "primary", callback_data: "mt5:media" },
+      { text: "🖥 VPS", callback_data: "mt5:vps" },
+      { text: "🎬 الوسائط", callback_data: "mt5:media" },
+      { text: "🔄 تحديث", style: "primary", callback_data: "mt5" },
     ],
     [
       {
@@ -202,7 +205,8 @@ async function newsPanel(note?: string): Promise<Panel> {
   const upcoming = (events ?? []).filter((e) => e.at + NEWS.endSec >= nowSec).slice(0, 4);
   const n = events ? nextEvent(events, nowSec) : null;
   const text = [
-    `📰 <b>نظام الأخبار</b> · ${c.nas_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+    `${BRAND} ┃ 📰 الأخبار`,
+    `دخول الأخبار: <b>${c.nas_enabled ? "🟢 مفعّل" : "⏸ مطفي (P8)"}</b> · الحماية 🛡 <b>نشطة دوماً</b>`,
     LINE,
     events == null
       ? "⚠️ الأجندة غير حديثة — كل الدخول الجديد موقّف احتياطياً"
@@ -211,18 +215,14 @@ async function newsPanel(note?: string): Promise<Panel> {
         : "ما في أخبار قوية باقي هالأسبوع",
     ...(n && n.at <= nowSec ? ["🔴 <b>نافذة الخبر مفتوحة هلق</b>"] : []),
     LINE,
-    "🧠 <b>كيف بيفكر:</b>",
-    "• 🗺️ بيرسم سيولة آخر 30 دقيقة قبل الخبر",
+    "🛡 <b>بروتوكول الحماية:</b>",
     "• ⛔ قبل الخبر بـ20 دقيقة: وقف الدخول بكل الأنظمة",
     "• ❌ قبل الخبر بـ5 دقائق: طلب إغلاق كل صفقات البوت، ربحانة أو خسرانة؛ اليدوية ما بتنلمس",
     "• 📡 الإغلاق ما بيتأكد إلا من MT5؛ فشل الإغلاق بيطلع تنبيه",
     "• ⛈️ أول 3 دقائق: ممنوع الدخول بالكامل",
-    "• 🪤 مصيدة: رجوع داخل السيولة ثم إعادة اختبار ← دخول عكسي",
-    "• 🚀 كسر حقيقي بجسم مليان ← بينتظر إعادة الاختبار وبيدخل",
-    "• ⏱️ من الدقيقة 3 إلى 10: الأخبار حصراً بعد هدوء السبريد وتأكيد إغلاق صفقات البوت",
-    "• 🔒 الحماية شغّالة حتى لو دخول الأخبار مطفي · صفقة وحدة لكل خبر ولكل معدن",
-    `• 🛑 ستوب ثابت 10$ لكل 0.01 · هدف ${NEWS.minRR}–${NEWS.maxRR}R · تعادل عند +1R`,
-    ...(note ? [LINE, `💬 ${html(note)}`] : []),
+    "• ⏱️ من الدقيقة 3 إلى 10: دخول الأخبار فقط إذا كان مفعّلاً، بعد هدوء السبريد وتأكيد إغلاق صفقات البوت",
+    "• 🔒 الحماية شغّالة حتى لو دخول الأخبار مطفي",
+    ...(note ? [`<blockquote>${html(note)}</blockquote>`] : []),
   ].join("\n");
   return {
     text,
@@ -235,10 +235,17 @@ async function newsPanel(note?: string): Promise<Panel> {
           callback_data: `mt5:news:${c.nas_enabled ? "0" : "1"}`,
         },
       ],
-      [{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:newsv" }, ...back],
+      [{ text: "🔄 تحديث", style: "primary", callback_data: "mt5:newsv" }, ...back],
     ],
   };
 }
+
+const CHANDELIER = [
+  "• لا تحريك للستوب قبل <code>+1R</code>",
+  "• عند <code>+1R</code>: قفل الدخول",
+  "• بعدها تريل <code>1.5× ATR</code> خلف أفضل سعر — تشديد فقط",
+  "• بدون إغلاق جزئي · الهدف <code>4R</code>",
+].join("\n");
 
 async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promise<Panel> {
   const d = await db(),
@@ -252,11 +259,12 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
   const st = (x: typeof s) =>
     x.blockers.length ? `⛔ ${html(x.blockers[0] ?? "غير جاهز")}` : `⏳ ${html(x.statusText)}`;
   const row = (label: string, v: number) =>
-    `${v > 0 ? "🟢" : v < 0 ? "🔴" : "⚪️"} ${label}  <b>${sign(v)}</b>`;
+    `${v > 0 ? "🟢" : v < 0 ? "🔴" : "⚪️"} ${label}  <code>${sign(v)}</code>`;
+  const stopRule = `<blockquote>🛡 <b>شاندلير Mode E</b>\n${CHANDELIER}</blockquote>`;
   let text: string[];
   if (view === "swingv")
     text = [
-      "🏛 <b>السوينغ 1H</b> · SMC + ICT",
+      `${BRAND} ┃ 🏛 السوينغ 1H`,
       LINE,
       `🥇 <b>الذهب</b> · ${c.gold_enabled ? "🟢 مفعّل" : "⏸ متوقف"}`,
       st(s),
@@ -264,27 +272,31 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       `🥈 <b>الفضة</b> · ${c.silver_enabled ? "🟢 مفعّلة" : "⏸ متوقفة"}`,
       st(silver),
       LINE,
-      `<i>4H اتجاه · 1H دخول · مخاطرة ${HTF.riskPct * 100}% · ≥${HTF.minRR}R</i>`,
+      `<i>SMC + ICT · اتجاه 4H · دخول 1H · مخاطرة <code>${HTF.riskPct * 100}%</code> · حتى <code>${HTF.maxPerDay}</code> لكل معدن يومياً</i>`,
+      stopRule,
     ];
   else if (view === "scalpv")
     text = [
-      `⚡ <b>السكالب M5</b> · ${c.scalp_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+      `${BRAND} ┃ ⚡ السكالب M5 · ${c.scalp_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
       LINE,
       ...lines(c.scalp_analysis_status),
       LINE,
-      `<i>ستوب ثابت 10$ لكل 0.01 (ذهب 10 نقاط) · لوت 0.01–0.02 ≤${SCALP.riskPct * 100}% · ${SCALP.maxPerDay} لكل معدن يومياً</i>`,
+      `<i>ذهب فقط (الفضة موقوفة) · لوت حتى <code>0.02</code> · ستوب <code>10$</code> لكل 0.01 = سقف مخاطرة <code>20$</code> · <code>${SCALP.maxPerDay}</code> يومياً</i>`,
+      stopRule,
     ];
   else if (view === "momv")
     text = [
-      `🚀 <b>الانفجارات M15</b> · ${c.momentum_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
+      `${BRAND} ┃ 🚀 الانفجار M15 · ${c.momentum_enabled ? "🟢 شغّال" : "⏸ مطفي"}`,
       LINE,
       ...lines(c.momentum_analysis_status),
       LINE,
-      `<i>ستوب ثابت 10$ لكل 0.01 (ذهب 10 نقاط) · لوت 0.01–0.02 ≤${MOMENTUM.riskPct * 100}% · ${MOMENTUM.maxPerDay} لكل معدن يومياً</i>`,
+      `<i>صفقة واحدة مفتوحة عبر المعدنين · سقف مخاطرة <code>20$</code> · <code>${MOMENTUM.maxPerDay}</code> لكل معدن يومياً</i>`,
+      stopRule,
     ];
   else
     text = [
-      "📊 <b>الأرباح</b> · مؤكدة من MT5",
+      `${BRAND} ┃ 📊 الأرباح`,
+      "<i>مؤكدة من MT5</i>",
       LINE,
       "<b>📅 اليوم</b>",
       row("الكل (مع الفائت)", +(s.bot.all.todayPnl + missed.today).toFixed(2)),
@@ -301,7 +313,7 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       "<b>📆 الشهر</b>",
       row("الكل (مع الفائت)", +(s.bot.all.monthPnl + missed.month).toFixed(2)),
       LINE,
-      `💰 رصيد البداية <b>${Number(c.starting_balance ?? 0).toFixed(2)}$</b>`,
+      `💰 رصيد البداية <code>${Number(c.starting_balance ?? 0).toFixed(2)}$</code>`,
       row("صافي الفترة كاملة (مع الفائت)", +(s.bot.all.totalPnl + missed.total).toFixed(2)),
       LINE,
       "<b>👻 أرباح فائتة</b> · أوامر رفضها الجسر (للعرض فقط)",
@@ -309,19 +321,17 @@ async function strategyPanel(view: "swingv" | "scalpv" | "momv" | "pnl"): Promis
       row("الأسبوع", missed.week),
       row("الشهر", missed.month),
       row("الفترة كاملة", missed.total),
-      row("المؤكد + الفائت (الفترة)", +(s.bot.all.totalPnl + missed.total).toFixed(2)),
     ];
   return {
     text: text.join("\n"),
     parse_mode: "HTML",
-    kb: [[{ text: "🔃 تحديث", style: "primary", callback_data: `mt5:${view}` }, ...back]],
+    kb: [[{ text: "🔄 تحديث", style: "primary", callback_data: `mt5:${view}` }, ...back]],
   };
 }
 
-async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
+async function detailsPanel(): Promise<Panel> {
   const d = await db(),
     s = await tradingState(d);
-  const weekly = telegramWeekly(s.bot.all.weekPnl, Date.now());
   const { data: last, error } = await d
     .from("brain_signals")
     .select("symbol,side,type,entry,stop,target,why,created_at")
@@ -333,86 +343,104 @@ async function detailsPanel(): Promise<{ text: string; kb: Kb }> {
   if (error) throw new Error("تعذّر قراءة آخر تحليل");
   const sig = last?.[0];
   return {
+    parse_mode: "HTML",
     text: [
-      "◈ MT5 X DIAB ┃ تفاصيل الذهب والفضة",
+      `${BRAND} ┃ 📘 قواعد <code>P8 v18.1</code>`,
       LINE,
-      `رصيد البداية: ${Number(s.c.starting_balance ?? 0).toFixed(2)}$`,
-      `صافي المرحلة (كل البوت): ${sign(s.bot.all.totalPnl)}`,
-      `اليوم: ${sign(s.bot.all.todayPnl)} · الأسبوع: ${sign(weekly.total)}`,
-      `السوينغ: اليوم ${sign(s.bot.swing.todayPnl)} · الأسبوع ${sign(s.bot.swing.weekPnl)}`,
-      `السكالب: اليوم ${sign(s.bot.scalp.todayPnl)} · الأسبوع ${sign(s.bot.scalp.weekPnl)}`,
-      `الانفجار: اليوم ${sign(s.bot.momentum.todayPnl)} · الأسبوع ${sign(s.bot.momentum.weekPnl)}`,
-      "نتائج مغلقة مؤكدة من MT5 فقط",
+      "🛡 <b>الستوب الموحّد — شاندلير Mode E</b>",
+      `<blockquote>${CHANDELIER}</blockquote>`,
+      "🏛 <b>السوينغ 1H</b>",
+      `SMC + ICT · اتجاه 4H/1H · FVG / Order Block · سحب سيولة + MSS\nمخاطرة <code>${HTF.riskPct * 100}%</code> · حتى <code>${HTF.maxPerDay}</code> لكل معدن يومياً`,
+      "",
+      "⚡ <b>السكالب M5</b>",
+      `ذهب فقط — الفضة موقوفة · 10:00–20:00 دمشق\nلوت حتى <code>0.02</code> · ستوب <code>10$</code> لكل 0.01 = سقف مخاطرة <code>20$</code>\n<code>${SCALP.maxPerDay}</code> يومياً · خسارة واحدة توقفه لليوم`,
+      "",
+      "🚀 <b>الانفجار M15</b>",
+      `صفقة واحدة مفتوحة عبر المعدنين · سقف مخاطرة <code>20$</code>\n<code>${MOMENTUM.maxPerDay}</code> لكل معدن يومياً · ما بيعاكس اتجاه 4H الواضح`,
+      "",
+      "🧷 <b>حارس الانزلاق</b>",
+      "مقارنة <code>Bid</code> الحالي بالسعر المخطط · الحد <code>25%</code> من مسافة الستوب",
+      "",
+      "📰 <b>الأخبار</b>",
+      "الدخول مطفي · الحماية نشطة دوماً\nتجميد الدخول قبل <code>20</code>د · إغلاق صفقات البوت قبل <code>5</code>د",
+      "",
+      "<i>حدّا الخسارة اليومي والأسبوعي ملغيان · التنفيذ النهائي دائماً بيد الوسيط</i>",
       LINE,
-      "الاتجاه: 4H / 1H · الدخول: SMC + ICT",
-      "FVG / Order Block · سحب سيولة + MSS",
-      `المخاطرة: ${HTF.riskPct * 100}% · الهدف: ≥${HTF.minRR}R`,
-      `حد الخسارة اليومي والأسبوعي: ملغي`,
-      "+1R: إغلاق 50% إذا سمح اللوت + تعادل",
-      "+1.5R: ملاحقة قمم / قيعان 1H · 0.01: عند 2R قفل 1R، وعند 3R قفل 2R",
-      "حصاد: عند 90% من الهدف طلب حماية 85%؛ الهدف يبقى كامل",
-      LINE,
-      "⚡ السكالب M5 (مستقل تماماً)",
-      "متواصل 10:00–20:00 (دمشق) · لندن + نيويورك",
-      `سحب سيولة / كسر هيكل 5د · مع اتجاه 4H/1H (أو 15د إذا محايدين)`,
-      `ستوب ثابت 10 نقاط ذهب لكل 0.01 · مخاطرة ≤${SCALP.riskPct * 100}% · هدف 2–3.5R ثابت · +1R: جزئي إذا سمح اللوت وتعادل`,
-      `حد ${SCALP.maxPerDay} لكل رمز يومياً · خسارة وحدة توقفه لليوم`,
-      LINE,
-      "🚀 الانفجارات M15 (مستقلة تماماً)",
-      `شمعة ≥${MOMENTUM.rangeAtr}× ATR بجسم ≥${MOMENTUM.minBody * 100}% تكسر قمة/قاع أمس أو آسيا أو النطاق`,
-      "متواصل 10:00–20:00 (دمشق) · ما بتعاكس اتجاه 4H الواضح",
-      `ستوب ثابت 10 نقاط ذهب لكل 0.01 · مخاطرة ≤${MOMENTUM.riskPct * 100}% · هدف 2–3R · +1R: جزئي إذا سمح اللوت وتعادل`,
-      "📰 ارتداد الأخبار: شمعة خبر عكس 4H وارتدت ← دخول مع 4H",
-      "📦 النطاق العرضي: كسر كاذب لحد النطاق ← بس إذا 4H محايد",
-      `حد ${MOMENTUM.maxPerDay} لكل رمز يومياً (للتلاتة سوا) · خسارة وحدة توقفها لليوم`,
-      LINE,
-      "آخر إشارة",
+      "🧭 <b>آخر إشارة</b>",
       sig
-        ? `${sig.symbol} · ${sig.side === "long" ? "شراء" : "بيع"} · ${TYPE_AR[sig.type] ?? sig.type}\nدخول ${sig.entry} · وقف ${sig.stop} · هدف ${sig.target}\n${sig.why}\n${dam(sig.created_at)} · دمشق`
+        ? `${html(sig.symbol)} · ${sig.side === "long" ? "🟢 شراء" : "🔴 بيع"} · ${html(TYPE_AR[sig.type] ?? sig.type)}\nدخول <code>${html(sig.entry)}</code> · وقف <code>${html(sig.stop)}</code> · هدف <code>${html(sig.target)}</code>\n<blockquote>${html(sig.why ?? "—")}</blockquote><i>${dam(sig.created_at)} دمشق</i>`
         : "لا توجد إشارة جديدة منذ تصفير المرحلة",
     ].join("\n"),
-    kb: [[{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:details" }, ...back]],
+    kb: [[{ text: "🔄 تحديث", style: "primary", callback_data: "mt5:details" }, ...back]],
   };
 }
 
-async function positionsPanel(): Promise<{ text: string; kb: Kb }> {
+async function positionsPanel(): Promise<Panel> {
   const s = await tradingState(await db()),
     pos = metalPositions(s.p);
   const lines = pos
-    .map((x: any) =>
-      [
-        `${x.symbol} · ${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} · لوت ${x.volume} · عائم ${sign(Number(x.profit ?? 0))}`,
-        `دخول ${x.price_open} · وقف ${Number(x.sl) || "—"} · هدف ${Number(x.tp) || "—"}`,
-        `تذكرة ${x.ticket}`,
-      ].join("\n"),
-    )
+    .map((x: any) => {
+      const sym = symbolOf(x.symbol);
+      const profit = Number(x.profit ?? 0);
+      return [
+        `${sym === "XAGUSD" ? "🥈" : "🥇"} <b>${html(x.symbol)}</b> · ${x.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} · <code>${html(x.volume)}</code> لوت`,
+        `دخول <code>${html(x.price_open)}</code> · وقف <code>${Number(x.sl) || "—"}</code> · هدف <code>${Number(x.tp) || "—"}</code>`,
+        `${profit > 0 ? "🟢" : profit < 0 ? "🔴" : "⚪️"} عائم <code>${sign(profit)}</code> · 🎫 <code>${html(x.ticket)}</code>`,
+      ].join("\n");
+    })
     .join("\n\n");
   return {
-    text: `◈ MT5 X DIAB ┃ صفقات الذهب والفضة\n${LINE}\n${lines || "لا توجد صفقات مفتوحة"}`,
+    parse_mode: "HTML",
+    text: `${BRAND} ┃ 📂 الصفقات المفتوحة\n${LINE}\n${lines || "لا توجد صفقات مفتوحة"}`,
     kb: [
-      ...(pos.some((p: any) => symbolOf(p.symbol) === "XAGUSD")
-        ? [
-            [
-              { text: "✕ إغلاق الفضة", style: "danger" as const, callback_data: "mt5:silverclose" },
-              { text: "🛡 تعادل الفضة", style: "success" as const, callback_data: "mt5:silverbe" },
-            ],
-          ]
-        : []),
       ...(pos.some((p: any) => symbolOf(p.symbol) === "XAUUSD")
         ? [
             [
-              { text: "✕ إغلاق الذهب", style: "danger" as const, callback_data: "mt5:closeall" },
+              { text: "✕ إغلاق الذهب", style: "danger" as const, callback_data: "mt5:askclose:XAUUSD" },
               { text: "🛡 تعادل الذهب", style: "success" as const, callback_data: "mt5:be" },
             ],
           ]
         : []),
-      [{ text: "💡 رأي المستشار", callback_data: "mt5:advisor" }],
-      [{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:positions" }, ...back],
+      ...(pos.some((p: any) => symbolOf(p.symbol) === "XAGUSD")
+        ? [
+            [
+              { text: "✕ إغلاق الفضة", style: "danger" as const, callback_data: "mt5:askclose:XAGUSD" },
+              { text: "🛡 تعادل الفضة", style: "success" as const, callback_data: "mt5:silverbe" },
+            ],
+          ]
+        : []),
+      [{ text: "💡 رأي المستشار", style: "primary", callback_data: "mt5:advisor" }],
+      [{ text: "🔄 تحديث", style: "primary", callback_data: "mt5:positions" }, ...back],
     ],
   };
 }
 
-export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
+/** Confirmation step only: nothing is queued until the owner presses the confirm button. */
+function askClosePanel(symbol: string | undefined): Panel | null {
+  if (symbol !== "XAUUSD" && symbol !== "XAGUSD") return null;
+  const gold = symbol === "XAUUSD";
+  return {
+    parse_mode: "HTML",
+    text: [
+      `${BRAND} ┃ ⚠️ تأكيد الإغلاق`,
+      LINE,
+      `رح ينبعت طلب إغلاق <b>كل صفقات ${gold ? "الذهب 🥇" : "الفضة 🥈"}</b> المفتوحة.`,
+      "<blockquote>الإغلاق ما بيتأكد إلا برد MT5، وما في تراجع بعد التنفيذ.</blockquote>",
+    ].join("\n"),
+    kb: [
+      [
+        {
+          text: `✅ أكّد إغلاق ${gold ? "الذهب" : "الفضة"}`,
+          style: "danger",
+          callback_data: gold ? "mt5:closeall" : "mt5:silverclose",
+        },
+        { text: "✖️ إلغاء", callback_data: "mt5:positions" },
+      ],
+    ],
+  };
+}
+
+export async function historyPanel(): Promise<Panel> {
   const d = await db(),
     session = await tradingState(d);
   const { data, error } = await d
@@ -427,15 +455,15 @@ export async function historyPanel(): Promise<{ text: string; kb: Kb }> {
     (data ?? [])
       .map((x: any) =>
         [
-          `${x.symbol} · ${ACT_AR[x.action] ?? x.action}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` ┃ 📦 ${x.lot}` : ""}`,
-          `   ${STATUS_AR[x.status] ?? x.status}${x.ticket ? ` ┃ 🎫 ${x.ticket}` : ""}`,
-          `   🕒 ${dam(x.created_at)}`,
+          `${x.symbol === "XAGUSD" ? "🥈" : "🥇"} ${html(ACT_AR[x.action] ?? x.action)}${x.lot && ["BUY", "SELL"].includes(x.action) ? ` · <code>${html(x.lot)}</code>` : ""} · ${html(STATUS_AR[x.status] ?? x.status)}`,
+          `   <i>${dam(x.created_at)}</i>${x.ticket ? ` · 🎫 <code>${html(x.ticket)}</code>` : ""}`,
         ].join("\n"),
       )
-      .join("\n\n") || "ما في عمليات لسا";
+      .join("\n") || "ما في عمليات لسا";
   return {
-    text: `🧾 MT5 X DIAB ┃ سجل العمليات\n${LINE}\nآخر 15 أمر ذهب وفضة (بتوقيت دمشق)\n\n${lines}`,
-    kb: [[{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:history" }, ...back]],
+    parse_mode: "HTML",
+    text: `${BRAND} ┃ 🧾 سجل العمليات\n<i>آخر 15 أمر · توقيت دمشق</i>\n${LINE}\n${lines}`,
+    kb: [[{ text: "🔄 تحديث", style: "primary", callback_data: "mt5:history" }, ...back]],
   };
 }
 
@@ -453,7 +481,7 @@ export async function mt5Action(a: string): Promise<Panel> {
       p_max: 1,
       p_window_sec: 10,
     });
-    if (error || !allowed) return mediaPanel("⏳ استنّي شوي قبل طلب صورة ثانية");
+    if (error || !allowed) return mediaPanel("⏳ انتظر شوي قبل طلب صورة ثانية");
     try {
       await requestChart(v);
     } catch (e) {
@@ -477,7 +505,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "newsv") return newsPanel();
   if (k === "news") {
     const enabled = parseNewsSwitch(a);
-    if (enabled == null) return newsPanel("⚠️ زر غير صالح — حدّثي اللوحة");
+    if (enabled == null) return newsPanel("⚠️ زر غير صالح — حدّث اللوحة");
     const { data, error } = await d
       .from("mt5_control")
       .update({ nas_enabled: enabled, updated_at: now })
@@ -489,7 +517,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   }
   if (k === "mom") {
     const enabled = parseMomentumSwitch(a);
-    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");
+    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّث اللوحة");
     const { data, error } = await d
       .from("mt5_control")
       .update({ momentum_enabled: enabled, updated_at: now })
@@ -505,7 +533,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   }
   if (k === "scalp") {
     const enabled = parseScalpSwitch(a);
-    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");
+    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّث اللوحة");
     const { data, error } = await d
       .from("mt5_control")
       .update({ scalp_enabled: enabled, updated_at: now })
@@ -522,7 +550,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "gold" || k === "silver") {
     const symbol = k === "gold" ? "XAUUSD" : "XAGUSD";
     const enabled = k === "gold" ? parseGoldSwitch(a) : parseSilverSwitch(a);
-    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّثي اللوحة");
+    if (enabled == null) return mt5Panel("⚠️ زر غير صالح — حدّث اللوحة");
     const field = enabledField(symbol);
     const { data, error } = await d
       .from("mt5_control")
@@ -537,14 +565,36 @@ export async function mt5Action(a: string): Promise<Panel> {
   if (k === "swingv" || k === "scalpv" || k === "momv" || k === "pnl") return strategyPanel(k);
   if (k === "advisor") {
     const { advisePositions } = await import("@/lib/brain/advisor.server");
-    return { text: await advisePositions(), kb: [[{ text: "📂 الصفقات", callback_data: "mt5:positions" }, ...back]] };
+    return {
+      text: await advisePositions(),
+      parse_mode: "HTML",
+      kb: [[{ text: "📂 الصفقات", style: "success", callback_data: "mt5:positions" }, ...back]],
+    };
+  }
+  if (k === "p8report") {
+    const { p8Report } = await import("@/lib/p8-monitor.server");
+    return {
+      text: p8ReportHtml(await p8Report(d)),
+      parse_mode: "HTML",
+      kb: [[{ text: "🔄 تحديث", style: "primary", callback_data: "mt5:p8report" }, ...back]],
+    };
   }
   if (k === "positions") return positionsPanel();
+  if (k === "askclose") return askClosePanel(v) ?? positionsPanel();
   if (k === "details") return detailsPanel();
   if (k === "settings") {
     const c = await control();
     return {
-      text: `◈ MT5 X DIAB ┃ إعدادات التشغيل\n${LINE}\nالذهب: ${c.gold_enabled ? "مفعّل" : "متوقف"}\nالفضة: ${c.silver_enabled ? "مفعّلة" : "متوقفة"} · سوينغ 0.01 · سكالب/انفجار 0.01–0.02\nالسكالب M5: ${c.scalp_enabled ? "شغّال" : "مطفي"} · مستقل عن السوينغ\nالانفجارات M15: ${c.momentum_enabled ? "شغّالة" : "مطفية"} · مستقلة\nالوضع: ${c.brain_mode === "live" ? "تداول حي" : c.brain_mode === "off" ? "مطفي" : "مراقبة"}`,
+      parse_mode: "HTML",
+      text: [
+        `${BRAND} ┃ ⚙️ الإعدادات`,
+        LINE,
+        `الوضع: <b>${c.brain_mode === "live" ? "🟢 تداول حي" : c.brain_mode === "off" ? "⏸ مطفي" : "👁 مراقبة"}</b>`,
+        `🥇 الذهب: <b>${c.gold_enabled ? "مفعّل" : "متوقف"}</b> · 🥈 الفضة: <b>${c.silver_enabled ? "مفعّلة" : "متوقفة"}</b>`,
+        `⚡ السكالب M5: <b>${c.scalp_enabled ? "شغّال" : "مطفي"}</b> · ذهب فقط`,
+        `🚀 الانفجار M15: <b>${c.momentum_enabled ? "شغّال" : "مطفي"}</b> · صفقة واحدة عبر المعدنين`,
+        "<i>كل محرك مستقل؛ تغيير أي مفتاح ما بيأثر على الباقي.</i>",
+      ].join("\n"),
       kb: [
         [
           {
@@ -588,7 +638,7 @@ export async function mt5Action(a: string): Promise<Panel> {
   }
   if (k === "resetask") {
     return {
-      text: `♻️ <b>تصفير عداد الصفقات</b>\n${LINE}\nعدادات صفقات اليوم (مثلاً 4/4) بترجع 0 لكل الأنظمة، وبيتشغّل السكالب والانفجار، والعقل بيرجع يدوّر على فرص.\nالأرباح والخسائر والرصيد ما بيتغيروا، وحدود الخسارة اليومية والأسبوعية ملغية.`,
+      text: `${BRAND} ┃ ♻️ تصفير عداد الصفقات\n${LINE}\nعدادات صفقات اليوم (مثلاً 2/2) بترجع 0 لكل الأنظمة، وبيتشغّل السكالب والانفجار، والعقل بيرجع يدوّر على فرص.\nالأرباح والخسائر والرصيد ما بيتغيروا، وحدود الخسارة اليومية والأسبوعية ملغية.`,
       parse_mode: "HTML",
       kb: [
         [{ text: "✅ أكيد صفّر العداد", style: "danger", callback_data: "mt5:resetrun" }, ...back],
@@ -660,7 +710,7 @@ export async function mt5Action(a: string): Promise<Panel> {
         ? "انبعت طلب الفضة — التنفيذ بانتظار تأكيد MT5"
         : k === "be"
           ? "🔒 انبعت طلب تعادل لصفقات الذهب — التنفيذ بانتظار رد MT5"
-          : "❌ انبعت طلب إغلاق صفقات الذهب — اضغطي 🔃 تحديث لتشوفي التنفيذ",
+          : "❌ انبعت طلب إغلاق صفقات الذهب — اضغط 🔄 تحديث لتشوف التنفيذ",
     );
   }
   return mt5Panel();
@@ -693,14 +743,14 @@ async function vpsPanel(note?: string): Promise<Panel> {
       `• ${isVpsTask(t.task) ? VPS_TASK_AR[t.task as VpsTask] : html(t.task)} — ${S[t.status] ?? t.status} <i>${dam(t.created_at)}</i>`,
   );
   const text = [
-    "🖥 <b>MT5 X DIAB ┃ إدارة السيرفر</b>",
+    `${BRAND} ┃ 🖥 إدارة السيرفر`,
     LINE,
     `📡 الريلي و MT5: <b>${online ? "🟢 متصل" : "🔴 غير متصل"}</b>${Number.isFinite(age) ? ` · آخر نبضة ${Math.round(age / 1000)} ث` : ""}`,
     "",
     "🧾 <b>آخر المهام</b>",
     rows.length ? rows.join("\n") : "<i>ما في مهام بعد</i>",
     LINE,
-    note ? `💬 ${html(note)}` : "<i>🔐 أوامر محددة مسبقاً فقط — النتيجة بتوصلك برسالة</i>",
+    note ? `<blockquote>${html(note)}</blockquote>` : "<i>🔐 أوامر محددة مسبقاً فقط — النتيجة بتوصلك برسالة</i>",
   ].join("\n");
   return {
     parse_mode: "HTML",
@@ -713,7 +763,7 @@ async function vpsPanel(note?: string): Promise<Panel> {
       [
         { text: VPS_TASK_AR.RESTART_MT5, style: "danger", callback_data: "mt5:vpsask:RESTART_MT5" },
       ],
-      [{ text: "🔃 تحديث", style: "primary", callback_data: "mt5:vps" }, ...back],
+      [{ text: "🔄 تحديث", style: "primary", callback_data: "mt5:vps" }, ...back],
     ],
   };
 }
@@ -768,20 +818,34 @@ async function vpsRequest(k: string, task?: string): Promise<Panel> {
       .select("id", { count: "exact", head: true })
       .in("status", ["pending", "leased"]);
     if (commandError || commandCount)
-      return vpsPanel("⏳ في أمر تداول غير محسوم — استنّي نتيجته قبل الصيانة");
+      return vpsPanel("⏳ في أمر تداول غير محسوم — انتظر نتيجته قبل الصيانة");
     const { count, error: taskError } = await d
       .from("vps_tasks")
       .select("id", { count: "exact", head: true })
       .in("task", ["RESTART_MT5", "UPDATE_EA", "UPDATE_RELAY"])
       .in("status", ["pending", "leased"]);
     if (taskError) return vpsPanel("⚠️ تعذّر فحص مهام الصيانة");
-    if (count) return vpsPanel("⏳ في إعادة تشغيل شغّالة أصلاً — استنّي نتيجتها");
+    if (count) return vpsPanel("⏳ في إعادة تشغيل شغّالة أصلاً — انتظر نتيجتها");
   }
   const { error } = await d
     .from("vps_tasks")
     .insert({ task, expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
   if (error) return vpsPanel("⚠️ ما انبعت الطلب");
   return vpsPanel(`📨 انبعت «${VPS_TASK_AR[task]}» — النتيجة بتوصلك برسالة`);
+}
+
+/** Button view of the plain /p8report text: same numbers, brand header and HTML emphasis only. */
+export function p8ReportHtml(report: string): string {
+  const [head, ...rest] = report.split("\n");
+  if (!rest.length) return `${BRAND} ┃ 🧪 تقرير <code>P8</code>\n${LINE}\n<blockquote>${html(head)}</blockquote>`;
+  const body = rest.map((l) => {
+    const t = html(l);
+    if (/^(🔹|🎄|🚫|تفصيل)/.test(l)) return `<b>${t}</b>`;
+    if (l.startsWith("ℹ️")) return `<blockquote>${t}</blockquote>`;
+    if (l.startsWith("الفترة:")) return `<i>${t}</i>`;
+    return t;
+  });
+  return [`${BRAND} ┃ 🧪 تقييم <code>P8</code> (UTC)`, ...body].join("\n");
 }
 
 /** Owner push notification. */
@@ -797,7 +861,7 @@ export async function notifyOwners(text: string, parse_mode?: "HTML") {
         inline_keyboard: [
           [
             { text: "🏠 اللوحة", callback_data: "mt5" },
-            { text: "❌ إغلاق الذهب", style: "danger", callback_data: "mt5:closeall" },
+            { text: "📂 الصفقات", style: "success", callback_data: "mt5:positions" },
           ],
         ],
       },

@@ -40,14 +40,14 @@ export function closedTrades(prev: Snap, next: Snap): string[] {
     const side = p.type === "BUY" ? "🟢 شراء" : "🔴 بيع";
     const lines = [
       win ? "💎 MT5 X DIAB ┃ صفقة رابحة" : "🛡️ MT5 X DIAB ┃ وقف خسارة",
-      "━━━━━━━━━━━━━━",
+      "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
       `${NAME(p.symbol)}  ·  ${side}  ·  📦 ${p.volume ?? "-"} لوت`,
-      "━━━━━━━━━━━━━━",
+      "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
       `🎯 الدخول: ${p.price_open ?? "-"}`,
       `${win ? "💰" : "📉"} النتيجة: ${win ? "+" : ""}${profit.toFixed(2)}$`,
     ];
     if (typeof next?.balance === "number") lines.push(`🏦 الرصيد: ${next.balance.toFixed(2)}$`);
-    lines.push("━━━━━━━━━━━━━━", `🎫 ${Number(p.ticket)}`);
+    lines.push("┈┈┈┈┈┈┈┈┈┈┈┈┈┈", `🎫 ${Number(p.ticket)}`);
     return lines.join("\n");
   });
 }

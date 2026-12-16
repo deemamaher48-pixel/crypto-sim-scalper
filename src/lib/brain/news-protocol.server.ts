@@ -59,7 +59,7 @@ async function alert(db: any, key: string, text: string, now: number): Promise<v
 async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
   if (s.phase === "unavailable") {
     if (newsCalendarQuiet(now)) return s;
-    await alert(db, "calendar", "⚠️ حماية الأخبار ┃ أجندة الأخبار غير متاحة\nالدخول الجديد موقّف احتياطياً؛ إدارة الصفقات القائمة مستمرة.", now);
+    await alert(db, "calendar", "◆ MT5 X DIAB ┃ ⚠️ حماية الأخبار · أجندة الأخبار غير متاحة\nالدخول الجديد موقّف احتياطياً؛ إدارة الصفقات القائمة مستمرة.", now);
     return s;
   }
   if (!s.forceClose || !s.event) return s;
@@ -71,7 +71,7 @@ async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
   if (error) throw error;
   const age = now - Date.parse(st?.updated_at ?? "");
   if (st?.payload?.connected !== true || !Array.isArray(st.payload.positions) || !Number.isFinite(age) || age < 0 || age > 60_000) {
-    await alert(db, `stale:${s.event.at}`, "🚨 حماية الأخبار ┃ بيانات MT5 غير حديثة\nما قدرنا نأكد إغلاق صفقات البوت؛ الدخول محظور، راجعي الاتصال فوراً.", now);
+    await alert(db, `stale:${s.event.at}`, "◆ MT5 X DIAB ┃ 🚨 حماية الأخبار · بيانات MT5 غير حديثة\nما قدرنا نأكد إغلاق صفقات البوت؛ الدخول محظور، راجع الاتصال فوراً.", now);
     return s;
   }
   const positions = await botPositions(db, st.payload.positions);
@@ -84,7 +84,7 @@ async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
     const previous = closes?.[0];
     if (previous && ["pending", "leased", "unknown"].includes(previous.status)) {
       if (now - Date.parse(previous.created_at) > 60_000)
-        await alert(db, `unconfirmed:${ticket}`, `🚨 حماية الأخبار ┃ إغلاق التذكرة ${ticket} غير مؤكّد\nMT5 ما أكّد الإغلاق؛ راجعي التذكرة. الدخول ما زال محظوراً.`, now);
+        await alert(db, `unconfirmed:${ticket}`, `◆ MT5 X DIAB ┃ 🚨 حماية الأخبار · إغلاق التذكرة ${ticket} غير مؤكّد\nMT5 ما أكّد الإغلاق؛ راجع التذكرة. الدخول ما زال محظوراً.`, now);
       continue;
     }
     if (previous && now - Date.parse(previous.created_at) < 60_000) continue;
@@ -95,7 +95,7 @@ async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
     });
     if (queueError?.code === "23505") continue;
     if (queueError) throw queueError;
-    await alert(db, `close:${s.event.at}:${ticket}`, `📰 حماية الأخبار ┃ طلب إغلاق\n🎫 ${ticket} · ${s.event.title}\nقبل الخبر بـ5 دقائق: ربحانة أو خسرانة. بانتظار تأكيد MT5، مو إغلاق مؤكّد بعد.`, now);
+    await alert(db, `close:${s.event.at}:${ticket}`, `◆ MT5 X DIAB ┃ 📰 حماية الأخبار · طلب إغلاق\n🎫 ${ticket} · ${s.event.title}\nقبل الخبر بـ5 دقائق: ربحانة أو خسرانة. بانتظار تأكيد MT5، مو إغلاق مؤكّد بعد.`, now);
   }
   return s;
 }
@@ -105,7 +105,7 @@ export async function newsProtectionTick(db: any, now = Date.now(), state?: News
   try { return await protect(db, now, s); }
   catch (e) {
     console.error("news protection failed", e);
-    try { await alert(db, "failure", "🚨 حماية الأخبار ┃ تعذّر إتمام طلب الإغلاق\nالدخول محظور وقت الخبر؛ راجعي تذاكر البوت والاتصال. الإغلاق غير مؤكّد.", now); }
+    try { await alert(db, "failure", "◆ MT5 X DIAB ┃ 🚨 حماية الأخبار · تعذّر إتمام طلب الإغلاق\nالدخول محظور وقت الخبر؛ راجع تذاكر البوت والاتصال. الإغلاق غير مؤكّد.", now); }
     catch (noticeError) { console.error("news protection alert failed", noticeError); }
     // A protection error must never prevent delivery of an already queued CLOSE or stop.
     return s;

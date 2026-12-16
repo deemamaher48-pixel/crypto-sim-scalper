@@ -25,7 +25,7 @@ export async function requestChart(symbol: "XAUUSD" | "XAGUSD", eventKey = crypt
     !settings.heartbeat_at ||
     Date.now() - Date.parse(settings.heartbeat_at) > 60_000
   )
-    throw new Error("التصوير مو جاهز بعد — حدّثي الريلي وجهّزي الوسائط من الأزرار");
+    throw new Error("التصوير مو جاهز بعد — حدّث الريلي وجهّز الوسائط من الأزرار");
   const { error } = await db
     .from("mt5_media_jobs")
     .insert({
@@ -72,13 +72,13 @@ export async function mediaPanel(
     parse_mode: "HTML" as const,
     text: [
       "🎬 <b>MT5 X DIAB ┃ مركز الوسائط</b>",
-      "━━━━━━━━━━━━━━",
+      "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
       `التوثيق التلقائي: <b>${s.enabled ? "🟢 مفعّل" : "⏸ متوقف"}</b>`,
       `📸 صور وبطاقات: ${live && cap.renderer ? "🟢 جاهزة" : "⚠️ بحاجة تجهيز الريلي"}`,
       `🎞 فيديو: ${live && cap.video ? "🟢 جاهز" : "⚠️ بحاجة تجهيز الوسائط"} · ${s.video_enabled ? "مفعّل" : "متوقف"}`,
       `🔊 صوت الفيديو: ${s.audio_enabled ? "مفعّل" : "صامت"}`,
       `🖥 لقطة MT5 الأصلية: ${live && cap.ea_capture ? "🟢 جاهزة" : "⚠️ بحاجة تحديث الإكسبرت"}`,
-      "━━━━━━━━━━━━━━",
+      "┈┈┈┈┈┈┈┈┈┈┈┈┈┈",
       "<b>آخر التوثيقات</b>",
       ...(jobs?.length
         ? jobs.map(
@@ -86,7 +86,7 @@ export async function mediaPanel(
               `${j.symbol === "XAUUSD" ? "🥇" : "🥈"} ${MEDIA_EVENTS[j.event] ?? "صورة"} · ${status[j.status] ?? j.status}${j.result ? `\n<i>${esc(j.result).slice(0, 160)}</i>` : ""}`,
           )
         : ["لا يوجد توثيق بعد"]),
-      ...(note ? ["━━━━━━━━━━━━━━", esc(note)] : []),
+      ...(note ? ["┈┈┈┈┈┈┈┈┈┈┈┈┈┈", esc(note)] : []),
     ].join("\n"),
     kb: [
       [

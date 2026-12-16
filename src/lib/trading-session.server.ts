@@ -120,7 +120,7 @@ export async function tradingState(db: any, symbol: BotSymbol = "XAUUSD") {
       blockers.push(`شموع ${f === "4h" ? "4H" : f === "1h" ? "1H" : "15M"} ناقصة أو قديمة`);
   }
   if (symbol === "XAGUSD" && !validInstrument(p.instruments?.XAGUSD))
-    blockers.push("مواصفات عقد الفضة غير واصلة — حدّثي الإكسبرت");
+    blockers.push("مواصفات عقد الفضة غير واصلة — حدّث الإكسبرت");
   if (risk.brake) blockers.push(BRAKE_TEXT[risk.brake] ?? risk.brake);
   const analysisAt = symbol === "XAGUSD" ? c.silver_analysis_at : c.analysis_at;
   const analysisStatus = symbol === "XAGUSD" ? c.silver_analysis_status : c.analysis_status;

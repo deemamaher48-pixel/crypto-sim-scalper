@@ -193,7 +193,7 @@ export async function newsTick(db: any): Promise<string> {
     notes.push(`${tag}: ${live ? "دخول خبر — بانتظار تأكيد MT5" : "إشارة خبر مراقبة"}`);
     if (!live)
       await notifyOwners(
-        `📰 MT5 X DIAB ┃ صفقة أخبار (مراقبة)\n━━━━━━━━━━━━━━\n${tag}  ·  ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"}  ·  📦 ${s.lot} لوت\n━━━━━━━━━━━━━━\n🎯 الدخول: ${s.entry}\n🛑 الستوب: ${s.stop}\n🏁 الهدف: ${s.target}\n💵 المخاطرة: ${s.riskUsd}$\n━━━━━━━━━━━━━━\n📋 سبب الدخول:\n${s.why.map((w) => "• " + w).join("\n")}`,
+        `◆ MT5 X DIAB ┃ 📰 صفقة أخبار (مراقبة)\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${tag}  ·  ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"}  ·  📦 ${s.lot} لوت\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n🎯 الدخول: ${s.entry}\n🛑 الستوب: ${s.stop}\n🏁 الهدف: ${s.target}\n💵 المخاطرة: ${s.riskUsd}$\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n📋 سبب الدخول:\n${s.why.map((w) => "• " + w).join("\n")}`,
       ).catch(() => {});
   }
   return notes.join("\n") || (ev ? `📰 ${ev.title}: نافذة الخبر مفتوحة` : "📰 جاهز");

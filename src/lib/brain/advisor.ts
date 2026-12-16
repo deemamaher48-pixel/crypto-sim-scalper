@@ -29,39 +29,66 @@ export function hasConflict(pos: AdvisorPosition[], symbol: string, side: string
 
 type Trend = "long" | "short" | null;
 export type AdvisorMarket = { symbol: string; h4: Trend; h1: Trend; regime: { kind: string } | null };
-const LBL: Record<string, string> = { XAUUSD: "الذهب", XAGUSD: "الفضة" };
+const LBL: Record<string, string> = { XAUUSD: "🥇 الذهب", XAGUSD: "🥈 الفضة" };
 
-const tr = (s: Trend) => (s === "long" ? "الميل صاعد" : s === "short" ? "الميل هابط" : "ما في اتجاه واضح");
-const regimeText: Record<string, string> = { range: "السوق متذبذب", unclear: "حالة السوق مو واضحة", trend: "السوق باتجاه", trending: "السوق باتجاه" };
+const tr = (s: Trend) => (s === "long" ? "صاعد ↗" : s === "short" ? "هابط ↘" : "محايد");
+const regimeText: Record<string, string> = { range: "سوق متذبذب", unclear: "حالة غير واضحة", trend: "سوق باتجاه", trending: "سوق باتجاه" };
 const money = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}$`;
-/** Local rule-based advisory text; read-only, no external AI. */
+const px = (n: number) => String(Number(n.toFixed(3)));
+const SEP = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈";
+
+/** Stop reading for one open ticket (display only): secured, or what is left until the +1R chandelier trigger. */
+export function stopReading(p: AdvisorPosition): string {
+  const dir = p.type === "BUY" ? 1 : -1;
+  if (p.sl <= 0) return "⚠️ <b>بلا وقف خسارة ظاهر</b> — الخسارة غير محدودة بستوب";
+  const slMove = (p.sl - p.price_open) * dir;
+  if (slMove >= 0) return "🔒 <b>مؤمّنة (شاندلير نشط)</b> — الستوب عند الدخول أو أفضل";
+  const risk = -slMove;
+  const move = (p.price_current - p.price_open) * dir;
+  const perPt = Math.abs(move) > 1e-9 ? p.profit / move : null;
+  const left = risk - move;
+  const usd = (pts: number) => (perPt && perPt > 0 ? ` (≈ <code>${Math.abs(pts * perPt).toFixed(2)}$</code>)` : "");
+  const trigger = px(p.price_open + dir * risk);
+  const toSecure = left <= 0
+    ? `وصل السعر <code>+1R</code> — بانتظار تحريك الستوب من البوت`
+    : `باقي <code>${px(left)}</code>${usd(left)} للوصول إلى <code>+1R</code> عند <code>${trigger}</code> (تفعيل شاندلير)`;
+  return `⏳ <b>غير مؤمّنة بعد</b> — ${toSecure}\n   المخاطرة عند الستوب: <code>${px(risk)}</code>${usd(risk)}`;
+}
+
+/** Local rule-based advisory text (Telegram HTML); read-only, no external AI. */
 export function localAdvice(pos: AdvisorPosition[], market: AdvisorMarket[], balance: number, equity: number): string {
-  const out: string[] = [`💰 رصيدك ${balance.toFixed(2)}$ · ربح/خسارة الصفقات المفتوحة ${money(equity - balance)} (لسه مو محقّق)`, "", "📈 شو عم يقول السوق؟"];
-  for (const m of market) out.push(`• ${LBL[m.symbol] ?? m.symbol}: على الأربع ساعات ${tr(m.h4)}، وعلى الساعة ${tr(m.h1)}.${m.regime && regimeText[m.regime.kind] ? ` ${regimeText[m.regime.kind]}.` : ""}`);
-  out.push("", "📂 شو وضع صفقات البوت؟");
-  if (!pos.length) out.push("• ما في صفقات بوت مفتوحة.");
+  const out: string[] = [
+    `💼 الرصيد <code>${balance.toFixed(2)}$</code> · العائم <code>${money(equity - balance)}</code>`,
+    SEP,
+    "📈 <b>السوق</b>",
+  ];
+  for (const m of market) {
+    const rg = m.regime && regimeText[m.regime.kind] ? ` · ${regimeText[m.regime.kind]}` : "";
+    out.push(`${LBL[m.symbol] ?? m.symbol}: 4H <b>${tr(m.h4)}</b> · 1H <b>${tr(m.h1)}</b>${rg}`);
+  }
+  out.push(SEP, "📂 <b>صفقات البوت</b>");
+  if (!pos.length) out.push("لا توجد صفقات بوت مفتوحة.");
   for (const p of pos) {
     const sym = symbolOf(p.symbol)!; const dir = p.type === "BUY" ? 1 : -1;
     const h4 = market.find((m) => m.symbol === sym)?.h4 ?? null;
-    const align = h4 == null ? "الأربع ساعات مو واضحة، فما في تأكيد منها لصالح الصفقة" : (h4 === "long") === (dir === 1) ? "✅ اتجاه الأربع ساعات مع الصفقة" : "⚠️ الصفقة عكس اتجاه الأربع ساعات؛ هاد سبب للحذر، مو دليل أكيد إنها رح تخسر";
-    const move = (p.price_current - p.price_open) * dir;
-    const perPt = Math.abs(move) > 1e-9 ? p.profit / move : null;
-    let stop = "⚠️ ما إلها وقف خسارة ظاهر؛ الخسارة مو محدودة بستوب";
-    if (p.sl > 0) {
-      const slMove = (p.sl - p.price_open) * dir;
-      stop = slMove >= 0 ? "🔒 الستوب عالدخول أو أحسن؛ هاد حماية حسب السعر المحدد، مو ضمان ضد الانزلاق أو التكاليف" : perPt ? `⚠️ لسه مو مؤمّنة: إذا وصل السعر للستوب، النتيجة من الدخول تقريباً ${money(slMove * perPt)}، مو خسارة إضافية فوق الربح الحالي. التقدير قبل الانزلاق والتكاليف` : "⚠️ لسه مو مؤمّنة؛ ما بقدر قدّر خسارتها بالدولار من هالبيانات";
-    }
-    out.push(`• ${p.type === "BUY" ? "شراء" : "بيع"} ${LBL[sym]} بحجم ${p.volume} لوت: ${p.profit >= 0 ? "ربحانة" : "خسرانة"} حالياً ${Math.abs(p.profit).toFixed(2)}$، ولسه الصفقة مفتوحة.\n  ${align}.\n  ${stop}.`);
+    const align = h4 == null ? "➖ 4H محايد — لا تأكيد منه" : (h4 === "long") === (dir === 1) ? "✅ مع اتجاه 4H" : "⚠️ عكس اتجاه 4H — سبب للحذر، مو حكم بالخسارة";
+    out.push(
+      `${p.type === "BUY" ? "🟢 شراء" : "🔴 بيع"} ${LBL[sym]} · <code>${p.volume}</code> لوت · 🎫 <code>${p.ticket}</code>`,
+      `   ${p.profit >= 0 ? "رابحة" : "خاسرة"} حالياً <code>${money(p.profit)}</code> · ${align}`,
+      `   ${stopReading(p)}`,
+    );
   }
   const net = netLots(pos); const notes: string[] = [];
   for (const [s, v] of Object.entries(net)) {
     if (pos.some((p) => symbolOf(p.symbol) === s && p.type === "BUY") && pos.some((p) => symbolOf(p.symbol) === s && p.type === "SELL"))
-      notes.push(`⚠️ عندك شراء وبيع بنفس الوقت على ${LBL[s]}؛ مو تأكيد لبعض. صافي الحجم ${Math.abs(v)} لوت ${v > 0 ? "شراء" : v < 0 ? "بيع" : "(متعادل بالحجم، مو بالضرورة بالربح)"}.`);
+      notes.push(`⚠️ شراء وبيع معاً على ${LBL[s]} — الصافي <code>${Math.abs(v)}</code> لوت ${v > 0 ? "شراء" : v < 0 ? "بيع" : "(متعادل بالحجم فقط)"}.`);
   }
-  if (pos.some((p) => p.sl <= 0)) notes.push("⚠️ الأولوية تنتبهي للصفقة اللي بلا وقف خسارة ظاهر؛ التقرير ما بيأمّنها لحاله.");
+  if (pos.some((p) => p.sl <= 0)) notes.push("⚠️ الأولوية: انتبه للصفقة التي بلا وقف خسارة ظاهر.");
   const against = pos.filter((p) => { const h = market.find((m) => m.symbol === symbolOf(p.symbol))?.h4; return h != null && (h === "long") !== (p.type === "BUY"); });
-  if (against.length) notes.push("💭 في صفقة عكس اتجاه الأربع ساعات: انتبهي أكتر لحمايتها، بس هالمعلومة لحالها ما بتكفي لنصيحة إغلاق.");
-  if (!notes.length) notes.push("ما في صفقات متعاكسة أو مخالفة لاتجاه واضح على الأربع ساعات. هاد مو دليل إن الصفقة آمنة؛ راقبي وصف الستوب فوق. هالمعطيات لحالها ما بتكفي لأقلك سكّري أو كمّلي.");
-  out.push("", "🧭 الخلاصة:", ...notes, "", "هاد شرح محلي بقواعد ثابتة للبيانات المتاحة، مو ذكاء اصطناعي خارجي ولا توقع مضمون. ما بيفتح أو بيسكّر أو بيغيّر ستوب؛ إدارة البوت بتضل مثل ما هي.");
+  if (against.length) notes.push("💭 صفقة عكس اتجاه 4H: راقب حمايتها؛ هذه المعلومة وحدها لا تكفي لقرار إغلاق.");
+  const unsecured = pos.filter((p) => p.sl > 0 && (p.sl - p.price_open) * (p.type === "BUY" ? 1 : -1) < 0).length;
+  if (unsecured) notes.push(`⏳ ${unsecured === 1 ? "صفقة واحدة" : `${unsecured} صفقات`} لم تصل <code>+1R</code> بعد؛ الستوب الأصلي هو الحماية الوحيدة حتى ذلك.`);
+  if (!notes.length) notes.push(pos.length ? "لا تعارض ولا مخالفة لاتجاه 4H واضح، والمراكز مؤمّنة حسب الستوب الحالي." : "لا مراكز مفتوحة — لا إجراء مطلوب.");
+  out.push(SEP, `<blockquote>🧭 <b>الخلاصة</b>\n${notes.join("\n")}</blockquote>`, "<i>قراءة محلية بقواعد ثابتة، تقديرية قبل الانزلاق والتكاليف — لا تغيّر أي أمر تداول.</i>");
   return out.join("\n");
 }

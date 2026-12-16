@@ -190,7 +190,7 @@ export async function brainShadowTick(db: any) {
         const exit = o === "win" ? s.target : s.stop,
           usd = pnlOf({ ...s, outcome: o }, p.instruments);
         await notifyOwners(
-          `👁️ MT5 X DIAB ┃ نتيجة مراقبة\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n${o === "win" ? "✅ ضربت الهدف" : "❌ ضربت الستوب"} ┃ ${usd >= 0 ? "+" : ""}${usd.toFixed(2)}$ (افتراضي)\n🎯 ${s.entry} ← ${exit}`,
+          `◆ MT5 X DIAB ┃ 👁️ نتيجة مراقبة\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n${o === "win" ? "✅ ضربت الهدف" : "❌ ضربت الستوب"} ┃ ${usd >= 0 ? "+" : ""}${usd.toFixed(2)}$ (افتراضي)\n🎯 ${s.entry} ← ${exit}`,
         );
       }
       // P8 Mode E: no partial close. Nothing moves before +1R; then lock entry and trail 1.5× 1H ATR. Tighten only.
@@ -296,7 +296,7 @@ export async function brainShadowTick(db: any) {
         });
         if (ok === true)
           await notifyOwners(
-            `⏸️ MT5 X DIAB ┃ وقف حماية\n━━━━━━━━━━━━━━\n${AR[sym]} — ${BRAKE_AR[brake]}\n📉 اليوم ${todayPnl.toFixed(2)}$ ┃ الأسبوع ${weekPnl.toFixed(2)}$\n✅ نتائج MT5 المؤكدة منذ البداية الجديدة`,
+            `◆ MT5 X DIAB ┃ ⏸️ وقف حماية\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${AR[sym]} — ${BRAKE_AR[brake]}\n📉 اليوم ${todayPnl.toFixed(2)}$ ┃ الأسبوع ${weekPnl.toFixed(2)}$\n✅ نتائج MT5 المؤكدة منذ البداية الجديدة`,
           ).catch(() => {});
         continue;
       }
@@ -469,7 +469,7 @@ export async function brainShadowTick(db: any) {
       const rr = (Math.abs(s.target - s.entry) / s.slPts).toFixed(1);
       if (!live)
         await notifyOwners(
-          `${live ? "⚡ MT5 X DIAB ┃ إشارة دخول" : "👁️ MT5 X DIAB ┃ إشارة مراقبة (بلا صفقة)"}\n━━━━━━━━━━━━━━\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ حد الخسارة اليومي ملغي${live ? "\n━━━━━━━━━━━━━━\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
+          `${live ? "◆ MT5 X DIAB ┃ ⚡ إشارة دخول" : "◆ MT5 X DIAB ┃ 👁️ إشارة مراقبة (بلا صفقة)"}\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${AR[sym]} ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"} ┃ ${t(s.type)}\n\n🎯 دخول: ${s.entry}\n🛑 ستوب: ${s.stop}\n🏁 هدف: ${s.target} (${rr}R)\n📦 لوت ${s.lot} ┃ مخاطرة ${s.riskUsd}$\n\n${s.why.join("\n")}\n📅 صفقة اليوم ${(tradesToday ?? 0) + 1}/${HTF.maxPerDay}\n📉 اليوم: ${todayPnl.toFixed(2)}$ ┃ حد الخسارة اليومي ملغي${live ? "\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n⏳ الأمر بالطريق لـ MT5…" : ""}`,
         );
     } catch (e) {
       console.error("brain", sym, e);
@@ -485,7 +485,7 @@ export async function brainShadowTick(db: any) {
           ))
       ) {
         await notifyOwners(
-          `🚨 MT5 X DIAB ┃ خطأ\n━━━━━━━━━━━━━━\n${AR[sym]} — ما انفتحت صفقة`,
+          `◆ MT5 X DIAB ┃ 🚨 خطأ\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${AR[sym]} — ما انفتحت صفقة`,
         ).catch(() => {});
       }
     }

@@ -29,5 +29,5 @@ const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function vpsResultMessage(task: string, ok: boolean, output: string) {
   const name = isVpsTask(task) ? VPS_TASK_AR[task] : task;
   const body = output.trim() ? `\n<pre>${esc(output.trim().slice(0, 3000))}</pre>` : "";
-  return `🖥 <b>MT5 X DIAB ┃ السيرفر</b>\n━━━━━━━━━━━━━━\n${ok ? "✅" : "❌"} ${esc(name)} — ${ok ? "تم" : "فشل"}${body}`;
+  return `🖥 <b>MT5 X DIAB ┃ السيرفر</b>\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${ok ? "✅" : "❌"} ${esc(name)} — ${ok ? "تم" : "فشل"}${body}`;
 }

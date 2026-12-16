@@ -177,7 +177,7 @@ export async function momentumTick(db: any) {
       continue;
     }
     if (!fr) {
-      notes.push(`${tag}: شموع 15د/1H/4H غير حديثة — حدّثي الإكسبرت`);
+      notes.push(`${tag}: شموع 15د/1H/4H غير حديثة — حدّث الإكسبرت`);
       continue;
     }
     const lastBar = fr.m15.at(-1)!,
@@ -356,7 +356,7 @@ export async function momentumTick(db: any) {
     notes.push(`${tag}: ${live ? "إشارة انفجار — بانتظار تأكيد MT5" : "إشارة انفجار مراقبة"}`);
     if (!live)
       await notifyOwners(
-        `🚀 MT5 X DIAB ┃ صفقة انفجار جديدة${live ? "" : " (مراقبة)"}\n━━━━━━━━━━━━━━\n${tag}  ·  ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"}  ·  📦 ${s.lot} لوت\n━━━━━━━━━━━━━━\n🎯 الدخول: ${s.entry}\n🛑 الستوب: ${s.stop}\n🏁 الهدف: ${s.target}  (${(Math.abs(s.target - s.entry) / s.slPts).toFixed(1)}R)\n💵 المخاطرة: ${s.riskUsd}$\n━━━━━━━━━━━━━━\n📋 سبب الدخول:\n${s.why.map((w) => "• " + w).join("\n")}${live ? "\n━━━━━━━━━━━━━━\n⏳ بانتظار تأكيد MT5" : ""}`,
+        `◆ MT5 X DIAB ┃ 🚀 صفقة انفجار جديدة${live ? "" : " (مراقبة)"}\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n${tag}  ·  ${s.side === "long" ? "🟢 شراء" : "🔴 بيع"}  ·  📦 ${s.lot} لوت\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n🎯 الدخول: ${s.entry}\n🛑 الستوب: ${s.stop}\n🏁 الهدف: ${s.target}  (${(Math.abs(s.target - s.entry) / s.slPts).toFixed(1)}R)\n💵 المخاطرة: ${s.riskUsd}$\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n📋 سبب الدخول:\n${s.why.map((w) => "• " + w).join("\n")}${live ? "\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n⏳ بانتظار تأكيد MT5" : ""}`,
       ).catch(() => {});
   }
   await status(notes.join("\n") || "🚀 الانفجارات جاهزة");

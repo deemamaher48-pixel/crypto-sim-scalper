@@ -74,9 +74,9 @@ export const Route = createFileRoute("/api/public/mt5/result")({
               const strat: Record<string, string> = { swing: "🏄 سوينغ H1", scalp: "⚡ سكالب M5", momentum: "🚀 انفجار M15", news: "📰 أخبار M1" };
               const rr = sg && Math.abs(sg.entry - sg.stop) > 0 ? (Math.abs(sg.target - sg.entry) / Math.abs(sg.entry - sg.stop)).toFixed(1) : null;
               const why = sg?.why ? String(sg.why).split(" | ").filter(Boolean).map((w) => `• ${w}`).join("\n") : "";
-              const L = "━━━━━━━━━━━━━━";
+              const L = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈";
               const omsg = [
-                `✅ MT5 X DIAB ┃ تم فتح صفقة`,
+                `◆ MT5 X DIAB ┃ ✅ تم فتح صفقة`,
                 L,
                 `${name[c.symbol] ?? c.symbol ?? "🥇 ذهب"}  ·  ${side}  ·  📦 ${c.lot ?? "-"} لوت`,
                 ...(sg ? [`🧭 النظام: ${strat[sg.strategy] ?? sg.strategy}`] : []),
@@ -98,7 +98,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                   if (snapshot?.payload?.connected && age >= 0 && age <= 60_000) {
                     const { advisorPositions, hasConflict } = await import("@/lib/brain/advisor");
                     if (hasConflict(advisorPositions(snapshot.payload.positions), c.symbol, c.action))
-                      await notifyOwners("💡 تنبيه تعارض: انفتحت صفقة بوت عكس صفقة قائمة على نفس المعدن. هذا مو حكم بخطأ الصفقة. افتحي 📂 الصفقات ثم 💡 رأي المستشار للتحليل؛ ما تغيّر أي أمر تداول.");
+                      await notifyOwners("💡 تنبيه تعارض: انفتحت صفقة بوت عكس صفقة قائمة على نفس المعدن. هذا مو حكم بخطأ الصفقة. افتح 📂 الصفقات ثم 💡 رأي المستشار للتحليل؛ ما تغيّر أي أمر تداول.");
                   }
                 }
               } catch (e) {
@@ -136,7 +136,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
                 r.error === "ea_not_running"
                   ? "الميتاتريدر فاصل أو الإكسبيرت واقف على الـ VPS — لازم إعادة تشغيل"
                   : (REJECTION_AR[rejectionReason] ?? r.error ?? "غير معروف");
-              const msg = `🚨 MT5 X DIAB ┃ أمر ما تنفّذ\n━━━━━━━━━━━━━━\n⚠️ ${name[c.action] ?? c.action} · ${c.symbol}${c.lot ? ` ┃ 📦 ${c.lot}` : ""}\n🎫 ${c.ticket || "-"}\n💬 السبب: ${why}`;
+              const msg = `◆ MT5 X DIAB ┃ 🚨 أمر ما تنفّذ\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n⚠️ ${name[c.action] ?? c.action} · ${c.symbol}${c.lot ? ` ┃ 📦 ${c.lot}` : ""}\n🎫 ${c.ticket || "-"}\n💬 السبب: ${why}`;
               try {
                 const { notifyOwners } = await import("@/lib/mt5-telegram.server");
                 await notifyOwners(msg);

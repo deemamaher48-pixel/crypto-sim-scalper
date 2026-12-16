@@ -1,8 +1,9 @@
 import { REJECTION_AR, observedLevels, statsLine, type P8Stats } from './p8-monitor';
+import { BRAND, LINE, html } from './brand';
 
 export type RejectionCandidate = { symbol: string; strategy: string; side: string; entry: number; slPts: number; barTime: number };
 /** Database uniqueness claims each owner/event once; ambiguous Telegram failures are not blindly replayed. */
-export async function sendP8Once(db: any, key: string, text: string): Promise<void> {
+export async function sendP8Once(db: any, key: string, text: string, parseMode?: 'HTML'): Promise<void> {
   const { data: owners, error } = await db.from('telegram_admins').select('chat_id');
   if (error) throw error;
   const { tg } = await import('./telegram.server');
@@ -12,7 +13,7 @@ export async function sendP8Once(db: any, key: string, text: string): Promise<vo
     if (claim?.code === '23505') continue;
     if (claim) throw claim;
     try {
-      const response = await tg('sendMessage', { chat_id: chatId, text });
+      const response = await tg('sendMessage', { chat_id: chatId, text, ...(parseMode ? { parse_mode: parseMode } : {}) });
       const { error: saved } = await db.from('p8_notifications').update({ status: response.ok ? 'sent' : 'failed' }).eq('event_key', key).eq('chat_id', chatId);
       if (saved || !response.ok) console.error('P8 notification failed', key, saved ?? response.description);
     } catch (e) {
@@ -27,7 +28,13 @@ export async function recordRejection(db: any, c: RejectionCandidate, reason: st
     const { error } = await db.from('brain_rejections').insert({ event_key: key, symbol: c.symbol, strategy: c.strategy, side: c.side, reason, planned_entry: c.entry, sl_pts: c.slPts, details });
     if (error?.code === '23505') return;
     if (error) throw error;
-    if (notify) await sendP8Once(db, `rejection:${key}`, `⛔ P8 ┃ إشارة مرفوضة\n${c.symbol} · ${c.strategy.toUpperCase()} · ${c.side === 'long' ? 'شراء' : 'بيع'}\nالسبب: ${REJECTION_AR[reason] ?? reason}\nالسعر المخطط: ${c.entry} · مسافة الستوب: ${c.slPts}\n${String(details['message'] ?? '')}\nما انفتحت صفقة بسبب هالإشارة.`);
+    if (notify) await sendP8Once(db, `rejection:${key}`, [
+      `${BRAND} ┃ <code>P8</code> · ⛔ إشارة مرفوضة`, LINE,
+      `<b>${html(c.symbol)}</b> · ${html(c.strategy.toUpperCase())} · ${c.side === 'long' ? '🟢 شراء' : '🔴 بيع'}`,
+      `السعر المخطط <code>${html(c.entry)}</code> · مسافة الستوب <code>${html(c.slPts)}</code>`,
+      `<blockquote><b>السبب:</b> ${html(REJECTION_AR[reason] ?? reason)}${details['message'] ? `\n${html(details['message'])}` : ''}</blockquote>`,
+      '<i>لم تُفتح صفقة بسبب هذه الإشارة.</i>',
+    ].join('\n'), 'HTML');
   } catch (e) { console.error('P8 rejection observation failed', e); }
 }
 export async function observeCandidate(db: any, c: RejectionCandidate, message: string, reason = "smart_entry_block"): Promise<void> {
@@ -56,7 +63,12 @@ export async function observeProfitMilestones(db: any, payload: any): Promise<vo
       const s = (signals ?? []).find((s: any) => s.command_id === c.id);
       if (!s || !pos) continue;
       for (const level of observedLevels(s.side, Number(pos.price_open), Number(pos.price_current), Number(s.sl_pts))) {
-        await sendP8Once(db, `profit:${ticket}:${level}R`, `📈 P8 ┃ الصفقة وصلت ${level}R\n${s.symbol} · ${s.strategy.toUpperCase()} · ${s.side === 'long' ? 'شراء' : 'بيع'}\n🎫 ${ticket} · ربح عائم ${Number(pos.profit ?? 0).toFixed(2)}$\nحسب سعر الوسيط الحالي ومسافة الستوب الأصلية. مو ربح محقق ولا ضمان للإغلاق.`);
+        await sendP8Once(db, `profit:${ticket}:${level}R`, [
+          `${BRAND} ┃ <code>P8</code> · 📈 وصلت <code>${level}R</code>`, LINE,
+          `<b>${html(s.symbol)}</b> · ${html(String(s.strategy).toUpperCase())} · ${s.side === 'long' ? '🟢 شراء' : '🔴 بيع'}`,
+          `🎫 <code>${ticket}</code> · عائم <code>${Number(pos.profit ?? 0).toFixed(2)}$</code>`,
+          `<blockquote>${level === 1 ? 'عند +1R يبدأ شاندلير: قفل الدخول ثم تريل 1.5× ATR.' : 'شاندلير يلاحق السعر — تشديد فقط.'}\nمحسوبة من سعر الوسيط الحالي ومسافة الستوب الأصلية؛ ربح عائم غير محقق.</blockquote>`,
+        ].join('\n'), 'HTML');
       }
     }
   } catch (e) { console.error('P8 milestone observation failed', e); }
@@ -73,13 +85,13 @@ export async function p8Report(db: any, now = new Date()): Promise<string> {
     const n = Number(s.count);
     const pf = Number(s.gross_loss) > 0 ? (Number(s.gross_win) / Number(s.gross_loss)).toFixed(2) : Number(s.gross_win) > 0 ? '∞ (بلا خسائر)' : '—';
     const averageR = s.avg_r == null ? 'غير متاح' : Number(s.avg_r).toFixed(2);
-    return `• الصفقات المغلقة: ${n} · نسبة النجاح: ${n ? (Number(s.wins) / n * 100).toFixed(1) : '0'}%\n\n• الصافي: ${Number(s.net).toFixed(2)}$ · PF: ${pf} · متوسط R: ${averageR} (${Number(s.r_count)}/${n})`;
+    return `• الصفقات المغلقة: ${n} · نسبة النجاح: ${n ? (Number(s.wins) / n * 100).toFixed(1) : '0'}%\n• الصافي: ${Number(s.net).toFixed(2)}$ · PF: ${pf} · متوسط R: ${averageR} (${Number(s.r_count)}/${n})`;
   };
   return ['📊 P8 ┃ تقييم الأداء (UTC)',
     `الفترة: ${from.slice(0, 16).replace('T', ' ')} ← ${now.toISOString().slice(0, 16).replace('T', ' ')}`,
-    `🔹 العينة العادية:\n\n${summary(r.regular)}`,
-    ...(r.groups?.length ? [`تفصيل حسب المحرك والاتجاه:\n\n${r.groups.map(g => `• ${g.strategy === 'all' ? 'كل المحركات' : g.strategy.toUpperCase()} · ${g.side === 'all' ? 'الاتجاهين' : g.side === 'long' ? 'شراء' : 'بيع'}: ${statsLine(g.stats)}`).join('\n')}`] : []),
-    `🎄 فترة الأعياد (24/12 – 02/01 — منفصلة):\n\n${summary(r.holiday)}`,
-    `🚫 الإشارات المرفوضة:\n\n${r.rejections?.length ? r.rejections.map(x => `• ${REJECTION_AR[x.reason] ?? x.reason}: ${x.count}`).join('\n') : '• لا توجد إشارات مرفوضة خلال الفترة'}`,
-    'ℹ️ ملاحظة: تُحتسب الصفقات المغلقة المؤكدة من الوسيط فقط (الصفقات المفتوحة لا تُدرج حتى تُغلق)، ولا تُستبدل المخاطرة الناقصة بصفر؛ بدون صفقات يدوية أو أخبار.'].join('\n\n');
+    `🔹 العينة العادية:\n${summary(r.regular)}`,
+    ...(r.groups?.length ? [`تفصيل حسب المحرك والاتجاه:\n${r.groups.map(g => `• ${g.strategy === 'all' ? 'كل المحركات' : g.strategy.toUpperCase()} · ${g.side === 'all' ? 'الاتجاهين' : g.side === 'long' ? 'شراء' : 'بيع'}: ${statsLine(g.stats)}`).join('\n')}`] : []),
+    `🎄 فترة الأعياد (24/12 – 02/01 — منفصلة):\n${summary(r.holiday)}`,
+    `🚫 الإشارات المرفوضة:\n${r.rejections?.length ? r.rejections.map(x => `• ${REJECTION_AR[x.reason] ?? x.reason}: ${x.count}`).join('\n') : '• لا توجد إشارات مرفوضة خلال الفترة'}`,
+    'ℹ️ ملاحظة: تُحتسب الصفقات المغلقة المؤكدة من الوسيط فقط (الصفقات المفتوحة لا تُدرج حتى تُغلق)، ولا تُستبدل المخاطرة الناقصة بصفر؛ بدون صفقات يدوية أو أخبار.'].join('\n\n').replace('(UTC)\n\nالفترة', '(UTC)\nالفترة');
 }

@@ -66,7 +66,7 @@ async function handle(u: any) {
     if (first)
       await T.tg("sendMessage", {
         chat_id: chatId,
-        text: "⛔ MT5 X DIAB\n━━━━━━━━━━━━━━\nهذا النظام خاص ومغلق.\nسيتم حظرك من النظام مؤقتاً.",
+        text: "⛔ MT5 X DIAB\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nهذا النظام خاص ومغلق.\nسيتم حظرك من النظام مؤقتاً.",
       });
     return;
   }
@@ -134,7 +134,7 @@ async function handle(u: any) {
 }
 
 const CHECK_BTN = "📡 فحص النظام";
-const L = "━━━━━━━━━━━━━━";
+const L = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈";
 
 async function healthText(db: any): Promise<string> {
   const { tradingState } = await import("@/lib/trading-session.server");

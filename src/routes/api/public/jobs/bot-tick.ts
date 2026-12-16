@@ -74,8 +74,8 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
             await notifyOwners(
               down
-                ? "🚨 MT5 X DIAB ┃ انقطاع\n━━━━━━━━━━━━━━\nالسيرفر أو الميتاتريدر فاصل.\n⏸️ ما في صفقات لحتى يرجع الاتصال."
-                : "✅ MT5 X DIAB ┃ رجع الاتصال\n━━━━━━━━━━━━━━\nالميتاتريدر متصل والعقل شغّال طبيعي.",
+                ? "◆ MT5 X DIAB ┃ 🚨 انقطاع\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nالسيرفر أو الميتاتريدر فاصل.\n⏸️ ما في صفقات لحتى يرجع الاتصال."
+                : "◆ MT5 X DIAB ┃ ✅ رجع الاتصال\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nالميتاتريدر متصل والعقل شغّال طبيعي.",
             );
           }
         } catch (e) {
@@ -106,8 +106,8 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
             const { notifyOwners } = await import("@/lib/mt5-telegram.server");
             await notifyOwners(
               stale
-                ? "⚠️ MT5 X DIAB ┃ الشموع واقفة\n━━━━━━━━━━━━━━\nشموع إنزو ما عم توصل.\n⏸️ الدخول موقّف لحتى ترجع — تأكدي إن SimpleBridge شغّال."
-                : "✅ MT5 X DIAB ┃ الشموع رجعت\n━━━━━━━━━━━━━━\nالعقل رجع يحلل طبيعي.",
+                ? "◆ MT5 X DIAB ┃ ⚠️ الشموع واقفة\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nشموع إنزو ما عم توصل.\n⏸️ الدخول موقّف لحتى ترجع — تأكّد إن SimpleBridge شغّال."
+                : "◆ MT5 X DIAB ┃ ✅ الشموع رجعت\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nالعقل رجع يحلل طبيعي.",
             );
           }
         } catch (e) {

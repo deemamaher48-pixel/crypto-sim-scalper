@@ -80,7 +80,7 @@ export function mediaCaption(job: {
   context: Record<string, unknown>;
 }) {
   const c = job.context;
-  const line = "━━━━━━━━━━━━━━";
+  const line = "┈┈┈┈┈┈┈┈┈┈┈┈┈┈";
   const buy = c["side"] === "BUY";
   const entry = num(c["entry"]), sl = num(c["sl"]), tp = num(c["tp"]), profit = num(c["profit"]);
   const risk = Number.isFinite(entry) && Number.isFinite(sl) && sl > 0 ? Math.abs(entry - sl) : NaN;
