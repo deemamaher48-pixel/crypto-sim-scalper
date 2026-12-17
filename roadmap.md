@@ -19,3 +19,5 @@
 - [x] Channel phase 2: captions, anti-spam stop rule, close kinds, once-only threaded publisher with text fallback, private preview; tests pass
 - [ ] Channel watermark @FXDIAB: must be drawn by the VPS media program (v2.1 was installed by hand and is not in the project) — waits on the owner
 - [ ] Channel phases 3–5 (execution hooks, news guard, panel switch + test button) wait for the owner's go-ahead
+
+- [ ] Owner asked for a test chart snapshot (media v2.2 watermark check)
