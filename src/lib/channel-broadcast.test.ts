@@ -60,7 +60,7 @@ describe("channel captions", () => {
     expect(closeCaption(sell, 3730.86, "sl")).toContain("−1.00R");
   });
   it("stop reply names the locked R", () => {
-    expect(stopCaption(sell, 3671.55, "TRAIL_2", 1.335)).toContain("+1.34R");
+    expect(stopCaption(sell, 3671.55, "TRAIL_2", rAt(sell, 3671.55) ?? 0)).toContain("+1.34R");
     expect(stopCaption(sell, 3705.46, "BE", 0)).toContain("بلا مخاطرة");
   });
   it("escapes unexpected strategy text", () => {
