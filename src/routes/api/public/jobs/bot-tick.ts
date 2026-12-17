@@ -113,6 +113,11 @@ export const Route = createFileRoute("/api/public/jobs/bot-tick")({
         } catch (e) {
           console.error("candles watchdog", e);
         }
+        // Advisory broadcasts run after trading/protection, never before them.
+        try {
+          const { channelNewsTick } = await import("@/lib/channel-news.server");
+          await channelNewsTick(supabaseAdmin);
+        } catch (e) { console.error("channel news tick", e); }
         const failed = results.filter((r) => r.status === "rejected").length;
         return Response.json({ ok: true, failed });
       },

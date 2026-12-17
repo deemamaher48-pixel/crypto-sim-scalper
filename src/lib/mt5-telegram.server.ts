@@ -53,6 +53,7 @@ async function control() {
     scalp_enabled: boolean;
     momentum_enabled: boolean;
     nas_enabled: boolean;
+    channel_broadcast_enabled: boolean;
   };
 }
 
@@ -180,6 +181,7 @@ export async function mt5Panel(note?: string): Promise<Panel> {
       { text: "📘 قواعد P8", callback_data: "mt5:details" },
       { text: "⚙️ الإعدادات", callback_data: "mt5:settings" },
     ],
+    [{ text: "📢 بث القناة", callback_data: "mt5:channel" }],
     [
       { text: "🖥 VPS", callback_data: "mt5:vps" },
       { text: "🎬 الوسائط", callback_data: "mt5:media" },
@@ -194,6 +196,19 @@ export async function mt5Panel(note?: string): Promise<Panel> {
     ],
   ];
   return { text, kb, parse_mode: "HTML" };
+}
+
+async function channelPanel(note?: string): Promise<Panel> {
+  const c = await control();
+  return {
+    parse_mode: "HTML",
+    text: `${BRAND} · 📢 <b>قناة @FXDIAB</b>\n${LINE}\nالبث: <b>${c.channel_broadcast_enabled ? "🟢 شغال" : "⏸ معطّل"}</b>\nفتح مؤكد، تأمين وتحديثات كل +0.5R، إغلاق مؤكد، وتنبيهات الأخبار.\nالنص أولاً؛ صورة الشارت تلحقه إذا الوسائط جاهزة.\nتغيير البث ما بيغيّر التداول.${note ? `\n<blockquote>${html(note)}</blockquote>` : ""}`,
+    kb: [
+      [{ text: c.channel_broadcast_enabled ? "⏸ تعطيل بث القناة" : "▶ تفعيل بث القناة", callback_data: `mt5:channelset:${c.channel_broadcast_enabled ? "0" : "1"}` }],
+      [{ text: "🧪 اختبار بث القناة", callback_data: "mt5:channeltestask" }],
+      [{ text: "🔄 تحديث", callback_data: "mt5:channel" }, ...back],
+    ],
+  };
 }
 
 async function newsPanel(note?: string): Promise<Panel> {
@@ -472,6 +487,25 @@ export async function mt5Action(a: string): Promise<Panel> {
   const d = await db();
   const now = new Date().toISOString();
   const [k, v] = a.split(":");
+  if (k === "channel") return channelPanel();
+  if (k === "channelset") {
+    if (v !== "0" && v !== "1") return channelPanel("⚠️ زر غير صالح — حدّث اللوحة");
+    const enabled = v === "1";
+    const { data, error } = await d.from("mt5_control")
+      .update({ channel_broadcast_enabled: enabled }).eq("id", 1).select("channel_broadcast_enabled").single();
+    if (error || data?.channel_broadcast_enabled !== enabled) throw new Error("ما انحفظ تغيير بث القناة");
+    return channelPanel(enabled ? "✅ تم تفعيل البث فقط؛ التداول ما تغيّر" : "⏸ تم تعطيل البث فقط؛ التداول ما تغيّر");
+  }
+  if (k === "channeltestask") return {
+    parse_mode: "HTML", text: "🧪 رح يننشر اختبار واضح بالقناة العامة @FXDIAB، مو صفقة حقيقية. تأكّد؟",
+    kb: [[{ text: "✅ نشر الاختبار", callback_data: "mt5:channeltest" }, { text: "رجوع", callback_data: "mt5:channel" }]],
+  };
+  if (k === "channeltest") {
+    const { publishAnnouncement } = await import("./channel-news.server");
+    const sent = await publishAnnouncement(d, `TEST_${Math.floor(Date.now() / 60_000)}`,
+      `${BRAND} · 🧪 <b>اختبار بث @FXDIAB</b>\n${LINE}\nهالرسالة اختبار اتصال وتنسيق فقط، مو إشارة أو صفقة حقيقية.\nالتداول ما تغيّر.`);
+    return channelPanel(sent ? "✅ وصل منشور الاختبار للقناة" : "⚠️ الاختبار ما تأكد؛ افحص صلاحية البوت بالقناة أو انتظر دقيقة إذا كررته");
+  }
   if (k === "media") return mediaPanel();
   if (k === "shot") {
     if (v !== "XAUUSD" && v !== "XAGUSD") return mediaPanel("⚠️ رمز غير صالح");

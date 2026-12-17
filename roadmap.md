@@ -19,7 +19,8 @@
 - [x] Channel phase 2: captions, anti-spam stop rule, close kinds, once-only threaded publisher with text fallback, private preview; tests pass
 - [x] Channel watermark @FXDIAB installed on the VPS by the owner (media v2.2+); project copy of media_worker.py is still v1.0
 - [x] Channel phase 3: observeChannel hooked into /status (open, stop steps, confirmed close); takes effect after publishing
-- [ ] Channel phases 4–5 (news guard, panel switch + test button, chart photo on posts) wait for the owner's go-ahead
+- [ ] Complete channel phases 4–5: news notices, verified panel switch and confirmed public test, asynchronous chart replies; run regressions
+- [ ] Verify live activation after publishing; preserve trading and keep broadcast off until owner enables it
 
 - [x] Test chart snapshot requested for gold (job 154ec96d)
 - [x] Reconnected Cloudflare API and GitHub API after the latest workspace move

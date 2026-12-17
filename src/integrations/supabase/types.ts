@@ -219,6 +219,31 @@ export type Database = {
         }
         Relationships: []
       }
+      channel_announcements: {
+        Row: {
+          created_at: string
+          error: string | null
+          event_key: string
+          message_id: number | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          event_key: string
+          message_id?: number | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          event_key?: string
+          message_id?: number | null
+          status?: string
+        }
+        Relationships: []
+      }
       channel_signal_events: {
         Row: {
           created_at: string
