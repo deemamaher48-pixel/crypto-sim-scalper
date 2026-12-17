@@ -33,7 +33,7 @@ const px = (symbol: string, v: number) => code(v.toFixed(digits(symbol)));
 const signed = (v: number, d = 2) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(d)}`;
 const head = (s: ChannelSignal) =>
   `${s.symbol === "XAGUSD" ? "🥈" : "🥇"} <b>${html(s.symbol)}</b>  ·  ${s.side === "BUY" ? "🟢 <b>BUY</b>" : "🔴 <b>SELL</b>"}`;
-const foot = (s: ChannelSignal) => `<i>تنفيذ حقيقي مؤكَّد من الوسيط · #${s.ticket}</i>`;
+const foot = (s: ChannelSignal) => `<i>تنفيذ حقيقي مؤكَّد من الوسيط · #${s.ticket}</i>\n@XDIAB_BOT ┃ @FXDIAB`;
 
 /** Initial risk as a price distance; null when the entry stop is unknown. */
 export function riskOf(s: Pick<ChannelSignal, "entry" | "sl">): number | null {
@@ -78,6 +78,7 @@ export function closeKind(reason: number | null | undefined, r: number | null): 
 export function openCaption(s: ChannelSignal): string {
   const risk = riskOf(s);
   const rr = risk !== null && ok(s.tp) ? Math.abs(s.tp - s.entry) / risk : null;
+  const riskPts = risk !== null ? risk.toFixed(digits(s.symbol)) : null;
   return [
     `${CHANNEL_BRAND} ┃ ⚡ <b>إشارة جديدة</b>`,
     LINE,
@@ -85,7 +86,7 @@ export function openCaption(s: ChannelSignal): string {
     ENGINE[s.strategy] ?? `P8 — ${html(s.strategy)}`,
     LINE,
     `🎯 Entry: ${px(s.symbol, s.entry)}`,
-    `🛑 SL: ${ok(s.sl) ? px(s.symbol, s.sl) : "—"}`,
+    `🛑 SL: ${ok(s.sl) ? px(s.symbol, s.sl) : "—"}${riskPts ? `  (−${riskPts} pts)` : ""}`,
     `🏁 TP: ${ok(s.tp) ? px(s.symbol, s.tp) : "—"}${rr !== null ? `  (${rr.toFixed(1)}R)` : ""}`,
     LINE,
     foot(s),
@@ -141,32 +142,37 @@ export interface BrokerPosition {
   tp: number | null;
   comment: string;
 }
-export interface TrackedSignal extends ChannelSignal {
+
+export interface TrackedSignal {
+  ticket: number;
+  symbol: string;
+  side: ChannelSide;
   lot: number | null;
+  entry: number;
+  sl: number | null;
+  tp: number | null;
   currentSl: number | null;
   secured: boolean;
   lastBroadcastR: number;
   posted: boolean;
 }
+
 export interface ChannelPlan {
   opens: BrokerPosition[];
   stops: { ticket: number; sl: number }[];
-  closes: { ticket: number; price: number | null; reason: number | null; pnl: number }[];
+  closes: { ticket: number; pnl: number; price: number | null; reason: number | null }[];
 }
 
-const METALS: Record<string, string> = {
-  XAUUSD: "XAUUSD",
-  "XAUUSD.INZO": "XAUUSD",
-  GOLD: "XAUUSD",
-  XAGUSD: "XAGUSD",
-  "XAGUSD.INZO": "XAGUSD",
+export const METALS: Record<string, string> = {
+  XAUUSD: "XAUUSD", "XAUUSD.INZO": "XAUUSD", GOLD: "XAUUSD",
+  XAGUSD: "XAGUSD", "XAGUSD.INZO": "XAGUSD", SILVER: "XAGUSD",
 };
-/** Units per lot, used only to turn a confirmed broker result back into an exit price for display. */
-const CONTRACT: Record<string, number> = { XAUUSD: 100, XAGUSD: 5000 };
+export const CONTRACT: Record<string, number> = { XAUUSD: 100, XAGUSD: 5000 };
+
 const level = (v: unknown): number | null => (ok(Number(v)) ? Number(v) : null);
 
 export function channelStrategy(comment: string): string {
-  const c = comment.toLowerCase();
+  const c = comment.trim().toLowerCase();
   if (c.startsWith("brain mom news")) return "news";
   if (c.startsWith("brain scalp")) return "scalp";
   return c.startsWith("brain mom") ? "momentum" : "swing";
@@ -225,10 +231,17 @@ export function channelPlan(
   const known = new Set(tracked.map((t) => t.ticket));
   const live = new Map(next.map((p) => [p.ticket, p]));
   const before = new Map(prev.map((p) => [p.ticket, p]));
-  const done = new Map<number, number>();
+  const done = new Map<number, { pnl: number; closePrice: number | null; reason: number | null }>();
   for (const d of Array.isArray(deals) ? deals : []) {
-    const t = Number(d?.ticket);
-    if (t > 0 && d?.profit != null && Number.isFinite(Number(d.profit))) done.set(t, Number(d.profit));
+    const t = Number((d as any)?.ticket);
+    const pnl = Number((d as any)?.profit);
+    if (t > 0 && Number.isFinite(pnl)) {
+      const pxRaw = Number((d as any)?.close_price);
+      const closePx = ok(pxRaw) ? pxRaw : null;
+      const rRaw = Number((d as any)?.reason);
+      const reason = Number.isFinite(rRaw) && rRaw > 0 ? rRaw : null;
+      done.set(t, { pnl, closePrice: closePx, reason });
+    }
   }
   const plan: ChannelPlan = { opens: [], stops: [], closes: [] };
   for (const p of next)
@@ -243,13 +256,15 @@ export function channelPlan(
         plan.stops.push({ ticket: t.ticket, sl: p.sl });
       continue;
     }
-    const pnl = done.get(t.ticket);
-    if (pnl === undefined) continue;
+    const dealInfo = done.get(t.ticket);
+    if (!dealInfo) continue;
     const old = before.get(t.ticket);
+    const inferred = inferClose(t, { sl: old?.sl ?? t.currentSl, tp: old?.tp ?? t.tp }, dealInfo.pnl);
     plan.closes.push({
       ticket: t.ticket,
-      pnl,
-      ...inferClose(t, { sl: old?.sl ?? t.currentSl, tp: old?.tp ?? t.tp }, pnl),
+      pnl: dealInfo.pnl,
+      price: dealInfo.closePrice ?? inferred.price,
+      reason: dealInfo.reason ?? inferred.reason,
     });
   }
   return plan;
