@@ -284,8 +284,8 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
             sl: p.sl,
             tp: p.tp,
             lot: p.lot,
-            price: p.price,
-            profit: p.profit,
+            price: Number(next.positions.find((x: any) => Number(x.ticket) === p.ticket)?.price) || p.entry,
+            profit: Number(next.positions.find((x: any) => Number(x.ticket) === p.ticket)?.profit) || 0,
           });
         }
     }

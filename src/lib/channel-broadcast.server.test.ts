@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { broadcastClose, broadcastOpen, broadcastStop, deliverChannelChart } from "./channel-broadcast.server";
+import { broadcastClose, broadcastOpen, broadcastStop, deliverChannelChart, prepareChannelOpen } from "./channel-broadcast.server";
 import { tg, tgMultipart } from "./telegram.server";
 
 let nextId = 500;
@@ -17,10 +17,13 @@ function fakeDb(enabled = true) {
     mt5_control: [{ id: 1, channel_broadcast_enabled: enabled }],
     channel_signals: [],
     channel_signal_events: [],
+    mt5_media_jobs: [],
+    mt5_media_settings: [{ id: 1, capabilities: { renderer: true }, heartbeat_at: new Date().toISOString() }],
   };
   const unique: Record<string, string[]> = {
     channel_signals: ["ticket"],
     channel_signal_events: ["ticket", "event_key"],
+    mt5_media_jobs: ["event_key"],
   };
   const db: any = {
     from(table: string) {
@@ -137,12 +140,53 @@ describe("channel broadcaster", () => {
     const form = vi.mocked(tgMultipart).mock.calls[0]?.[1];
     expect(form?.get("reply_parameters")).toBe(JSON.stringify({ message_id: 500, allow_sending_without_reply: true }));
   });
-  it("a chart never publishes an orphan or bypasses a disabled broadcast", async () => {
+  it("publishes a primary photo with the full entry caption and saves its id for replies", async () => {
     const { db, records } = fakeDb();
     records["channel_signals"]?.push({ ...sell, message_id: null });
-    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("no_entry_post");
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).sent).toBe(true);
+    const form = vi.mocked(tgMultipart).mock.calls[0]?.[1];
+    expect(form?.get("caption")).toContain("إشارة جديدة");
+    expect(form?.get("caption")).toContain("3705.46");
+    expect(form?.get("reply_parameters")).toBeNull();
+    expect(records["channel_signals"]?.[0]?.message_id).toBe(500);
+    expect(records["channel_signal_events"]?.[0]?.event_key).toBe("OPEN");
+    expect(tg).not.toHaveBeenCalled();
+    await broadcastStop(db, sell.ticket, sell.entry);
+    expect(bodyOf(0)["reply_parameters"].message_id).toBe(500);
+  });
+  it("does not bypass disabled broadcasting or publish an unknown ticket", async () => {
+    const { db, records } = fakeDb();
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("unknown_ticket");
+    records["channel_signals"]?.push({ ...sell, message_id: null });
     records["mt5_control"]![0].channel_broadcast_enabled = false;
     expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("disabled");
     expect(tgMultipart).not.toHaveBeenCalled();
+  });
+  it("queues one chart without publishing text, then falls back on the first snapshot after 15 seconds", async () => {
+    const { db, records } = fakeDb();
+    const now = Date.now();
+    expect((await prepareChannelOpen(db, { ...sell, lot: 0.01 }, now)).reason).toBe("waiting_chart");
+    expect((await prepareChannelOpen(db, sell, now + 14_999)).reason).toBe("waiting_chart");
+    expect(tg).not.toHaveBeenCalled();
+    expect(records["mt5_media_jobs"]).toHaveLength(1);
+    expect(records["mt5_media_jobs"]?.[0]?.context).toMatchObject({ strategy: "swing", entry: sell.entry, channel_ticket: sell.ticket });
+    expect((await prepareChannelOpen(db, sell, now + 15_000)).sent).toBe(true);
+    expect((await prepareChannelOpen(db, sell, now + 20_000)).reason).toBe("duplicate");
+    expect(tg).toHaveBeenCalledTimes(1);
+  });
+  it("publishes text immediately if the renderer is unavailable", async () => {
+    const { db, records } = fakeDb();
+    records["mt5_media_settings"] = [];
+    expect((await prepareChannelOpen(db, sell)).sent).toBe(true);
+    expect(records["mt5_media_jobs"]).toHaveLength(0);
+  });
+  it("a ready primary chart wins against timeout text with the same OPEN claim", async () => {
+    const { db, records } = fakeDb();
+    const now = Date.now();
+    await prepareChannelOpen(db, sell, now);
+    await deliverChannelChart(db, sell.ticket, new Blob(["png"]));
+    expect((await prepareChannelOpen(db, sell, now + 20_000)).reason).toBe("duplicate");
+    expect(records["channel_signal_events"]).toHaveLength(1);
+    expect(tg).not.toHaveBeenCalled();
   });
 });
