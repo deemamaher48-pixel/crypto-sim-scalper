@@ -275,7 +275,7 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
       const bot = new Set((cmds ?? []).map((c: any) => Number(c.result?.ticket ?? c.ticket)));
       for (const p of plan.opens)
         if (bot.has(p.ticket)) {
-          const result = await broadcastOpen(db, {
+          await prepareChannelOpen(db, {
             ticket: p.ticket,
             symbol: p.symbol,
             side: p.side,
@@ -284,8 +284,9 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
             sl: p.sl,
             tp: p.tp,
             lot: p.lot,
+            price: p.price,
+            profit: p.profit,
           });
-          if (result.sent) await queueChannelChart(db, p.ticket, p.symbol);
         }
     }
     for (const s of plan.stops) await broadcastStop(db, s.ticket, s.sl);
@@ -302,21 +303,60 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
   }
 }
 
-/** Chart generation is independent: the confirmed text has already been sent. */
-async function queueChannelChart(db: Db, ticket: number, symbol: string): Promise<void> {
+/** Persisted wait, checked on broker snapshots: no sleeping worker or trading delay. */
+export async function prepareChannelOpen(
+  db: Db,
+  s: ChannelSignal & { lot?: number | null; price?: number; profit?: number },
+  now = Date.now(),
+): Promise<PublishResult> {
   try {
-    const { data: settings } = await db.from("mt5_media_settings").select("capabilities,heartbeat_at").eq("id", 1).single();
-    if (!settings?.capabilities?.renderer || Date.now() - Date.parse(settings.heartbeat_at ?? "") > 60_000 ||
-        !Number.isFinite(Date.parse(settings?.heartbeat_at ?? ""))) return;
-    const { error } = await db.from("mt5_media_jobs").insert({
-      event_key: `channel:${ticket}:open`, event: "snapshot", symbol, ticket,
-      context: { channel_ticket: ticket, captured_at: new Date().toISOString().replace("T", " ").slice(0, 19) },
+    const { data: control } = await db.from("mt5_control").select("channel_broadcast_enabled").eq("id", 1).single();
+    if (!control?.channel_broadcast_enabled) return { sent: false, reason: "disabled" };
+    const { error: stored } = await db.from("channel_signals").insert({
+      ticket: s.ticket, symbol: s.symbol, side: s.side, strategy: s.strategy,
+      lot: s.lot ?? null, entry: s.entry, sl: s.sl, current_sl: s.sl, tp: s.tp,
     });
-    if (error && error.code !== "23505") console.error("channel chart queue failed", ticket);
-  } catch (e) { console.error("channel chart queue", String(e).slice(0, 200)); }
+    if (stored && stored.code !== "23505") return { sent: false, reason: "store_failed" };
+    const { data: signal, error: readError } = await db.from("channel_signals").select("*").eq("ticket", s.ticket).single();
+    if (readError || !signal) return { sent: false, reason: "store_failed" };
+    if (signal.message_id) return { sent: false, reason: "duplicate" };
+    const fallback = () => publishChannelEvent(db, { ticket: s.ticket, eventKey: "OPEN", text: openCaption(rowToSignal(signal)) });
+    const key = `channel:${s.ticket}:open`;
+    const { data: job, error: jobError } = await db.from("mt5_media_jobs").select("status,created_at,expires_at")
+      .eq("event_key", key).single();
+    if (jobError && jobError.code !== "PGRST116") return { sent: false, reason: "queue_failed" };
+    if (job) {
+      const age = now - Date.parse(job.created_at);
+      if (["failed", "expired", "done"].includes(job.status) || !Number.isFinite(age) || age >= 15_000 ||
+          Date.parse(job.expires_at) <= now) return fallback();
+      return { sent: false, reason: "waiting_chart" };
+    }
+    const { data: settings } = await db.from("mt5_media_settings").select("capabilities,heartbeat_at").eq("id", 1).single();
+    if (!settings?.capabilities?.renderer || now - Date.parse(settings.heartbeat_at ?? "") > 60_000 ||
+        !Number.isFinite(Date.parse(settings?.heartbeat_at ?? ""))) return fallback();
+    const { error } = await db.from("mt5_media_jobs").insert({
+      event_key: key, event: "snapshot", symbol: s.symbol, ticket: s.ticket,
+      created_at: new Date(now).toISOString(),
+      context: { ...rowToSignal(signal), lot: signal.lot, price: s.price ?? s.entry,
+        profit: s.profit ?? 0, channel_ticket: s.ticket,
+        captured_at: new Date(now).toISOString().replace("T", " ").slice(0, 19) },
+    });
+    if (error && error.code !== "23505") return fallback();
+    return { sent: false, reason: "waiting_chart" };
+  } catch (e) {
+    console.error("channel chart queue", String(e).slice(0, 200));
+    return { sent: false, reason: "error" };
+  }
 }
 
 export async function deliverChannelChart(db: Db, ticket: number, photo: Blob): Promise<PublishResult> {
+  const { data: row, error } = await db.from("channel_signals").select("*").eq("ticket", ticket).single();
+  if (error || !row) return { sent: false, reason: "unknown_ticket" };
+  // OPEN is the same durable claim for the photo and timeout text: only one can win.
+  if (!row.message_id) return publishChannelEvent(db, {
+    ticket, eventKey: "OPEN", photo, text: openCaption(rowToSignal(row)),
+  });
+  // Late images (or entries already posted by the older version) remain threaded.
   return publishChannelEvent(db, { ticket, eventKey: "CHART_OPEN", photo,
     text: "📸 <b>@FXDIAB</b> · شارت الصفقة المؤكدة\nالصورة للتوضيح؛ مستويات التنفيذ من الوسيط، وقد تتغير بعد التصوير." });
 }

@@ -208,7 +208,7 @@ async function deliver(request: Request, db: Awaited<ReturnType<typeof bridgeDb>
   const { data: job, error } = await db.from("mt5_media_jobs").select("*").eq("id", id).single();
   if (error || !job || job.status !== "leased" || Date.parse(job.expires_at) <= Date.now())
     return Response.json({ error: "inactive_job" }, { status: 410 });
-  // Channel-only job: never send this snapshot to owners or delay the entry text.
+  // Channel-only job: primary photo+entry caption, or a reply after a text fallback; never owners.
   if (job.context?.channel_ticket && Number(job.context.channel_ticket) === Number(job.ticket)) {
     const { deliverChannelChart } = await import("@/lib/channel-broadcast.server");
     const result = await deliverChannelChart(db, Number(job.ticket), chart);
