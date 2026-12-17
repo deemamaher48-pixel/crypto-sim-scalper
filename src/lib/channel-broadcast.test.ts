@@ -24,7 +24,7 @@ describe("channel stop updates are not spammy", () => {
     expect(stopUpdate(sell, state, 3705.46 - 0.4 * 25.4)).toBeNull();
     expect(stopUpdate(sell, state, 3705.46 - 0.5 * 25.4)?.key).toBe("TRAIL_1");
     expect(stopUpdate(sell, { secured: true, lastBroadcastR: 1 }, 3705.46 - 1.3 * 25.4)).toBeNull();
-    expect(stopUpdate(sell, { secured: true, lastBroadcastR: 1 }, 3671.55)?.key).toBe("TRAIL_2");
+    expect(stopUpdate(sell, { secured: true, lastBroadcastR: 0.5 }, 3671.55)?.key).toBe("TRAIL_2");
   });
 });
 

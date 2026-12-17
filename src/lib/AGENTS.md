@@ -34,3 +34,5 @@
 - P8 observation hooks never alter trading; server-only reports use owner-confirmed activation, ticket-matched ledger aggregates and separate holidays. Durable per-owner event claims suppress duplicate alerts; missing risk is excluded from R only.
 - Telegram identity (brand.ts: logo, divider, html escape): messages built with it are HTML and callers pass parse_mode; /p8report text stays tag-free, the panel button formats it — one escape path.
 - Telegram bulk-close buttons open an askclose confirmation; only closeall/silverclose queue, and push notifications carry no close button — prevents accidental closes.
+
+- Public channel broadcast (pure channel-broadcast.ts, sender channel-broadcast.server.ts) only reports broker-confirmed tickets: unique (ticket, event_key) claim before sending, replies threaded on the stored entry message_id, text fallback when the chart fails, off unless mt5_control.channel_broadcast_enabled; it never throws into bridge/trading paths and never changes orders.

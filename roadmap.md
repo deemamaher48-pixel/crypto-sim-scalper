@@ -14,3 +14,8 @@
 - [x] Smart Sync: EA/relay/media timing upgraded; Python 36/36 and Vitest 293/293 passed; src and trading logic unchanged
 - [ ] Smart Sync: published/VPS activation and GitHub delivery verification wait for platform sync and VPS installation
 - [x] Reconnected Cloudflare API and GitHub API after workspace move during Smart Sync
+
+- [x] Channel @FXDIAB phase 1: channel_signals/channel_signal_events tables and channel_broadcast_enabled (off)
+- [x] Channel phase 2: captions, anti-spam stop rule, close kinds, once-only threaded publisher with text fallback, private preview; tests pass
+- [ ] Channel watermark @FXDIAB: must be drawn by the VPS media program (v2.1 was installed by hand and is not in the project) — waits on the owner
+- [ ] Channel phases 3–5 (execution hooks, news guard, panel switch + test button) wait for the owner's go-ahead
