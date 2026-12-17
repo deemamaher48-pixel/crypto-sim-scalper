@@ -129,3 +129,127 @@ export function closeCaption(s: ChannelSignal, closePrice: number, kind: CloseKi
     foot(s),
   ].join("\n");
 }
+
+/** One broker position as the EA reports it in the account snapshot. */
+export interface BrokerPosition {
+  ticket: number;
+  symbol: string;
+  side: ChannelSide;
+  lot: number | null;
+  entry: number;
+  sl: number | null;
+  tp: number | null;
+  comment: string;
+}
+export interface TrackedSignal extends ChannelSignal {
+  lot: number | null;
+  currentSl: number | null;
+  secured: boolean;
+  lastBroadcastR: number;
+  posted: boolean;
+}
+export interface ChannelPlan {
+  opens: BrokerPosition[];
+  stops: { ticket: number; sl: number }[];
+  closes: { ticket: number; price: number | null; reason: number | null; pnl: number }[];
+}
+
+const METALS: Record<string, string> = {
+  XAUUSD: "XAUUSD",
+  "XAUUSD.INZO": "XAUUSD",
+  GOLD: "XAUUSD",
+  XAGUSD: "XAGUSD",
+  "XAGUSD.INZO": "XAGUSD",
+};
+/** Units per lot, used only to turn a confirmed broker result back into an exit price for display. */
+const CONTRACT: Record<string, number> = { XAUUSD: 100, XAGUSD: 5000 };
+const level = (v: unknown): number | null => (ok(Number(v)) ? Number(v) : null);
+
+export function channelStrategy(comment: string): string {
+  const c = comment.toLowerCase();
+  if (c.startsWith("brain mom news")) return "news";
+  if (c.startsWith("brain scalp")) return "scalp";
+  return c.startsWith("brain mom") ? "momentum" : "swing";
+}
+
+/** Metals positions only, normalized; anything malformed is dropped. */
+export function readPositions(list: unknown): BrokerPosition[] {
+  const out: BrokerPosition[] = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    const ticket = Number(p?.ticket);
+    const symbol = METALS[String(p?.symbol ?? "").toUpperCase()];
+    const entry = Number(p?.price_open);
+    if (!(ticket > 0) || !symbol || !ok(entry) || (p?.type !== "BUY" && p?.type !== "SELL")) continue;
+    out.push({
+      ticket,
+      symbol,
+      side: p.type,
+      lot: level(p?.volume),
+      entry,
+      sl: level(p?.sl),
+      tp: level(p?.tp),
+      comment: String(p?.comment ?? ""),
+    });
+  }
+  return out;
+}
+
+/**
+ * Exit of a closed ticket from the broker's confirmed result: the price is rebuilt from the realized
+ * amount, then snapped to the last broker target/stop when it lands within a quarter of the risk.
+ */
+export function inferClose(
+  s: Pick<TrackedSignal, "symbol" | "side" | "entry" | "sl" | "lot">,
+  last: { sl: number | null; tp: number | null },
+  pnl: number,
+): { price: number | null; reason: number | null } {
+  const unit = (s.lot ?? 0) * (CONTRACT[s.symbol] ?? 0);
+  if (!(unit > 0) || !Number.isFinite(pnl)) return { price: null, reason: null };
+  const price = s.entry + ((s.side === "BUY" ? 1 : -1) * pnl) / unit;
+  const tol = (riskOf(s) ?? s.entry * 0.002) * 0.25;
+  if (ok(last.tp) && pnl > 0 && Math.abs(price - last.tp) <= tol) return { price: last.tp, reason: 5 };
+  if (ok(last.sl) && Math.abs(price - last.sl) <= tol) return { price: last.sl, reason: 4 };
+  return { price, reason: null };
+}
+
+/**
+ * Compares the tracked tickets with two broker snapshots. Opens are bot-commented positions not tracked
+ * yet, stops pass the anti-spam rule, and a close needs the broker's closed-deal record for that ticket.
+ */
+export function channelPlan(
+  tracked: TrackedSignal[],
+  prev: BrokerPosition[],
+  next: BrokerPosition[],
+  deals: unknown,
+): ChannelPlan {
+  const known = new Set(tracked.map((t) => t.ticket));
+  const live = new Map(next.map((p) => [p.ticket, p]));
+  const before = new Map(prev.map((p) => [p.ticket, p]));
+  const done = new Map<number, number>();
+  for (const d of Array.isArray(deals) ? deals : []) {
+    const t = Number(d?.ticket);
+    if (t > 0 && d?.profit != null && Number.isFinite(Number(d.profit))) done.set(t, Number(d.profit));
+  }
+  const plan: ChannelPlan = { opens: [], stops: [], closes: [] };
+  for (const p of next)
+    if (!known.has(p.ticket) && !done.has(p.ticket) && p.comment.toLowerCase().startsWith("brain"))
+      plan.opens.push(p);
+  for (const t of tracked) {
+    const p = live.get(t.ticket);
+    if (p) {
+      if (t.posted && ok(p.sl) && p.sl !== t.currentSl &&
+          stopUpdate(t, { secured: t.secured, lastBroadcastR: t.lastBroadcastR }, p.sl))
+        plan.stops.push({ ticket: t.ticket, sl: p.sl });
+      continue;
+    }
+    const pnl = done.get(t.ticket);
+    if (pnl === undefined) continue;
+    const old = before.get(t.ticket);
+    plan.closes.push({
+      ticket: t.ticket,
+      pnl,
+      ...inferClose(t, { sl: old?.sl ?? t.currentSl, tp: old?.tp ?? t.tp }, pnl),
+    });
+  }
+  return plan;
+}

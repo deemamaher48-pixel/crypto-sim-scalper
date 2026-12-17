@@ -6,10 +6,13 @@ import { tg, tgMultipart } from "@/lib/telegram.server";
 import {
   CHANNEL_DEFAULT_CHAT,
   type ChannelSignal,
+  channelPlan,
+  channelStrategy,
   closeCaption,
   closeKind,
   openCaption,
   rAt,
+  readPositions,
   stopCaption,
   stopUpdate,
 } from "@/lib/channel-broadcast";
@@ -87,6 +90,8 @@ export async function publishChannelEvent(
       .eq("ticket", input.ticket)
       .single();
     if (!signal) return { sent: false, reason: "unknown_ticket" };
+    // A trade whose entry was never announced gets no orphan updates.
+    if (input.eventKey !== "OPEN" && !signal.message_id) return { sent: false, reason: "no_entry_post" };
     const { error: claim } = await db
       .from("channel_signal_events")
       .insert({ ticket: input.ticket, event_key: input.eventKey, status: "sending" });
@@ -233,6 +238,65 @@ export async function broadcastClose(
   } catch (e) {
     console.error("channel close failed", ticket, String(e).slice(0, 300));
     return { sent: false, reason: "error" };
+  }
+}
+
+/**
+ * Called after each broker account snapshot: announces new bot tickets, published stop steps and
+ * broker-confirmed closes. It only reads trading data and never throws into the bridge.
+ */
+export async function observeChannel(db: Db, prev: any, next: any): Promise<void> {
+  try {
+    if (!next || next.connected === false || !Array.isArray(next.positions)) return;
+    const { data: rows, error } = await db
+      .from("channel_signals")
+      .select("ticket,symbol,side,strategy,lot,entry,sl,current_sl,tp,status,last_broadcast_r,message_id")
+      .neq("status", "closed");
+    if (error) return;
+    const tracked = (rows ?? []).map((r: any) => ({
+      ...rowToSignal(r),
+      lot: r.lot == null ? null : Number(r.lot),
+      currentSl: r.current_sl == null ? null : Number(r.current_sl),
+      secured: r.status === "secured",
+      lastBroadcastR: Number(r.last_broadcast_r) || 0,
+      posted: r.message_id != null,
+    }));
+    const plan = channelPlan(tracked, readPositions(prev?.positions), readPositions(next.positions), next.deals);
+    if (plan.opens.length) {
+      const ids = plan.opens.map((p) => p.ticket).join(",");
+      // Only tickets the bot itself opened: an executed brain command must carry the same broker ticket.
+      const { data: cmds } = await db
+        .from("mt5_commands")
+        .select("ticket,result")
+        .eq("status", "executed")
+        .in("action", ["BUY", "SELL"])
+        .like("comment", "brain%")
+        .or(`ticket.in.(${ids}),result->>ticket.in.(${ids})`);
+      const bot = new Set((cmds ?? []).map((c: any) => Number(c.result?.ticket ?? c.ticket)));
+      for (const p of plan.opens)
+        if (bot.has(p.ticket))
+          await broadcastOpen(db, {
+            ticket: p.ticket,
+            symbol: p.symbol,
+            side: p.side,
+            strategy: channelStrategy(p.comment),
+            entry: p.entry,
+            sl: p.sl,
+            tp: p.tp,
+            lot: p.lot,
+          });
+    }
+    for (const s of plan.stops) await broadcastStop(db, s.ticket, s.sl);
+    for (const c of plan.closes) {
+      if (c.price !== null) await broadcastClose(db, c.ticket, { price: c.price, reason: c.reason, pnl: c.pnl });
+      else
+        await db
+          .from("channel_signals")
+          .update({ status: "closed", realized_pnl: c.pnl, closed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq("ticket", c.ticket);
+    }
+  } catch (e) {
+    console.error("channel observe failed", String(e).slice(0, 300));
   }
 }
 

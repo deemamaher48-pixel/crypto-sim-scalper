@@ -1,5 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { closeCaption, closeKind, openCaption, rAt, stopCaption, stopUpdate } from "./channel-broadcast";
+import {
+  channelPlan,
+  closeCaption,
+  closeKind,
+  inferClose,
+  openCaption,
+  rAt,
+  readPositions,
+  stopCaption,
+  stopUpdate,
+  type TrackedSignal,
+} from "./channel-broadcast";
 
 // Real swing ticket: SELL gold, entry 3705.46, 4R target 3603.86 → initial stop 3730.86.
 const sell = {
@@ -65,5 +76,49 @@ describe("channel captions", () => {
   });
   it("escapes unexpected strategy text", () => {
     expect(openCaption({ ...sell, strategy: "<x>" })).toContain("&lt;x&gt;");
+  });
+});
+
+describe("channel plan from broker snapshots", () => {
+  const pos = (over: Record<string, unknown> = {}) => ({
+    ticket: 12662527, symbol: "XAUUSD.INZO", type: "SELL", volume: 0.01, price_open: 3705.46,
+    price_current: 3656.9, sl: 3730.86, tp: 3603.86, profit: 48.5, comment: "brain fvg", ...over,
+  });
+  const tracked: TrackedSignal = {
+    ticket: 12662527, symbol: "XAUUSD", side: "SELL", strategy: "swing", entry: 3705.46, sl: 3730.86,
+    tp: 3603.86, lot: 0.01, currentSl: 3730.86, secured: false, lastBroadcastR: 0, posted: true,
+  };
+
+  it("announces only bot-commented metals positions that are not tracked yet", () => {
+    const next = readPositions([pos(), pos({ ticket: 7, comment: "" }), pos({ ticket: 8, symbol: "EURUSD" })]);
+    expect(channelPlan([], [], next, []).opens.map((p) => p.ticket)).toEqual([12662527]);
+    expect(channelPlan([tracked], [], next, []).opens).toEqual([]);
+  });
+
+  it("reports a stop only when it passes the break-even / half-R rule and the entry was posted", () => {
+    const at = (sl: number) => readPositions([pos({ sl })]);
+    expect(channelPlan([tracked], [], at(3730.86), []).stops).toEqual([]);
+    expect(channelPlan([tracked], [], at(3705.46), []).stops).toEqual([{ ticket: 12662527, sl: 3705.46 }]);
+    const secured = { ...tracked, secured: true, currentSl: 3705.46 };
+    expect(channelPlan([secured], [], at(3700), []).stops).toEqual([]);
+    expect(channelPlan([secured], [], at(3671.55), []).stops).toHaveLength(1);
+    expect(channelPlan([{ ...tracked, posted: false }], [], at(3705.46), []).stops).toEqual([]);
+  });
+
+  it("closes a ticket only after the broker lists its closed deal", () => {
+    const prev = readPositions([pos({ sl: 3671.55 })]);
+    expect(channelPlan([tracked], prev, [], []).closes).toEqual([]);
+    const [c] = channelPlan([tracked], prev, [], [{ ticket: 12662527, profit: 33.91 }]).closes;
+    expect(c).toEqual({ ticket: 12662527, pnl: 33.91, price: 3671.55, reason: 4 });
+  });
+
+  it("rebuilds the exit from the confirmed result: target, real loss, or an early close", () => {
+    const last = { sl: 3730.86, tp: 3603.86 };
+    expect(inferClose(tracked, last, 101.6)).toEqual({ price: 3603.86, reason: 5 });
+    expect(inferClose(tracked, last, -25.4)).toEqual({ price: 3730.86, reason: 4 });
+    const early = inferClose(tracked, last, 40);
+    expect(early.reason).toBeNull();
+    expect(early.price).toBeCloseTo(3665.46, 2);
+    expect(inferClose({ ...tracked, lot: null }, last, 40)).toEqual({ price: null, reason: null });
   });
 });

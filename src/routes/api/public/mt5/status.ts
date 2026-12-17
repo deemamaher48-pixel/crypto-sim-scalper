@@ -48,6 +48,9 @@ export const Route = createFileRoute("/api/public/mt5/status")({
           await recordSessionDeals(db, next);
           const { observeProfitMilestones } = await import("@/lib/p8-monitor.server");
           await observeProfitMilestones(db, next);
+          // Public channel posts: reporting only, errors stay inside the observer.
+          const { observeChannel } = await import("@/lib/channel-broadcast.server");
+          await observeChannel(db, prev?.payload, next);
           if (parsed.data.connected !== false && Array.isArray(parsed.data.positions)) {
             // Manual trades are invisible: only tickets the bot itself opened may produce close alerts.
             const prevPayload = (prev?.payload ?? {}) as { positions?: { ticket?: unknown }[] };

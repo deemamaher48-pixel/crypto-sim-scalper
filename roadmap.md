@@ -17,7 +17,11 @@
 
 - [x] Channel @FXDIAB phase 1: channel_signals/channel_signal_events tables and channel_broadcast_enabled (off)
 - [x] Channel phase 2: captions, anti-spam stop rule, close kinds, once-only threaded publisher with text fallback, private preview; tests pass
-- [ ] Channel watermark @FXDIAB: must be drawn by the VPS media program (v2.1 was installed by hand and is not in the project) — waits on the owner
-- [ ] Channel phases 3–5 (execution hooks, news guard, panel switch + test button) wait for the owner's go-ahead
+- [x] Channel watermark @FXDIAB installed on the VPS by the owner (media v2.2+); project copy of media_worker.py is still v1.0
+- [x] Channel phase 3: observeChannel hooked into /status (open, stop steps, confirmed close); takes effect after publishing
+- [ ] Channel phases 4–5 (news guard, panel switch + test button, chart photo on posts) wait for the owner's go-ahead
 
-- [ ] Owner asked for a test chart snapshot (media v2.2 watermark check)
+- [x] Test chart snapshot requested for gold (job 154ec96d)
+- [x] Reconnected Cloudflare API and GitHub API after the latest workspace move
+
+- [ ] Test snapshot arrived in the old look: cloud shows media program reporting version 2.3 (not the 2.2 sent) — waits on the owner running the VPS process check

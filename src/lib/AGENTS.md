@@ -36,3 +36,4 @@
 - Telegram bulk-close buttons open an askclose confirmation; only closeall/silverclose queue, and push notifications carry no close button — prevents accidental closes.
 
 - Public channel broadcast (pure channel-broadcast.ts, sender channel-broadcast.server.ts) only reports broker-confirmed tickets: unique (ticket, event_key) claim before sending, replies threaded on the stored entry message_id, text fallback when the chart fails, off unless mt5_control.channel_broadcast_enabled; it never throws into bridge/trading paths and never changes orders.
+- Channel posts are driven only by observeChannel after each /status snapshot (pure channelPlan): opens need an executed brain command with the same broker ticket, closes need the EA closed-deal record, exit price is rebuilt from confirmed P&L (display only), and updates are skipped when the entry was never posted — one broker-truth path for both bridges.
