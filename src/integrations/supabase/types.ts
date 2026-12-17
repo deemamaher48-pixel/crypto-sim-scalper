@@ -219,6 +219,115 @@ export type Database = {
         }
         Relationships: []
       }
+      channel_signal_events: {
+        Row: {
+          created_at: string
+          error: string | null
+          event_key: string
+          id: string
+          message_id: number | null
+          status: string
+          ticket: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          event_key: string
+          id?: string
+          message_id?: number | null
+          status?: string
+          ticket: number
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          event_key?: string
+          id?: string
+          message_id?: number | null
+          status?: string
+          ticket?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_signal_events_ticket_fkey"
+            columns: ["ticket"]
+            isOneToOne: false
+            referencedRelation: "channel_signals"
+            referencedColumns: ["ticket"]
+          },
+        ]
+      }
+      channel_signals: {
+        Row: {
+          close_kind: string | null
+          close_price: number | null
+          closed_at: string | null
+          created_at: string
+          current_sl: number | null
+          entry: number
+          last_broadcast_r: number
+          lot: number | null
+          message_id: number | null
+          r_multiple: number | null
+          realized_pnl: number | null
+          side: string
+          sl: number | null
+          sl_pts: number | null
+          status: string
+          strategy: string
+          symbol: string
+          ticket: number
+          tp: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          close_kind?: string | null
+          close_price?: number | null
+          closed_at?: string | null
+          created_at?: string
+          current_sl?: number | null
+          entry: number
+          last_broadcast_r?: number
+          lot?: number | null
+          message_id?: number | null
+          r_multiple?: number | null
+          realized_pnl?: number | null
+          side: string
+          sl?: number | null
+          sl_pts?: number | null
+          status?: string
+          strategy?: string
+          symbol: string
+          ticket: number
+          tp?: number | null
+          updated_at?: string
+        }
+        Update: {
+          close_kind?: string | null
+          close_price?: number | null
+          closed_at?: string | null
+          created_at?: string
+          current_sl?: number | null
+          entry?: number
+          last_broadcast_r?: number
+          lot?: number | null
+          message_id?: number | null
+          r_multiple?: number | null
+          realized_pnl?: number | null
+          side?: string
+          sl?: number | null
+          sl_pts?: number | null
+          status?: string
+          strategy?: string
+          symbol?: string
+          ticket?: number
+          tp?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       mt5_commands: {
         Row: {
           action: string
@@ -281,6 +390,7 @@ export type Database = {
           analysis_status: string | null
           auto_manage: boolean
           brain_mode: string
+          channel_broadcast_enabled: boolean
           dax_enabled: boolean
           dax_lot: number
           emergency_stop: boolean
@@ -316,6 +426,7 @@ export type Database = {
           analysis_status?: string | null
           auto_manage?: boolean
           brain_mode?: string
+          channel_broadcast_enabled?: boolean
           dax_enabled?: boolean
           dax_lot?: number
           emergency_stop?: boolean
@@ -350,6 +461,7 @@ export type Database = {
           analysis_status?: string | null
           auto_manage?: boolean
           brain_mode?: string
+          channel_broadcast_enabled?: boolean
           dax_enabled?: boolean
           dax_lot?: number
           emergency_stop?: boolean

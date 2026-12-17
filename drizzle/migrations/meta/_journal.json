@@ -267,6 +267,13 @@
       "when": 1797377262935,
       "tag": "0037_p8_report_aggregates",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797492979898,
+      "tag": "0038_channel_broadcast_state",
+      "breakpoints": true
     }
   ]
 }
