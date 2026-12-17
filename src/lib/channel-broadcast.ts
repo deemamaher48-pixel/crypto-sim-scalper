@@ -232,7 +232,8 @@ export function channelPlan(
   }
   const plan: ChannelPlan = { opens: [], stops: [], closes: [] };
   for (const p of next)
-    if (!known.has(p.ticket) && !done.has(p.ticket) && p.comment.toLowerCase().startsWith("brain"))
+    if ((!known.has(p.ticket) || tracked.some((t) => t.ticket === p.ticket && !t.posted)) &&
+        !done.has(p.ticket) && p.comment.toLowerCase().startsWith("brain"))
       plan.opens.push(p);
   for (const t of tracked) {
     const p = live.get(t.ticket);

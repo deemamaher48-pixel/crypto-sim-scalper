@@ -93,6 +93,7 @@ describe("channel plan from broker snapshots", () => {
     const next = readPositions([pos(), pos({ ticket: 7, comment: "" }), pos({ ticket: 8, symbol: "EURUSD" })]);
     expect(channelPlan([], [], next, []).opens.map((p) => p.ticket)).toEqual([12662527]);
     expect(channelPlan([tracked], [], next, []).opens).toEqual([]);
+    expect(channelPlan([{ ...tracked, posted: false }], [], next, []).opens.map((p) => p.ticket)).toEqual([12662527]);
   });
 
   it("reports a stop only when it passes the break-even / half-R rule and the entry was posted", () => {

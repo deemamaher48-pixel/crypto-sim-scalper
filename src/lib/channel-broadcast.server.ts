@@ -274,8 +274,8 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
         .or(`ticket.in.(${ids}),result->>ticket.in.(${ids})`);
       const bot = new Set((cmds ?? []).map((c: any) => Number(c.result?.ticket ?? c.ticket)));
       for (const p of plan.opens)
-        if (bot.has(p.ticket))
-          await broadcastOpen(db, {
+        if (bot.has(p.ticket)) {
+          const result = await broadcastOpen(db, {
             ticket: p.ticket,
             symbol: p.symbol,
             side: p.side,
@@ -285,6 +285,8 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
             tp: p.tp,
             lot: p.lot,
           });
+          if (result.sent) await queueChannelChart(db, p.ticket, p.symbol);
+        }
     }
     for (const s of plan.stops) await broadcastStop(db, s.ticket, s.sl);
     for (const c of plan.closes) {
@@ -298,6 +300,25 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
   } catch (e) {
     console.error("channel observe failed", String(e).slice(0, 300));
   }
+}
+
+/** Chart generation is independent: the confirmed text has already been sent. */
+async function queueChannelChart(db: Db, ticket: number, symbol: string): Promise<void> {
+  try {
+    const { data: settings } = await db.from("mt5_media_settings").select("capabilities,heartbeat_at").eq("id", 1).single();
+    if (!settings?.capabilities?.renderer || Date.now() - Date.parse(settings.heartbeat_at ?? "") > 60_000 ||
+        !Number.isFinite(Date.parse(settings?.heartbeat_at ?? ""))) return;
+    const { error } = await db.from("mt5_media_jobs").insert({
+      event_key: `channel:${ticket}:open`, event: "snapshot", symbol, ticket,
+      context: { channel_ticket: ticket, captured_at: new Date().toISOString().replace("T", " ").slice(0, 19) },
+    });
+    if (error && error.code !== "23505") console.error("channel chart queue failed", ticket);
+  } catch (e) { console.error("channel chart queue", String(e).slice(0, 200)); }
+}
+
+export async function deliverChannelChart(db: Db, ticket: number, photo: Blob): Promise<PublishResult> {
+  return publishChannelEvent(db, { ticket, eventKey: "CHART_OPEN", photo,
+    text: "📸 <b>@FXDIAB</b> · شارت الصفقة المؤكدة\nالصورة للتوضيح؛ مستويات التنفيذ من الوسيط، وقد تتغير بعد التصوير." });
 }
 
 /** Owner-only preview: the same texts sent to a private chat as a thread, without touching the channel or its records. */

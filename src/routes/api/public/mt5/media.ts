@@ -96,6 +96,11 @@ export const Route = createFileRoute("/api/public/mt5/media")({
         const done = Complete.safeParse(body);
         if (done.success) {
           const r = done.data;
+          // A channel upload records completion itself (no owner delivery rows).
+          const { data: channelJob } = await db.from("mt5_media_jobs")
+            .select("status,context").eq("id", r.id).single();
+          if (channelJob?.context?.channel_ticket && channelJob.status === "done")
+            return Response.json({ ok: true });
           if (r.success) {
             const { data: deliveries, error: de } = await db
               .from("mt5_media_deliveries")
@@ -203,6 +208,15 @@ async function deliver(request: Request, db: Awaited<ReturnType<typeof bridgeDb>
   const { data: job, error } = await db.from("mt5_media_jobs").select("*").eq("id", id).single();
   if (error || !job || job.status !== "leased" || Date.parse(job.expires_at) <= Date.now())
     return Response.json({ error: "inactive_job" }, { status: 410 });
+  // Channel-only job: never send this snapshot to owners or delay the entry text.
+  if (job.context?.channel_ticket && Number(job.context.channel_ticket) === Number(job.ticket)) {
+    const { deliverChannelChart } = await import("@/lib/channel-broadcast.server");
+    const result = await deliverChannelChart(db, Number(job.ticket), chart);
+    const done = result.sent || result.reason === "duplicate" || result.reason === "disabled";
+    if (done) await db.from("mt5_media_jobs").update({ status: "done", result: "channel chart handled",
+      completed_at: new Date().toISOString() }).eq("id", id).eq("status", "leased");
+    return Response.json({ ok: done }, { status: done ? 200 : 422 });
+  }
   const { data: settings } = await db
     .from("mt5_media_settings")
     .select("enabled,video_enabled")

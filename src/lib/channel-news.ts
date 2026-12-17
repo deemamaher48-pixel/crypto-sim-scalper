@@ -4,10 +4,11 @@ import { CHANNEL_BRAND } from "./channel-broadcast";
 import { LINE, html } from "./brand";
 
 /** Presentation only: the existing news protocol remains the sole trading authority. */
-export function channelNewsPlan(events: NewsEvent[] | null, nowSec: number) {
+type Notice = { key: string; warningKey: string | null; text: string };
+export function channelNewsPlan(events: NewsEvent[] | null, nowSec: number): Notice[] {
   if (!events) return [];
   const ordinaryAllowed = newsState(events, nowSec).ordinaryAllowed;
-  return events.flatMap((event) => {
+  return events.flatMap<Notice>((event) => {
     if (!Number.isFinite(event.at)) return [];
     const dt = nowSec - event.at;
     const id = `${event.at}_${encodeURIComponent(event.title)}`;

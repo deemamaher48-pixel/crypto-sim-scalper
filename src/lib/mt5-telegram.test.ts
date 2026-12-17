@@ -96,6 +96,28 @@ describe("Telegram controls (gold only)", () => {
     expect(state.control.gold_enabled).toBe(true);
     expect(state.commands).toHaveLength(0);
   });
+  it("channel switch is explicit, idempotent and changes no trading fields", async () => {
+    await mt5Action("channelset:1");
+    await mt5Action("channelset:1");
+    expect(state.control.channel_broadcast_enabled).toBe(true);
+    expect(state.control.gold_enabled).toBe(true);
+    expect(state.control.brain_mode).toBe("shadow");
+    expect(Object.keys(state.writes[0])).toEqual(["channel_broadcast_enabled"]);
+    await mt5Action("channelset:0");
+    expect(state.control.channel_broadcast_enabled).toBe(false);
+    expect(state.commands).toHaveLength(0);
+  });
+  it("channel tests require confirmation and invalid switches never write", async () => {
+    const panel = await mt5Action("channeltestask");
+    expect(panel.kb[0]?.[0]?.callback_data).toBe("mt5:channeltest");
+    await mt5Action("channelset:yes");
+    expect(state.writes).toHaveLength(0);
+    expect(state.commands).toHaveLength(0);
+  });
+  it("channel switch failure is never reported as saved", async () => {
+    state.fail = true;
+    await expect(mt5Action("channelset:1")).rejects.toThrow("ما انحفظ");
+  });
   it("silver desired state is independent of gold and never opens a trade", async () => {
     await mt5Action("silver:0");
     await mt5Action("silver:0");

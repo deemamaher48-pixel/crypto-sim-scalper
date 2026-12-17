@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { broadcastClose, broadcastOpen, broadcastStop } from "./channel-broadcast.server";
+import { broadcastClose, broadcastOpen, broadcastStop, deliverChannelChart } from "./channel-broadcast.server";
 import { tg, tgMultipart } from "./telegram.server";
 
 let nextId = 500;
@@ -127,5 +127,22 @@ describe("channel broadcaster", () => {
   it("never throws into the trading path when storage is down", async () => {
     const db: any = { from: () => { throw new Error("offline"); } };
     await expect(broadcastClose(db, 1, { price: 10 })).resolves.toEqual({ sent: false, reason: "error" });
+  });
+  it("attaches a chart once as a reply, after the confirmed text entry", async () => {
+    const { db } = fakeDb();
+    await broadcastOpen(db, sell);
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).sent).toBe(true);
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("duplicate");
+    expect(tgMultipart).toHaveBeenCalledTimes(1);
+    const form = vi.mocked(tgMultipart).mock.calls[0]?.[1];
+    expect(form?.get("reply_parameters")).toBe(JSON.stringify({ message_id: 500, allow_sending_without_reply: true }));
+  });
+  it("a chart never publishes an orphan or bypasses a disabled broadcast", async () => {
+    const { db, records } = fakeDb();
+    records["channel_signals"]?.push({ ...sell, message_id: null });
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("no_entry_post");
+    records["mt5_control"]![0].channel_broadcast_enabled = false;
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("disabled");
+    expect(tgMultipart).not.toHaveBeenCalled();
   });
 });
