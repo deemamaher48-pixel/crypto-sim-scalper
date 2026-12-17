@@ -150,6 +150,8 @@ describe("channel broadcaster", () => {
     expect(form?.get("reply_parameters")).toBeNull();
     expect(records["channel_signals"]?.[0]?.message_id).toBe(500);
     expect(records["channel_signal_events"]?.[0]?.event_key).toBe("OPEN");
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]))).reason).toBe("duplicate");
+    expect(tgMultipart).toHaveBeenCalledTimes(1);
     expect(tg).not.toHaveBeenCalled();
     await broadcastStop(db, sell.ticket, sell.entry);
     expect(bodyOf(0)["reply_parameters"].message_id).toBe(500);
@@ -186,7 +188,7 @@ describe("channel broadcaster", () => {
     await prepareChannelOpen(db, sell, now);
     await deliverChannelChart(db, sell.ticket, new Blob(["png"]));
     expect((await prepareChannelOpen(db, sell, now + 20_000)).reason).toBe("duplicate");
-    expect(records["channel_signal_events"]).toHaveLength(1);
+    expect(records["channel_signal_events"]?.filter((e) => e.event_key === "OPEN")).toHaveLength(1);
     expect(tg).not.toHaveBeenCalled();
   });
 });

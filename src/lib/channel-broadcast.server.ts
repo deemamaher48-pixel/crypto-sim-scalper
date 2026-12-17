@@ -353,9 +353,15 @@ export async function deliverChannelChart(db: Db, ticket: number, photo: Blob): 
   const { data: row, error } = await db.from("channel_signals").select("*").eq("ticket", ticket).single();
   if (error || !row) return { sent: false, reason: "unknown_ticket" };
   // OPEN is the same durable claim for the photo and timeout text: only one can win.
-  if (!row.message_id) return publishChannelEvent(db, {
-    ticket, eventKey: "OPEN", photo, text: openCaption(rowToSignal(row)),
-  });
+  if (!row.message_id) {
+    const result = await publishChannelEvent(db, {
+      ticket, eventKey: "OPEN", photo, text: openCaption(rowToSignal(row)),
+    });
+    if (result.sent) await db.from("channel_signal_events").insert({
+      ticket, event_key: "CHART_OPEN", status: "sent", message_id: result.messageId ?? null,
+    });
+    return result;
+  }
   // Late images (or entries already posted by the older version) remain threaded.
   return publishChannelEvent(db, { ticket, eventKey: "CHART_OPEN", photo,
     text: "📸 <b>@FXDIAB</b> · شارت الصفقة المؤكدة\nالصورة للتوضيح؛ مستويات التنفيذ من الوسيط، وقد تتغير بعد التصوير." });
