@@ -16,6 +16,7 @@ export async function tg(method: string, body: Record<string, unknown>) {
     method: "POST",
     headers: { ...t.headers, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8_000),
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !j.ok) console.error(`telegram ${method} [${res.status}]`, JSON.stringify(j));
@@ -29,7 +30,7 @@ export async function tgMultipart(method: string, body: FormData) {
     method: "POST",
     headers: t.headers,
     body,
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(15_000),
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !j.ok)
