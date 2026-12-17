@@ -173,7 +173,7 @@ bool MomentumOpenAnywhere() {
 string DealsJson() {
    datetime now = TimeCurrent(), from = now - 3 * 86400;  // 72h: closes the midnight gap; ledger dedupes
    if (!HistorySelect(from, now + 60)) return "";
-   ulong ids[]; double pl[]; bool closed[];
+   ulong ids[]; double pl[]; bool closed[]; double px[]; long rs[];
    for (int i = HistoryDealsTotal() - 1; i >= 0; i--) {
       ulong d = HistoryDealGetTicket(i); if (d == 0) continue;
       long e = HistoryDealGetInteger(d, DEAL_ENTRY);
@@ -181,15 +181,23 @@ string DealsJson() {
       if (t != DEAL_TYPE_BUY && t != DEAL_TYPE_SELL) continue;
       ulong p = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID);
       int k = -1; for (int j = 0; j < ArraySize(ids); j++) if (ids[j] == p) { k = j; break; }
-      if (k < 0) { k = ArraySize(ids); if (k >= 100) continue; ArrayResize(ids, k + 1); ArrayResize(pl, k + 1); ArrayResize(closed, k + 1); ids[k] = p; pl[k] = 0; closed[k] = false; }
+      if (k < 0) { k = ArraySize(ids); if (k >= 100) continue; ArrayResize(ids, k + 1); ArrayResize(pl, k + 1); ArrayResize(closed, k + 1); ArrayResize(px, k + 1); ArrayResize(rs, k + 1); ids[k] = p; pl[k] = 0; closed[k] = false; px[k] = 0; rs[k] = 0; }
       pl[k] += HistoryDealGetDouble(d, DEAL_COMMISSION) + HistoryDealGetDouble(d, DEAL_SWAP);
-      if (e == DEAL_ENTRY_OUT || e == DEAL_ENTRY_OUT_BY) { pl[k] += HistoryDealGetDouble(d, DEAL_PROFIT); closed[k] = true; }
+      if (e == DEAL_ENTRY_OUT || e == DEAL_ENTRY_OUT_BY) {
+         pl[k] += HistoryDealGetDouble(d, DEAL_PROFIT);
+         px[k] = HistoryDealGetDouble(d, DEAL_PRICE);
+         rs[k] = HistoryDealGetInteger(d, DEAL_REASON);
+         closed[k] = true;
+      }
    }
    string out = "";
    for (int j = 0; j < ArraySize(ids); j++) {
       if (!closed[j] || PositionSelectByTicket(ids[j])) continue;
       if (out != "") out += ",";
-      out += "{\"ticket\":" + IntegerToString((long)ids[j]) + ",\"profit\":" + DoubleToString(pl[j], 2) + "}";
+      out += "{\"ticket\":" + IntegerToString((long)ids[j]) + ",\"profit\":" + DoubleToString(pl[j], 2);
+      if (px[j] > 0) out += ",\"close_price\":" + DoubleToString(px[j], 5);
+      if (rs[j] > 0) out += ",\"reason\":" + IntegerToString(rs[j]);
+      out += "}";
    }
    return out;
 }
