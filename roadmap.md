@@ -9,3 +9,5 @@
 - [ ] Live publication/activation verification (including prior identity and Smart Sync delivery checks) waits for publication/platform synchronization; broadcast remains off until the owner enables it
 - [ ] Public test and a real entry→chart→stop→close thread wait for the owner's test confirmation and future broker events
 - [ ] Current VPS media appearance/source reconciliation waits for the owner's full installed file or an actual current chart; project media_worker.py remains v1.0 and was not overwritten
+
+- [x] Export latest source commit 3723d5f with live schema metadata, secret names, checks and deployment evidence as a verified ZIP; no trading edits
