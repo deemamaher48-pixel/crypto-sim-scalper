@@ -115,7 +115,11 @@ export default {
             : "◆ MT5 X DIAB ┃ ✅ رجع الاتصال\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\nالميتاتريدر متصل والعقل شغّال طبيعي.");
         }
       } catch (e) { console.error("mt5 watchdog", e); }
-
+      // Channel news advisories: isolated, never affects trading.
+      try {
+        const { channelNewsTick } = await import("@/lib/channel-news.server");
+        await channelNewsTick(supabaseAdmin);
+      } catch (e) { console.error("channel news tick", e); }
       // Broker candles watchdog
       try {
         const { data: st } = await supabaseAdmin.from("mt5_status").select("payload").eq("id", 1).maybeSingle();
