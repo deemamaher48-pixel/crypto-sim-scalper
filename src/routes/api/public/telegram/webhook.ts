@@ -57,6 +57,7 @@ async function handle(u: any) {
     .maybeSingle();
 
   // Owner only (user rule): everyone else is blocked; they get one notice per hour and nothing else.
+    // Owner only (user rule): everyone else is blocked; they get one notice per hour and nothing else.
   if (!adm) {
     const { data: first } = await db.rpc("mt5_rate_hit", {
       p_bucket: `tgblock:${fromId}`,
@@ -66,10 +67,18 @@ async function handle(u: any) {
     if (first)
       await T.tg("sendMessage", {
         chat_id: chatId,
-        text: "◆ MT5 X DIAB\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n⛔ هذا النظام خاص ومغلق.\nسيتم حظرك من النظام مؤقتاً.",
+        text: "◆ <b>MT5 X DIAB</b>\n┈┈┈┈┈┈┈┈┈┈┈┈┈┈\n🔒 هذا النظام خاص ومغلق، ومخصّص لإدارة منظومة X DIAB فقط.\n\n📢 إذا حابب تتابع أخبار المشروع وإشارات التداول، انضم لقناتنا الرسمية على تلغرام:\n@FXDIAB",
+        parse_mode: "HTML",
+        link_preview_options: { is_disabled: true },
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "📢 الانضمام إلى قناة FXDIAB", url: "https://t.me/FXDIAB" }],
+          ],
+        },
       });
     return;
   }
+
 
   const M = await import("@/lib/mt5-telegram.server");
   const show = async (v: { text: string; kb: any; parse_mode?: "HTML" }) => {
