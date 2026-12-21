@@ -85,7 +85,7 @@ describe("channel plan from broker snapshots", () => {
     price_current: 3656.9, sl: 3730.86, tp: 3603.86, profit: 48.5, comment: "brain fvg", ...over,
   });
   const tracked: TrackedSignal = {
-    ticket: 12662527, symbol: "XAUUSD", side: "SELL", strategy: "swing", entry: 3705.46, sl: 3730.86,
+    ticket: 12662527, symbol: "XAUUSD", side: "SELL", entry: 3705.46, sl: 3730.86,
     tp: 3603.86, lot: 0.01, currentSl: 3730.86, secured: false, lastBroadcastR: 0, posted: true,
   };
 
