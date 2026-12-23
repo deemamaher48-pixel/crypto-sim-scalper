@@ -14,7 +14,8 @@ import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
 import { smartEntryBlock, withCoordinatedEntry } from "./entry-policy.server";
-import { newsEntryBlock } from "./news-protocol.server";
+import { newsEntryBlock, newsSafetyTickets } from "./news-protocol.server";
+import { newsSafetyQuota } from "./news-protocol";
 import { classifyRegime, regimeLine, regimeVerdict } from "./regime";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -72,7 +73,7 @@ export async function scalpTick(db: any) {
     db
       .from("brain_signals")
       .select(
-        "id,symbol,side,entry,stop,target,sl_pts,lot,created_at,command_id,outcome,resolved_at",
+        "id,symbol,side,entry,stop,target,sl_pts,lot,created_at,command_id,outcome,resolved_at,broker_ticket,realized_pnl",
       )
       .eq("strategy", "scalp")
       .eq("execution_mode", mode)
@@ -191,12 +192,8 @@ export async function scalpTick(db: any) {
     }
     const { data: today, error: te } = await scalps().gte("created_at", dayStart);
     if (te) throw te;
-    const tradesToday = (today ?? []).filter(
-      (x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed",
-    ).length;
-    const lossesToday = (today ?? []).filter(
-      (x: any) => x.symbol === sym && x.outcome === "loss",
-    ).length;
+    // A small pre-news safety close is not a strategy loss and returns one slot at most.
+    const { tradesToday, lossesToday } = newsSafetyQuota(today ?? [], sym, await newsSafetyTickets(db, dayStart));
     const d = decideScalp({
       ...fr,
       peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "5m", now),

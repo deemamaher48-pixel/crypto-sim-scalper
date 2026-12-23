@@ -1,6 +1,6 @@
 import { symbolOf } from "@/lib/symbol-config";
 import { newsCalendar, newsCalendarQuiet } from "./news-calendar.server";
-import { isNewsEntry, newsBlock, newsState, type NewsState } from "./news-protocol";
+import { brokerSecured, isNewsEntry, newsBlock, newsState, type NewsState } from "./news-protocol";
 
 export async function currentNewsState(now = Date.now()): Promise<NewsState> {
   return newsState(await newsCalendar(now), Math.floor(now / 1000));
@@ -32,6 +32,19 @@ export async function botPositions(db: any, positions: any[], allowNewsSince?: n
     if (!rows || rows.length < 500) break;
   }
   return metals.filter((p) => owned.has(Number(p.ticket)));
+}
+
+/** Broker tickets closed since `since` by an executed pre-news safety CLOSE. A read failure returns
+ * an empty set, which only keeps the stricter (old) quota — it never opens an extra slot. */
+export async function newsSafetyTickets(db: any, since: string): Promise<Set<number>> {
+  const out = new Set<number>();
+  try {
+    const { data, error } = await db.from("mt5_commands").select("ticket")
+      .eq("action", "CLOSE").eq("status", "executed").like("comment", "news safety%").gte("created_at", since);
+    if (error) throw error;
+    for (const row of data ?? []) if (Number(row.ticket) > 0) out.add(Number(row.ticket));
+  } catch (e) { console.error("news safety ticket read failed", e); return new Set<number>(); }
+  return out;
 }
 
 async function commandId(key: string): Promise<string> {
@@ -78,6 +91,11 @@ async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
   for (const pos of positions) {
     const ticket = Number(pos.ticket), symbol = symbolOf(pos.symbol);
     if (!symbol) continue;
+    // Owner rule: a ticket whose LIVE broker stop is at entry or better rides the release on that stop.
+    if (brokerSecured(pos)) {
+      await alert(db, `secured:${s.event.at}:${ticket}`, `◆ MT5 X DIAB ┃ 📰 حماية الأخبار · صفقة مؤمّنة\n🎫 ${ticket} (${symbol}) · ${s.event.title}\nالستوب عند الوسيط ${pos.sl} والدخول ${pos.price_open}: تُركت مفتوحة بستوبها بدون إغلاق.\n⚠️ وقت الخبر ممكن يصير انزلاق والتنفيذ يطلع أسوأ من سعر الستوب.`, now);
+      continue;
+    }
     const { data: closes, error: closeError } = await db.from("mt5_commands").select("status,created_at")
       .eq("action", "CLOSE").eq("ticket", ticket).order("created_at", { ascending: false }).limit(1);
     if (closeError) throw closeError;
@@ -95,7 +113,7 @@ async function protect(db: any, now: number, s: NewsState): Promise<NewsState> {
     });
     if (queueError?.code === "23505") continue;
     if (queueError) throw queueError;
-    await alert(db, `close:${s.event.at}:${ticket}`, `◆ MT5 X DIAB ┃ 📰 حماية الأخبار · طلب إغلاق\n🎫 ${ticket} · ${s.event.title}\nقبل الخبر بـ5 دقائق: ربحانة أو خسرانة. بانتظار تأكيد MT5، مو إغلاق مؤكّد بعد.`, now);
+    await alert(db, `close:${s.event.at}:${ticket}`, `◆ MT5 X DIAB ┃ 📰 حماية الأخبار · طلب إغلاق\n🎫 ${ticket} · ${s.event.title}\nقبل الخبر بـ5 دقائق: الستوب مو مؤمّن على الدخول. بانتظار تأكيد MT5، مو إغلاق مؤكّد بعد.`, now);
   }
   return s;
 }

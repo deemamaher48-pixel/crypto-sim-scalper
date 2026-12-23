@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newsBlock, newsState } from "./news-protocol";
+import { brokerSecured, newsBlock, newsSafetyQuota, newsState } from "./news-protocol";
 import { deliverableInNews } from "./news-protocol.server";
 
 const AT = 1_800_000_000;
@@ -52,5 +52,56 @@ describe("news safety timeline", () => {
   });
   it("a valid calendar with no high-impact USD events doesn't freeze ordinary trading", () => {
     expect(newsState([], AT).ordinaryAllowed).toBe(true);
+  });
+});
+describe("pre-news safety closes and the daily quota", () => {
+  const news = new Set([501, 502]);
+  it("a small news-safety loss is not a strategy loss and returns its slot", () => {
+    const rows = [{ symbol: "XAUUSD", outcome: "loss", broker_ticket: 501, realized_pnl: -2.5 }];
+    expect(newsSafetyQuota(rows, "XAUUSD", news)).toEqual({ tradesToday: 0, lossesToday: 0 });
+  });
+  it("a news-safety win also returns one slot", () => {
+    const rows = [{ symbol: "XAUUSD", outcome: "win", broker_ticket: 501, realized_pnl: 8.66 }];
+    expect(newsSafetyQuota(rows, "XAUUSD", news)).toEqual({ tradesToday: 0, lossesToday: 0 });
+  });
+  it("two news-safety closes return one slot only", () => {
+    const rows = [
+      { symbol: "XAUUSD", outcome: "win", broker_ticket: 501, realized_pnl: 8.66 },
+      { symbol: "XAUUSD", outcome: "loss", broker_ticket: 502, realized_pnl: -3 },
+    ];
+    expect(newsSafetyQuota(rows, "XAUUSD", news)).toEqual({ tradesToday: 1, lossesToday: 0 });
+  });
+  it("a deep loss stays a loss and keeps its slot even when the news close ended it", () => {
+    const rows = [{ symbol: "XAUUSD", outcome: "loss", broker_ticket: 501, realized_pnl: -5.01 }];
+    expect(newsSafetyQuota(rows, "XAUUSD", news)).toEqual({ tradesToday: 1, lossesToday: 1 });
+    const edge = [{ symbol: "XAUUSD", outcome: "loss", broker_ticket: 501, realized_pnl: -5 }];
+    expect(newsSafetyQuota(edge, "XAUUSD", news)).toEqual({ tradesToday: 0, lossesToday: 0 });
+  });
+  it("an ordinary stop-out is untouched: one loss still stops the symbol", () => {
+    const rows = [{ symbol: "XAUUSD", outcome: "loss", broker_ticket: 700, realized_pnl: -3 }];
+    expect(newsSafetyQuota(rows, "XAUUSD", news)).toEqual({ tradesToday: 1, lossesToday: 1 });
+  });
+  it("unconfirmed P&L, missing ticket, other metals and rejected/closed rows get no refund", () => {
+    const rows = [
+      { symbol: "XAUUSD", outcome: null, broker_ticket: 501, realized_pnl: null },
+      { symbol: "XAUUSD", outcome: "loss", broker_ticket: null, realized_pnl: -1 },
+      { symbol: "XAGUSD", outcome: "win", broker_ticket: 502, realized_pnl: 4 },
+      { symbol: "XAUUSD", outcome: "rejected", broker_ticket: null, realized_pnl: null },
+      { symbol: "XAUUSD", outcome: "closed", broker_ticket: 502, realized_pnl: 1 },
+    ];
+    expect(newsSafetyQuota(rows, "XAUUSD", news)).toEqual({ tradesToday: 2, lossesToday: 1 });
+    expect(newsSafetyQuota(rows, "XAUUSD", new Set())).toEqual({ tradesToday: 2, lossesToday: 1 });
+  });
+});
+
+describe("broker-secured stop", () => {
+  it("needs the live broker stop at entry or better for the position's own side", () => {
+    expect(brokerSecured({ type: "BUY", price_open: 3600, sl: 3600 })).toBe(true);
+    expect(brokerSecured({ type: "BUY", price_open: 3600, sl: 3599.99 })).toBe(false);
+    expect(brokerSecured({ type: "SELL", price_open: 3600, sl: 3600 })).toBe(true);
+    expect(brokerSecured({ type: "SELL", price_open: 3600, sl: 3600.01 })).toBe(false);
+    expect(brokerSecured({ type: "SELL", price_open: 3600, sl: 0 })).toBe(false);
+    expect(brokerSecured({ type: "BUY", price_open: 0, sl: 3600 })).toBe(false);
+    expect(brokerSecured({ price_open: 3600, sl: 3600 })).toBe(false);
   });
 });

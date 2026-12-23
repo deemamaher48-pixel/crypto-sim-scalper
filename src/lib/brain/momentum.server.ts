@@ -15,7 +15,8 @@ import { ptsTag } from "@/lib/mt5-points";
 import { BOT_SYMBOLS, enabledField, symbolOf, type BotSymbol } from "@/lib/symbol-config";
 import { recordSessionDeals } from "@/lib/trading-session.server";
 import { smartEntryBlock, withCoordinatedEntry } from "./entry-policy.server";
-import { newsEntryBlock } from "./news-protocol.server";
+import { newsEntryBlock, newsSafetyTickets } from "./news-protocol.server";
+import { newsSafetyQuota } from "./news-protocol";
 import { classifyRegime, regimeLine, regimeVerdict } from "./regime";
 
 const AR: Record<string, string> = { XAUUSD: "🥇 ذهب", XAGUSD: "🥈 فضة" };
@@ -72,7 +73,7 @@ export async function momentumTick(db: any) {
     db
       .from("brain_signals")
       .select(
-        "id,symbol,side,entry,stop,target,sl_pts,lot,created_at,command_id,outcome,resolved_at",
+        "id,symbol,side,entry,stop,target,sl_pts,lot,created_at,command_id,outcome,resolved_at,broker_ticket,realized_pnl",
       )
       .eq("strategy", "momentum")
       .neq("type", "news") // the separate news engine owns its rows
@@ -201,8 +202,7 @@ export async function momentumTick(db: any) {
           const diagnostic = decideMomentum({ m15: fr.m15, h1: fr.h1, h4: fr.h4,
             peer: freshMetalCandles(p, sym === "XAUUSD" ? "XAGUSD" : "XAUUSD", "15m", now),
             nowSec, balance, symbol: sym,
-            tradesToday: (rows ?? []).filter((x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed").length,
-            lossesToday: (rows ?? []).filter((x: any) => x.symbol === sym && x.outcome === "loss").length,
+            ...newsSafetyQuota(rows ?? [], sym, await newsSafetyTickets(db, dayStart)),
             ...(p.instruments?.[sym] ? { instrument: p.instruments[sym] } : {}) }).signal;
           if (diagnostic) await recordRejection(db, { symbol: sym, strategy: "momentum", side: diagnostic.side,
             entry: diagnostic.entry, slPts: diagnostic.slPts, barTime: diagnostic.barTime }, "momentum_other_metal_open", { source: "cloud", diagnostic_only: true });
@@ -214,12 +214,8 @@ export async function momentumTick(db: any) {
     let skipped = false;
     const { data: today, error: te } = await moms().gte("created_at", dayStart);
     if (te) throw te;
-    const tradesToday = (today ?? []).filter(
-      (x: any) => x.symbol === sym && x.outcome !== "rejected" && x.outcome !== "closed",
-    ).length;
-    const lossesToday = (today ?? []).filter(
-      (x: any) => x.symbol === sym && x.outcome === "loss",
-    ).length;
+    // A small pre-news safety close is not a strategy loss and returns one slot at most.
+    const { tradesToday, lossesToday } = newsSafetyQuota(today ?? [], sym, await newsSafetyTickets(db, dayStart));
     const d = decideMomentum({
       m15: fr.m15,
       h1: fr.h1,

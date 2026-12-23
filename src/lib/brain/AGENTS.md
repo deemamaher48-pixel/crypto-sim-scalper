@@ -21,3 +21,6 @@
 - P8 targets: new swing, scalp and momentum entries carry a 4R broker target (range bounce still requires ≥2R of room before acceptance); entry conditions, scores and lot formulas are unchanged.
 - P8 scope: silver scalp takes no new entries (open ones stay managed); momentum holds at most one unresolved ticket across both metals (otherMetalMomentumOpen before analysis and again in publish); news entries are switched off with nas_enabled while news-protocol freeze/close stays fully active.
 - P8 peak history uses chandelierBars: closed M1 starting at/after entry fills the M15 gap; never include a candle starting before entry, and retain older swing H1 history — avoids pre-entry extremes without changing ATR or admission.
+
+- Pre-news forced close skips only tickets whose live broker stop is at entry or better (pure brokerSecured); missing stop/entry/side or a merely queued break-even still closes — owner wants secured winners to ride the release, with a slippage warning.
+- Scalp/momentum daily quotas come from pure newsSafetyQuota: a ticket ended by an executed "news safety" CLOSE with net ≥ -5 USD is not a loss and refunds one slot at most per symbol per day; a failed ticket read keeps the stricter count.

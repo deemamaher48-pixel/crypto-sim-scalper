@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newsProtectionTick, botPositions } from "./news-protocol.server";
+import { newsProtectionTick, botPositions, newsSafetyTickets } from "./news-protocol.server";
 import { newsState } from "./news-protocol";
 import { notifyOwners } from "@/lib/mt5-telegram.server";
 vi.mock("@/lib/mt5-telegram.server", () => ({ notifyOwners: vi.fn(async () => {}) }));
@@ -153,5 +153,52 @@ describe("broker-confirmed pre-news safety", () => {
     rows("mt5_commands").push({ id: "news", action: "BUY", status: "executed", comment: "brain mom news pts:10/20", ticket: 300, created_at: new Date((AT + 180) * 1000).toISOString() });
     expect(await botPositions(db, [{ ticket: 300, symbol: "XAUUSD" }], AT)).toEqual([]);
     expect((await botPositions(db, [{ ticket: 100, symbol: "XAUUSD" }, { ticket: 300, symbol: "XAUUSD" }], AT)).map((p) => p.ticket)).toEqual([100]);
+  });
+  it("leaves a broker-secured ticket open on its stop and warns once about slippage", async () => {
+    const { db, closes, snapshot } = database();
+    snapshot.payload.positions = [
+      { ticket: 100, symbol: "XAUUSD.INZO", type: "BUY", price_open: 3600, sl: 3600, profit: 25 },
+      { ticket: 200, symbol: "XAGUSD.INZO", type: "SELL", price_open: 41.35, sl: 41.2, profit: 8 },
+    ];
+    await newsProtectionTick(db, NOW, state);
+    await newsProtectionTick(db, NOW + 1000, state);
+    expect(closes()).toHaveLength(0);
+    expect(notifyOwners).toHaveBeenCalledTimes(2);
+    expect(notifyOwners).toHaveBeenCalledWith(expect.stringContaining("صفقة مؤمّنة"));
+    expect(notifyOwners).toHaveBeenCalledWith(expect.stringContaining("انزلاق"));
+  });
+  it("still force-closes a ticket whose stop is on the losing side of entry, even in profit", async () => {
+    const { db, closes, snapshot } = database();
+    snapshot.payload.positions = [
+      { ticket: 100, symbol: "XAUUSD.INZO", type: "BUY", price_open: 3600, sl: 3599.9, profit: 40 },
+      { ticket: 200, symbol: "XAGUSD.INZO", type: "SELL", price_open: 3600, sl: 3610, profit: 12 },
+    ];
+    await newsProtectionTick(db, NOW, state);
+    expect(closes().map((c) => c.ticket).sort()).toEqual([100, 200]);
+  });
+  it("a missing stop, missing entry or unknown side is never treated as secured", async () => {
+    const { db, closes, snapshot } = database();
+    snapshot.payload.positions = [
+      { ticket: 100, symbol: "XAUUSD.INZO", type: "BUY", price_open: 3600, sl: 0, profit: 40 },
+      { ticket: 200, symbol: "XAGUSD.INZO", price_open: 41, sl: 41, profit: 3 },
+    ];
+    await newsProtectionTick(db, NOW, state);
+    expect(closes().map((c) => c.ticket).sort()).toEqual([100, 200]);
+  });
+  it("a queued break-even that the broker has not applied does not count as secured", async () => {
+    const { db, closes, snapshot } = database();
+    snapshot.payload.positions = [{ ticket: 100, symbol: "XAUUSD.INZO", type: "BUY", price_open: 3600, sl: 3590, profit: 20 }];
+    await newsProtectionTick(db, NOW, state);
+    expect(closes().map((c) => c.ticket)).toEqual([100]);
+  });
+  it("reads only executed pre-news safety closes inside the quota day", async () => {
+    const { db, rows } = database();
+    rows("mt5_commands").push(
+      { id: "c1", action: "CLOSE", status: "executed", comment: `news safety ${AT}`, ticket: 100, created_at: "2026-12-04T13:25:00Z" },
+      { id: "c2", action: "CLOSE", status: "failed", comment: `news safety ${AT}`, ticket: 200, created_at: "2026-12-04T13:25:00Z" },
+      { id: "c3", action: "CLOSE", status: "executed", comment: "owner close", ticket: 300, created_at: "2026-12-04T13:25:00Z" },
+      { id: "c4", action: "CLOSE", status: "executed", comment: "news safety 1", ticket: 400, created_at: "2026-12-03T13:25:00Z" },
+    );
+    expect([...await newsSafetyTickets(db, "2026-12-04T00:00:00.000Z")]).toEqual([100]);
   });
 });
