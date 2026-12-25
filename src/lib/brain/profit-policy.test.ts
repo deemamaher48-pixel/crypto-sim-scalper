@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { boundedTarget, chandelierBars, chandelierParams, chandelierStop, PROFIT, protectedStop } from "./profit-policy";
 import { fitLot } from "./scalp";
 
-describe("fixed lot (owner rule: 0.02 for scalp and momentum)", () => {
-  it("uses 0.02 whatever the stop or balance", () => {
+describe("budget-aware lot selection", () => {
+  it("chooses 0.02 only when its planned risk fits the budget", () => {
     expect(fitLot(9, 100, 20)).toBe(0.02);
-    expect(fitLot(14, 100, 10)).toBe(0.02);
-    expect(fitLot(0.41, 5000, 1)).toBe(0.02);
+    expect(fitLot(14, 100, 10)).toBe(0);
+    expect(fitLot(0.41, 5000, 1)).toBe(0);
+    expect(fitLot(14, 100, 20)).toBe(0.01);
   });
   it("falls back to 0.01 only when the strategy caps the lot there", () => { expect(fitLot(10, 100, 20, 0.01)).toBe(0.01); });
   it("rejects volume sizes the broker cannot execute", () => {

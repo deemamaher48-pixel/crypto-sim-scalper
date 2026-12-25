@@ -431,7 +431,11 @@ export async function deliverChannelChart(db: Db, ticket: number, photo: Blob, e
       return result;
     }
     // A timeout text won CLOSE; a late chart gets its own idempotent threaded claim.
-    if (result.reason === "duplicate") return publishChannelEvent(db, { ticket, eventKey: "CHART_CLOSE", photo, text });
+    if (result.reason === "duplicate") {
+      const { data: prior } = await db.from("channel_signal_events").select("status")
+        .eq("ticket", ticket).eq("event_key", "CLOSE").single();
+      if (prior?.status === "sent") return publishChannelEvent(db, { ticket, eventKey: "CHART_CLOSE", photo, text });
+    }
     return result;
   }
   // OPEN is the same durable claim for the photo and timeout text: only one can win.

@@ -24,3 +24,5 @@
 
 - Pre-news forced close skips only tickets whose live broker stop is at entry or better (pure brokerSecured); missing stop/entry/side or a merely queued break-even still closes — owner wants secured winners to ride the release, with a slippage warning.
 - Scalp/momentum daily quotas come from pure newsSafetyQuota: a ticket ended by an executed "news safety" CLOSE with net ≥ -5 USD is not a loss and refunds one slot at most per symbol per day; a failed ticket read keeps the stricter count.
+
+- Post-audit launch overrides scalp lot and P8 scope above: new gold scalp volume is capped at 0.01; fitLot respects its supplied monetary budget for every caller, momentum retains USD 20. New silver momentum is entry-disabled after resolution/management of existing tickets. Chandelier, 4R, news protection, admission and EA slippage rules remain unchanged.

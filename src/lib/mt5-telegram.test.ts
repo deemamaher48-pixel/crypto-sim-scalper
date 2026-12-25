@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   writes: [] as any[],
   commands: [] as any[],
   fail: false,
+  previewAdmin: false,
 }));
 vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {
@@ -51,7 +52,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
         async maybeSingle() {
           return {
             data:
-              table === "mt5_status"
+              table === "telegram_admins" ? state.previewAdmin ? { chat_id: 123 } : null : table === "mt5_status"
                 ? { payload: { positions: [], balance: 500 }, updated_at: new Date().toISOString() }
                 : null,
           };
@@ -69,6 +70,8 @@ vi.mock("@/integrations/supabase/client.server", () => ({
     },
   },
 }));
+vi.mock("./channel-broadcast.server", () => ({ channelPreview: vi.fn(async () => true) }));
+import { channelPreview } from "./channel-broadcast.server";
 import { mt5Action } from "@/lib/mt5-telegram.server";
 import { parseGoldSwitch } from "@/lib/mt5-telegram-controls";
 
@@ -86,6 +89,19 @@ describe("Telegram controls (gold only)", () => {
     state.writes = [];
     state.commands = [];
     state.fail = false;
+    state.previewAdmin = false;
+    vi.mocked(channelPreview).mockClear();
+  });
+  it("private preview sends only to a verified admin without writes or trading orders", async () => {
+    await mt5Action("channelpreview");
+    await mt5Action("channelpreview", -123);
+    await mt5Action("channelpreview", 123);
+    expect(channelPreview).not.toHaveBeenCalled();
+    state.previewAdmin = true;
+    await mt5Action("channelpreview", 123);
+    expect(channelPreview).toHaveBeenCalledExactlyOnceWith(123);
+    expect(state.writes).toHaveLength(0);
+    expect(state.commands).toHaveLength(0);
   });
   it("gold switch sets the desired state and replay keeps it", async () => {
     await mt5Action("gold:0");

@@ -60,7 +60,7 @@ function fakeDb(enabled = true) {
             const keys = unique[table] ?? [];
             if (rows.some((r) => keys.every((k) => r[k] === insert[k])))
               return Promise.resolve({ data: null, error: { code: "23505" } }).then(resolve);
-            rows.push({ status: table === "channel_signals" ? "open" : "sending", last_broadcast_r: 0, ...insert });
+            rows.push({ status: table === "channel_signals" ? "open" : table === "mt5_media_jobs" ? "pending" : "sending", last_broadcast_r: 0, ...insert });
           }
           const matched = rows.filter((r) => filters.every((f) => f(r)));
           if (update) matched.forEach((r) => Object.assign(r, update));
@@ -256,4 +256,12 @@ describe("close chart pipeline", () => {
     await observeChannel(db, null, { connected: true, positions: [{ ticket: sell.ticket, symbol: sell.symbol, type: sell.side, price_open: sell.entry, sl: sell.sl, tp: sell.tp, comment: "brain", volume: 0.01, price_current: 3700, price: 9999 }] });
     expect(records["mt5_media_jobs"]?.[0]?.context.price).toBe(3700);
   });
+});
+
+it("never sends a second close chart while the original close send remains unknown", async () => {
+  const { db, records } = fakeDb(); await broadcastOpen(db, sell);
+  await prepareChannelClose(db, sell.ticket, { price: 3671.55, reason: 4 });
+  records["channel_signal_events"]?.push({ ticket: sell.ticket, event_key: "CLOSE", status: "sending" });
+  expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).reason).toBe("duplicate");
+  expect(tgMultipart).not.toHaveBeenCalled();
 });
