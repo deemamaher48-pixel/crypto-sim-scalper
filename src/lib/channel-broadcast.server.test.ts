@@ -265,3 +265,12 @@ it("never sends a second close chart while the original close send remains unkno
   expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).reason).toBe("duplicate");
   expect(tgMultipart).not.toHaveBeenCalled();
 });
+
+it("reserves the photo marker before sending so concurrent close uploads yield one chart", async () => {
+  const { db, records } = fakeDb(); await broadcastOpen(db, sell);
+  await prepareChannelClose(db, sell.ticket, { price: 3671.55, reason: 4 });
+  const results = await Promise.all([1, 2].map(() => deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")));
+  expect(results.filter(r => r.sent)).toHaveLength(1);
+  expect(tgMultipart).toHaveBeenCalledTimes(1);
+  expect(records["channel_signal_events"]?.filter(r => r.event_key === "CHART_CLOSE")).toHaveLength(1);
+});

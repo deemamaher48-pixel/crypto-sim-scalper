@@ -106,6 +106,17 @@ export async function publishChannelEvent(
         .select("id");
       if (!retry?.length) return { sent: false, reason: "duplicate" };
     }
+    // Reserve the close-photo marker before sending; a concurrent late upload must not send a second image.
+    const closePhoto = input.eventKey === "CLOSE" && !!input.photo;
+    if (closePhoto) {
+      const { error: photoClaim } = await db.from("channel_signal_events")
+        .insert({ ticket: input.ticket, event_key: "CHART_CLOSE", status: "sending" });
+      if (photoClaim && photoClaim.code !== "23505") {
+        await db.from("channel_signal_events").update({ status: "failed", error: "photo_claim_failed" })
+          .eq("ticket", input.ticket).eq("event_key", input.eventKey);
+        return { sent: false, reason: "claim_failed" };
+      }
+    }
     const isOpen = input.eventKey === "OPEN";
     const res = await sendChannelPost(channelChat(), input.text, {
       replyTo: isOpen ? null : (signal.message_id ?? null),
@@ -120,6 +131,9 @@ export async function publishChannelEvent(
       )
       .eq("ticket", input.ticket)
       .eq("event_key", input.eventKey);
+    if (closePhoto) await db.from("channel_signal_events")
+      .update(res.ok ? { status: "sent", message_id: res.messageId ?? null } : { status: "failed", error: res.error ?? "failed" })
+      .eq("ticket", input.ticket).eq("event_key", "CHART_CLOSE");
     if (res.ok && isOpen && res.messageId)
       await db.from("channel_signals").update({ message_id: res.messageId }).eq("ticket", input.ticket);
     return res.ok
@@ -426,10 +440,7 @@ export async function deliverChannelChart(db: Db, ticket: number, photo: Blob, e
     if (!row.message_id) return { sent: false, reason: "no_entry_post" };
     const text = closeCaption(rowToSignal(row), price, row.close_kind);
     const result = await publishChannelEvent(db, { ticket, eventKey: "CLOSE", photo, text });
-    if (result.sent) {
-      await db.from("channel_signal_events").insert({ ticket, event_key: "CHART_CLOSE", status: "sent", message_id: result.messageId ?? null });
-      return result;
-    }
+    if (result.sent) return result;
     // A timeout text won CLOSE; a late chart gets its own idempotent threaded claim.
     if (result.reason === "duplicate") {
       const { data: prior } = await db.from("channel_signal_events").select("status")

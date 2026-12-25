@@ -179,13 +179,14 @@ class KeepAliveTests(unittest.TestCase):
 if __name__=='__main__': unittest.main()
 
 class SidecarAndEATimingTests(unittest.TestCase):
-    def test_media_heartbeat_45_and_jobs_60_or_120(self):
+    def test_media_heartbeat_45_and_jobs_5_or_120(self):
         import sys
         from unittest.mock import patch
         tree=ast.parse(Path(__file__).with_name('media_worker.py').read_text())
         main=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='main')
         heartbeat=next(n for n in main.body if isinstance(n,ast.FunctionDef) and n.name=='heartbeat')
-        for weekend, expected in [(False,60),(True,120)]:
+        helpers=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('is_market_weekend','media_poll_interval')]
+        for weekend, expected in [(False,5),(True,120)]:
             with tempfile.TemporaryDirectory() as tmp:
                 sleeps=[]
                 def sleep(sec): sleeps.append(sec); raise StopLoop()
@@ -193,7 +194,7 @@ class SidecarAndEATimingTests(unittest.TestCase):
                     market_weekend=lambda:weekend,api=lambda *a:(200,{}),ea_alive=lambda:True,log=MagicMock())
                 env={'os':SimpleNamespace(name='posix'),'threading':SimpleNamespace(Thread=MagicMock()),
                      'read_json':lambda p,d:d,'write_json':MagicMock(),'time':SimpleNamespace(sleep=sleep,time=lambda:0)}
-                exec(compile(ast.Module(body=[main],type_ignores=[]),'media','exec'),env)
+                exec(compile(ast.Module(body=helpers+[main],type_ignores=[]),'media','exec'),env)
                 with patch.dict(sys.modules,{'relay_simple':relay}):
                     with self.assertRaises(StopLoop): env['main']()
                 self.assertEqual(sleeps,[expected])

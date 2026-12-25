@@ -11,7 +11,6 @@ import {
   trend4h,
   findBos,
   bosZones,
-  swings,
   swingPts,
   goldLot,
   type Bar,
