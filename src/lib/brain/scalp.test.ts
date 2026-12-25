@@ -71,7 +71,7 @@ describe("MT5 X DIAB scalp rules", () => {
     const d = decideScalp(base());
     expect(d.reason).toBe("ok");
     expect(d.signal?.side).toBe("long");
-    expect(d.signal?.lot).toBe(0.02);
+    expect(d.signal?.lot).toBe(0.01);
   });
   it("aims at least 2R and rejects a stop outside the real 4% budget", () => {
     const s = decideScalp(base()).signal!;
@@ -100,7 +100,27 @@ import { fitLot as _fitLot } from "./scalp";
 describe("fitLot (max 0.02)", () => {
   it("falls back to 0.01 or rejects when neither fits the budget", () => {
     expect(_fitLot(3, 100, 9)).toBe(0.02);
-    expect(_fitLot(5, 100, 9)).toBe(0.02);
-    expect(_fitLot(10, 100, 9)).toBe(0.02);
+    expect(_fitLot(5, 100, 9)).toBe(0.01);
+    expect(_fitLot(10, 100, 9)).toBe(0);
+  });
+});
+
+describe("owner launch risk", () => {
+  it("gold scalp uses 0.01 lot and about USD 10 initial risk with a 4R target", () => {
+    const s = decideScalp(base()).signal!;
+    expect(SCALP.maxLot).toBe(0.01);
+    expect(s.lot).toBe(0.01);
+    expect(s.riskUsd).toBeCloseTo(10, 1);
+    expect(Math.abs(s.target - s.entry) / s.slPts).toBeCloseTo(4, 2);
+  });
+  it("never admits the minimum lot when it exceeds 4% of real balance", () => {
+    expect(decideScalp(base({ balance: 200 })).signal).toBeNull();
+    expect(_fitLot(10, 100, 40, 0.01)).toBe(0.01);
+    expect(_fitLot(10, 100, 10, 0.01)).toBe(0.01);
+    expect(_fitLot(10, 100, 9.99, 0.01)).toBe(0);
+  });
+  it("rejects invalid budgets and respects broker minimum volume", () => {
+    for (const budget of [NaN, Infinity, 0, -1]) expect(_fitLot(10, 100, budget)).toBe(0);
+    expect(_fitLot(10, 100, 40, 0.01, { tick_size: 0.01, tick_value_loss: 1, digits: 2, volume_min: 0.02, volume_step: 0.01 })).toBe(0);
   });
 });

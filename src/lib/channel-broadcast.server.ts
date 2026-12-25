@@ -248,6 +248,7 @@ export async function broadcastClose(
 export async function observeChannel(db: Db, prev: any, next: any): Promise<void> {
   try {
     if (!next || next.connected === false || !Array.isArray(next.positions)) return;
+    await flushChannelCloses(db);
     const { data: rows, error } = await db
       .from("channel_signals")
       .select("ticket,symbol,side,strategy,lot,entry,sl,current_sl,tp,status,last_broadcast_r,message_id")
@@ -284,14 +285,14 @@ export async function observeChannel(db: Db, prev: any, next: any): Promise<void
             sl: p.sl,
             tp: p.tp,
             lot: p.lot,
-            price: Number(next.positions.find((x: any) => Number(x.ticket) === p.ticket)?.price) || p.entry,
+            price: Number(next.positions.find((x: any) => Number(x.ticket) === p.ticket)?.price_current ?? next.positions.find((x: any) => Number(x.ticket) === p.ticket)?.price) || p.entry,
             profit: Number(next.positions.find((x: any) => Number(x.ticket) === p.ticket)?.profit) || 0,
           });
         }
     }
     for (const s of plan.stops) await broadcastStop(db, s.ticket, s.sl);
     for (const c of plan.closes) {
-      if (c.price !== null) await broadcastClose(db, c.ticket, { price: c.price, reason: c.reason, pnl: c.pnl });
+      if (c.price !== null) await prepareChannelClose(db, c.ticket, { price: c.price, reason: c.reason, pnl: c.pnl });
       else
         await db
           .from("channel_signals")
@@ -338,7 +339,7 @@ export async function prepareChannelOpen(
       event_key: key, event: "snapshot", symbol: s.symbol, ticket: s.ticket,
       created_at: new Date(now).toISOString(),
       context: { ...rowToSignal(signal), lot: signal.lot, price: s.price ?? s.entry,
-        profit: s.profit ?? 0, channel_ticket: s.ticket,
+        profit: s.profit ?? 0, channel_ticket: s.ticket, channel_event: "OPEN", sl_pts: Math.abs(s.entry - (s.sl ?? s.entry)),
         captured_at: new Date(now).toISOString().replace("T", " ").slice(0, 19) },
     });
     if (error && error.code !== "23505") return fallback();
@@ -349,9 +350,90 @@ export async function prepareChannelOpen(
   }
 }
 
-export async function deliverChannelChart(db: Db, ticket: number, photo: Blob): Promise<PublishResult> {
+/** Close waits only for media, never execution. Failed/unavailable charts fall back immediately. */
+export async function prepareChannelClose(
+  db: Db,
+  ticket: number,
+  close: { price: number; reason?: number | null; pnl?: number | null },
+  now = Date.now(),
+): Promise<PublishResult> {
+  try {
+    const { data: row, error } = await db.from("channel_signals").select("*").eq("ticket", ticket).single();
+    if (error || !row) return { sent: false, reason: "unknown_ticket" };
+    const s = rowToSignal(row);
+    const r = rAt(s, close.price);
+    const kind = closeKind(close.reason, r);
+    const closedAt = row.closed_at ?? new Date(now).toISOString();
+    const { error: stored } = await db.from("channel_signals").update({
+      status: "closed", close_price: close.price, realized_pnl: close.pnl ?? null,
+      r_multiple: r, close_kind: kind, closed_at: closedAt, updated_at: new Date(now).toISOString(),
+    }).eq("ticket", ticket);
+    if (stored) return { sent: false, reason: "store_failed" };
+    const fallback = () => publishChannelEvent(db, { ticket, eventKey: "CLOSE", text: closeCaption(s, close.price, kind) });
+    const { data: control } = await db.from("mt5_control").select("channel_broadcast_enabled").eq("id", 1).single();
+    if (!control?.channel_broadcast_enabled || !row.message_id) return fallback();
+    const key = `channel:${ticket}:close`;
+    const { data: job, error: jobError } = await db.from("mt5_media_jobs").select("status,created_at,expires_at")
+      .eq("event_key", key).single();
+    if (jobError && jobError.code !== "PGRST116") return fallback();
+    if (job) {
+      const age = now - Date.parse(job.created_at);
+      if (["failed", "expired", "done"].includes(job.status) || !Number.isFinite(age) || age >= 15_000 ||
+          Date.parse(job.expires_at) <= now) return fallback();
+      return { sent: false, reason: "waiting_chart" };
+    }
+    const { data: settings } = await db.from("mt5_media_settings").select("capabilities,heartbeat_at").eq("id", 1).single();
+    const heartbeat = Date.parse(settings?.heartbeat_at ?? "");
+    if (!settings?.capabilities?.renderer || !Number.isFinite(heartbeat) || now - heartbeat > 60_000) return fallback();
+    const { error: queued } = await db.from("mt5_media_jobs").insert({
+      event_key: key, event: "close", symbol: s.symbol, ticket,
+      created_at: new Date(now).toISOString(),
+      context: { ...s, lot: row.lot, sl_pts: Math.abs(s.entry - (s.sl ?? s.entry)),
+        sl: row.current_sl ?? s.sl, price: close.price, profit: close.pnl ?? 0,
+        channel_ticket: ticket, channel_event: "CLOSE", close_kind: kind,
+        captured_at: closedAt.replace("T", " ").slice(0, 19) },
+    });
+    if (queued && queued.code !== "23505") return fallback();
+    return { sent: false, reason: "waiting_chart" };
+  } catch (e) {
+    console.error("channel close chart queue", String(e).slice(0, 200));
+    return broadcastClose(db, ticket, close);
+  }
+}
+
+/** Closed tickets no longer appear in the open-position plan, so reconcile their persisted media waits. */
+async function flushChannelCloses(db: Db): Promise<void> {
+  const { data: jobs, error } = await db.from("mt5_media_jobs").select("id,ticket,status,context")
+    .like("event_key", "channel:%:close").in("status", ["pending", "leased", "failed", "expired"])
+    .or("result.is.null,result.neq.close text handled").order("created_at").limit(20);
+  if (error) return;
+  for (const job of jobs ?? []) {
+    const price = Number(job.context?.price);
+    if (!(price > 0)) continue;
+    const reason = job.context?.close_kind === "tp" ? 5 : ["sl", "be", "trail"].includes(job.context?.close_kind) ? 4 : null;
+    const result = await prepareChannelClose(db, Number(job.ticket), { price, reason, pnl: job.context?.profit });
+    if (result.sent || ["duplicate", "disabled", "no_entry_post"].includes(result.reason ?? ""))
+      await db.from("mt5_media_jobs").update({ result: "close text handled" }).eq("id", job.id);
+  }
+}
+
+export async function deliverChannelChart(db: Db, ticket: number, photo: Blob, event: "OPEN" | "CLOSE" = "OPEN"): Promise<PublishResult> {
   const { data: row, error } = await db.from("channel_signals").select("*").eq("ticket", ticket).single();
   if (error || !row) return { sent: false, reason: "unknown_ticket" };
+  if (event === "CLOSE") {
+    const price = Number(row.close_price);
+    if (!(price > 0) || row.status !== "closed") return { sent: false, reason: "unconfirmed_close" };
+    if (!row.message_id) return { sent: false, reason: "no_entry_post" };
+    const text = closeCaption(rowToSignal(row), price, row.close_kind);
+    const result = await publishChannelEvent(db, { ticket, eventKey: "CLOSE", photo, text });
+    if (result.sent) {
+      await db.from("channel_signal_events").insert({ ticket, event_key: "CHART_CLOSE", status: "sent", message_id: result.messageId ?? null });
+      return result;
+    }
+    // A timeout text won CLOSE; a late chart gets its own idempotent threaded claim.
+    if (result.reason === "duplicate") return publishChannelEvent(db, { ticket, eventKey: "CHART_CLOSE", photo, text });
+    return result;
+  }
   // OPEN is the same durable claim for the photo and timeout text: only one can win.
   if (!row.message_id) {
     const result = await publishChannelEvent(db, {
@@ -362,7 +444,6 @@ export async function deliverChannelChart(db: Db, ticket: number, photo: Blob): 
     });
     return result;
   }
-  // Late images (or entries already posted by the older version) remain threaded.
   return publishChannelEvent(db, { ticket, eventKey: "CHART_OPEN", photo,
     text: "📸 <b>@FXDIAB</b> · شارت الصفقة المؤكدة\nالصورة للتوضيح؛ مستويات التنفيذ من الوسيط، وقد تتغير بعد التصوير." });
 }

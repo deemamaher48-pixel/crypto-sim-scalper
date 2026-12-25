@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { broadcastClose, broadcastOpen, broadcastStop, deliverChannelChart, prepareChannelOpen } from "./channel-broadcast.server";
+import { broadcastClose, broadcastOpen, broadcastStop, deliverChannelChart, prepareChannelOpen, prepareChannelClose, observeChannel } from "./channel-broadcast.server";
 import { tg, tgMultipart } from "./telegram.server";
 
 let nextId = 500;
@@ -17,6 +17,7 @@ function fakeDb(enabled = true) {
     mt5_control: [{ id: 1, channel_broadcast_enabled: enabled }],
     channel_signals: [],
     channel_signal_events: [],
+    mt5_commands: [],
     mt5_media_jobs: [],
     mt5_media_settings: [{ id: 1, capabilities: { renderer: true }, heartbeat_at: new Date().toISOString() }],
   };
@@ -35,6 +36,12 @@ function fakeDb(enabled = true) {
           filters.push((r) => r[k] === v);
           return q;
         },
+        neq(k: string, v: unknown) { filters.push(r => r[k] !== v); return q; },
+        in(k: string, v: unknown[]) { filters.push(r => v.includes(r[k])); return q; },
+        is(k: string, v: unknown) { filters.push(r => (r[k] ?? null) === v); return q; },
+        like(k: string, v: string) { const re = new RegExp("^" + v.replaceAll("%", ".*") + "$"); filters.push(r => re.test(String(r[k]))); return q; },
+        order() { return q; }, limit() { return q; },
+        or() { return q; },
         single() {
           single = true;
           return q;
@@ -190,5 +197,63 @@ describe("channel broadcaster", () => {
     expect((await prepareChannelOpen(db, sell, now + 20_000)).reason).toBe("duplicate");
     expect(records["channel_signal_events"]?.filter((e) => e.event_key === "OPEN")).toHaveLength(1);
     expect(tg).not.toHaveBeenCalled();
+  });
+});
+
+describe("close chart pipeline", () => {
+  const close = { price: 3671.55, reason: 4, pnl: 33.91 };
+  it("sends a single full close photo threaded under the entry and no duplicate text", async () => {
+    const { db, records } = fakeDb();
+    await broadcastOpen(db, sell);
+    const now = Date.now();
+    expect((await prepareChannelClose(db, sell.ticket, close, now)).reason).toBe("waiting_chart");
+    expect(records["mt5_media_jobs"]?.[0]?.context).toMatchObject({ channel_event: "CLOSE", channel_ticket: sell.ticket, price: close.price });
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).sent).toBe(true);
+    expect((await prepareChannelClose(db, sell.ticket, close, now + 15_000)).reason).toBe("duplicate");
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).reason).toBe("duplicate");
+    expect(tg).toHaveBeenCalledTimes(1);
+    expect(tgMultipart).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(tgMultipart).mock.calls[0]?.[1].get("reply_parameters")).toBe(JSON.stringify({ message_id: 500, allow_sending_without_reply: true }));
+  });
+  it("falls back at 15 seconds even after the ticket leaves the open plan; a late chart replies once", async () => {
+    const { db, records } = fakeDb();
+    await broadcastOpen(db, sell);
+    const now = Date.now();
+    await prepareChannelClose(db, sell.ticket, close, now - 15_000);
+    await observeChannel(db, { positions: [] }, { positions: [], connected: true, deals: [] });
+    expect(records["channel_signal_events"]?.filter(e => e.event_key === "CLOSE")).toHaveLength(1);
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).sent).toBe(true);
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).reason).toBe("duplicate");
+    expect(records["channel_signal_events"]?.map(e => e.event_key)).toEqual(["OPEN", "CLOSE", "CHART_CLOSE"]);
+  });
+  it("falls back immediately without a renderer and queues nothing without an entry or while disabled", async () => {
+    const { db, records } = fakeDb();
+    await broadcastOpen(db, sell);
+    records["mt5_media_settings"] = [];
+    expect((await prepareChannelClose(db, sell.ticket, close)).sent).toBe(true);
+    expect(records["mt5_media_jobs"]).toHaveLength(0);
+    records["mt5_control"]![0].channel_broadcast_enabled = false;
+    expect((await prepareChannelClose(db, sell.ticket, close)).reason).toBe("disabled");
+    const other = fakeDb(); other.records["channel_signals"]?.push({ ...sell });
+    expect((await prepareChannelClose(other.db, sell.ticket, close)).reason).toBe("no_entry_post");
+    expect(other.records["mt5_media_jobs"]).toHaveLength(0);
+  });
+  it("a failed close render falls back on the next snapshot even when it has a failure result", async () => {
+    const { db, records } = fakeDb(); await broadcastOpen(db, sell);
+    await prepareChannelClose(db, sell.ticket, close);
+    Object.assign(records["mt5_media_jobs"]![0], { status: "failed", result: "renderer failed" });
+    await observeChannel(db, null, { connected: true, positions: [] });
+    expect(records["channel_signal_events"]?.some(e => e.event_key === "CLOSE" && e.status === "sent")).toBe(true);
+  });
+  it("never labels an open or unknown ticket chart as a confirmed close", async () => {
+    const { db } = fakeDb(); await broadcastOpen(db, sell);
+    expect((await deliverChannelChart(db, sell.ticket, new Blob(["png"]), "CLOSE")).reason).toBe("unconfirmed_close");
+    expect(tgMultipart).not.toHaveBeenCalled();
+  });
+  it("takes price_current before legacy price when preparing the entry chart", async () => {
+    const { db, records } = fakeDb();
+    records["mt5_commands"]?.push({ status: "executed", action: "SELL", comment: "brain", result: { ticket: sell.ticket } });
+    await observeChannel(db, null, { connected: true, positions: [{ ticket: sell.ticket, symbol: sell.symbol, type: sell.side, price_open: sell.entry, sl: sell.sl, tp: sell.tp, comment: "brain", volume: 0.01, price_current: 3700, price: 9999 }] });
+    expect(records["mt5_media_jobs"]?.[0]?.context.price).toBe(3700);
   });
 });

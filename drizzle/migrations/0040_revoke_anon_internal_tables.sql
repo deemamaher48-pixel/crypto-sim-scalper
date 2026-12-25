@@ -1,0 +1,16 @@
+REVOKE ALL ON TABLE public.mt5_commands, public.mt5_status, public.mt5_control, public.mt5_rate_limits, public.mt5_trade_pnl, public.mt5_media_settings, public.mt5_media_jobs, public.mt5_media_deliveries, public.brain_signals, public.news_calendar_cache, public.telegram_admins, public.api_credentials, public.tg_license_keys, public.tg_subscribers, public.tg_followers FROM anon, authenticated;
+ALTER TABLE public.mt5_commands ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_status ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_control ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_trade_pnl ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_media_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_media_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mt5_media_deliveries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.brain_signals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.news_calendar_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.telegram_admins ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.api_credentials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tg_license_keys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tg_subscribers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tg_followers ENABLE ROW LEVEL SECURITY;

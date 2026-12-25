@@ -256,7 +256,7 @@ export function decide1h(a: {
   const structStop =
     (side === "long" ? Math.min(k.low, zone.bottom) : Math.max(k.high, zone.top)) - d * 0.1 * atr;
   const dist = Math.abs(k.close - structStop);
-  if (dist > HTF.slAtrMax * atr) return { signal: null, reason: "الستوب الهيكلي أعرض من 1.5×ATR" };
+  if (dist > HTF.slAtrMax * atr) return { signal: null, reason: "الستوب الهيكلي أعرض من 2.0×ATR" };
   const slPts = Math.max(dist, HTF.slAtrMin * atr);
   const opp = swings(h1.slice(-60))[side === "long" ? "hi" : "lo"].filter(
     (x) => (x - k.close) * d > 0,

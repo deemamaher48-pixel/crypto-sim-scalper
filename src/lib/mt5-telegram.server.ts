@@ -202,9 +202,10 @@ async function channelPanel(note?: string): Promise<Panel> {
   const c = await control();
   return {
     parse_mode: "HTML",
-    text: `${BRAND} · 📢 <b>قناة @FXDIAB</b>\n${LINE}\nالبث: <b>${c.channel_broadcast_enabled ? "🟢 شغال" : "⏸ معطّل"}</b>\nفتح مؤكد، تأمين وتحديثات كل +0.5R، إغلاق مؤكد، وتنبيهات الأخبار.\nالنص أولاً؛ صورة الشارت تلحقه إذا الوسائط جاهزة.\nتغيير البث ما بيغيّر التداول.${note ? `\n<blockquote>${html(note)}</blockquote>` : ""}`,
+    text: `${BRAND} · 📢 <b>قناة @FXDIAB</b>\n${LINE}\nالبث: <b>${c.channel_broadcast_enabled ? "🟢 شغال" : "⏸ معطّل"}</b>\nفتح مؤكد، تأمين وتحديثات كل +0.5R، إغلاق مؤكد، وتنبيهات الأخبار.\nصورة مع النص إذا وصلت خلال 15 ثانية؛ وإلا يننشر النص وتلحقه الصورة.\nتغيير البث ما بيغيّر التداول.${note ? `\n<blockquote>${html(note)}</blockquote>` : ""}`,
     kb: [
       [{ text: c.channel_broadcast_enabled ? "⏸ تعطيل بث القناة" : "▶ تفعيل بث القناة", callback_data: `mt5:channelset:${c.channel_broadcast_enabled ? "0" : "1"}` }],
+      [{ text: "👁️ معاينة خاصة (على الخاص)", callback_data: "mt5:channelpreview" }],
       [{ text: "🧪 اختبار بث القناة", callback_data: "mt5:channeltestask" }],
       [{ text: "🔄 تحديث", callback_data: "mt5:channel" }, ...back],
     ],
@@ -483,11 +484,20 @@ export async function historyPanel(): Promise<Panel> {
 }
 
 /** Returns a note, or a full view for sub-panels. */
-export async function mt5Action(a: string): Promise<Panel> {
+export async function mt5Action(a: string, adminChatId?: number): Promise<Panel> {
   const d = await db();
   const now = new Date().toISOString();
   const [k, v] = a.split(":");
   if (k === "channel") return channelPanel();
+  if (k === "channelpreview") {
+    if (!adminChatId || !Number.isSafeInteger(adminChatId) || adminChatId <= 0)
+      return channelPanel("⚠️ المعاينة للخاص بالمشرف فقط");
+    const { data: admin, error } = await d.from("telegram_admins").select("chat_id").eq("chat_id", adminChatId).maybeSingle();
+    if (error || !admin) return channelPanel("⚠️ المعاينة للمشرفين فقط");
+    const { channelPreview } = await import("./channel-broadcast.server");
+    const sent = await channelPreview(adminChatId);
+    return channelPanel(sent ? "✅ وصلت المعاينة على الخاص، وما اننشر شيء بالقناة" : "⚠️ المعاينة ما تأكدت؛ افتح البوت على الخاص واضغط /start");
+  }
   if (k === "channelset") {
     if (v !== "0" && v !== "1") return channelPanel("⚠️ زر غير صالح — حدّث اللوحة");
     const enabled = v === "1";

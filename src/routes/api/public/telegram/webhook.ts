@@ -135,7 +135,7 @@ async function handle(u: any) {
             ],
           }
         : d.startsWith("mt5:")
-          ? await M.mt5Action(d.slice(4))
+          ? await M.mt5Action(d.slice(4), fromId)
           : await M.mt5Panel();
   } catch (e) {
     view = await M.mt5Panel(`⚠️ صار خطأ: ${(e as Error).message}`);

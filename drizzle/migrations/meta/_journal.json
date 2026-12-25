@@ -281,6 +281,13 @@
       "when": 1797501322836,
       "tag": "0039_channel_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798219517693,
+      "tag": "0040_revoke_anon_internal_tables",
+      "breakpoints": true
     }
   ]
 }

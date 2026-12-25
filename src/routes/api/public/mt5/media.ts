@@ -211,8 +211,8 @@ async function deliver(request: Request, db: Awaited<ReturnType<typeof bridgeDb>
   // Channel-only job: primary photo+entry caption, or a reply after a text fallback; never owners.
   if (job.context?.channel_ticket && Number(job.context.channel_ticket) === Number(job.ticket)) {
     const { deliverChannelChart } = await import("@/lib/channel-broadcast.server");
-    const result = await deliverChannelChart(db, Number(job.ticket), chart);
-    const done = result.sent || result.reason === "duplicate" || result.reason === "disabled";
+    const result = await deliverChannelChart(db, Number(job.ticket), chart, job.context.channel_event === "CLOSE" || job.event === "close" ? "CLOSE" : "OPEN");
+    const done = result.sent || result.reason === "duplicate" || result.reason === "disabled" || result.reason === "no_entry_post";
     if (done) await db.from("mt5_media_jobs").update({ status: "done", result: "channel chart handled",
       completed_at: new Date().toISOString() }).eq("id", id).eq("status", "leased");
     return Response.json({ ok: done }, { status: done ? 200 : 422 });

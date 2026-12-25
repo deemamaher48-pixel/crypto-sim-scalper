@@ -20,13 +20,15 @@ export async function recordSessionDeals(db: any, payload: any) {
     .in("symbol", [...BOT_SYMBOLS])
     .eq("status", "executed")
     .in("action", ["BUY", "SELL"])
+    .like("comment", "brain%")
     .gte("created_at", c.trading_started_at);
   if (ce) throw ce;
   // Scalp/momentum tickets carry "brain scalp"/"brain mom" comments; their P&L stays out of the swing brakes.
   const strategyOf = new Map<number, "swing" | "scalp" | "momentum">();
   for (const x of cmds ?? []) {
     const t = Number(x.result?.ticket ?? x.ticket);
-    if (t > 0) strategyOf.set(t, strategyOfComment(String(x.comment ?? "")));
+    if (t > 0 && String(x.comment ?? "").startsWith("brain"))
+      strategyOf.set(t, strategyOfComment(String(x.comment)));
   }
   const tickets = [...strategyOf.keys()];
   const { data: prior, error: priorError } = await db

@@ -1,18 +1,17 @@
 // MT5 X DIAB Scalp (pure, metals): M5 entries inside continuous 07-17 UTC hours, always with the 4H (or 1H) bias.
-// Fully isolated from swing: adaptive 0.01–0.02 lot within its own 4% risk budget, own daily limits.
+// Fully isolated from swing: maximum 0.01 lot within its own 4% risk budget, own daily limits.
 // v2 improvements: choppy filter, flexible opposite candles, reversal bonus, 180s entry window.
 import { validInstrument, type BrokerInstrument } from "@/lib/silver-risk";
 import type { BotSymbol } from "@/lib/symbol-config";
 import { atrSeries, swings, swingPts, trend4h, HTF, type Bar, type Side } from "./htf";
 import { keyLevels } from "./confluence";
-import { fibPlan } from "./fib";
 import { crossMetal } from "./cross-metal";
 import { PROFIT, boundedTarget, fixedStopPts } from "./profit-policy";
 import { hourlyBias, hourlyEntryBlock } from "./entry-policy";
 
 export const SCALP = {
   lot: 0.01,
-  maxLot: 0.02, // prefer 0.02; 0.01 fallback has protection without partial close
+  maxLot: 0.01, // owner-approved gold-only scalp cap; existing tickets keep their management
   riskPct: 0.04, // max loss per scalp: 4% of balance (owner choice)
   maxPerDay: 2, // per symbol per UTC day
   maxLossesPerDay: 1, // one losing scalp stops scalping for the rest of the day
@@ -66,12 +65,11 @@ function isChoppy(bars: Bar[]): boolean {
   return atrRecent < 0.6 * atr14;
 }
 
-/** Owner rule: always 0.02 when the broker allows it (fallback 0.01); risk budget no longer shrinks the lot. */
+/** Broker-valid volume within the caller's monetary budget and maximum lot. */
 export function fitLot(slPts: number, v: number, budget: number, maxLot = 0.02, instrument?: BrokerInstrument): number {
-  if (![slPts, v, maxLot].every(Number.isFinite) || slPts <= 0 || v <= 0) return 0;
-  void budget;
+  if (![slPts, v, budget, maxLot].every(Number.isFinite) || slPts <= 0 || v <= 0 || budget <= 0) return 0;
   for (const lot of [0.02, 0.01]) {
-    if (lot > maxLot + 1e-9) continue;
+    if (lot > maxLot + 1e-9 || slPts * v * lot > budget + 1e-9) continue;
     if (instrument && (lot < instrument.volume_min || Math.abs(lot / instrument.volume_step - Math.round(lot / instrument.volume_step)) > 1e-8)) continue;
     return lot;
   }
@@ -244,21 +242,9 @@ export function decideScalp(a: {
   if (rawStructSl > fixed * 1.1) {
     return no(`الذيل المسحوب (${rawStructSl.toFixed(2)}) أوسع من الستوب الثابت`, score);
   }
-  let slPts = Math.max(Math.abs(entry - (ext - d * 0.1 * atr)), SCALP.slAtrMin * atr);
-  
-  const minRR = SCALP.minRR; // 2.0R fixed (high-confidence trades still target full profit)
-  const fib = fibPlan({
-    side,
-    entry,
-    bars: a.m5,
-    atr,
-    structSl: slPts,
-    maxSl: SCALP.slAtrMax * atr,
-    minRR,
-  });
-  const fibSl = fib.slPts;
-  slPts = fixed;
-  why.push(fib.why, `🛑 ستوب ثابت ${fixed.toFixed(a.symbol === "XAGUSD" ? 3 : 2)} (10$ لكل 0.01)`);
+  let slPts = fixed;
+  const minRR = SCALP.minRR;
+  why.push(`🛑 ستوب ثابت ${fixed.toFixed(a.symbol === "XAGUSD" ? 3 : 2)} (10$ على 0.01) · 🏁 خط نهاية 4R + تريل شاندلير 1.5× ATR`);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
@@ -274,7 +260,7 @@ export function decideScalp(a: {
   const riskUsd = v ? slPts * (lot || SCALP.lot) * v : NaN;
   if (!Number.isFinite(riskUsd) || riskUsd <= 0) return no("تعذّر حساب مخاطرة السكالب", score);
   if (!lot) return no(`مخاطرة السكالب ${riskUsd.toFixed(2)}$ أكبر من 4% من الرصيد`, score);
-  why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore}) | RR =${minRR}`);
+  why.push(`⭐ التقييم ${score} (الحد ${SCALP.minScore}) | هدف 4R`);
   return {
     reason: "ok",
     score,

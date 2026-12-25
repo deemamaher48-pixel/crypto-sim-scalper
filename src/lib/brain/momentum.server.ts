@@ -168,6 +168,11 @@ export async function momentumTick(db: any) {
       notes.push(`${tag}: صفقة انفجار مفتوحة — إدارة فقط`);
       continue;
     }
+    // Owner launch rule: existing silver tickets are resolved/managed above; no new silver entry.
+    if ((sym as string) === "XAGUSD") {
+      notes.push(`${tag}: مومنتوم الفضة متوقف (ذهب فقط — قرار الباك تيست)`);
+      continue;
+    }
     // 3) New momentum entry: once per closed M15 bar, inside the first 3 minutes.
     if (c.emergency_stop) {
       notes.push(`${tag}: إيقاف الطوارئ مفعّل`);

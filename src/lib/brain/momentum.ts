@@ -145,7 +145,7 @@ function decideBreakout(a: MomArgs): Decision {
     maxSl: MOMENTUM.slAtrMax * atr,
     minRR: MOMENTUM.minRR,
   });  slPts = fib.slPts;
-  why.push(fib.why);
+  why.push(`${fib.why.split(" · هدف")[0]} · 🏁 هدف 4R + تريل شاندلير 1.5× ATR`);
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,
@@ -225,7 +225,7 @@ function sized(
     intervalSec: 900,
   });
   score += evidence.bonus;
-  why = [...why, fib.why, ...evidence.why];
+  why = [...why, `${fib.why.split(" · هدف")[0]} · 🏁 هدف 4R + تريل شاندلير 1.5× ATR`, ...evidence.why];
   const stop = round(
     (side === "long" ? Math.floor((entry - slPts) / tick) : Math.ceil((entry + slPts) / tick)) *
       tick,

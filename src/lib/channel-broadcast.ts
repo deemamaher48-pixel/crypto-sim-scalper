@@ -33,7 +33,7 @@ const px = (symbol: string, v: number) => code(v.toFixed(digits(symbol)));
 const signed = (v: number, d = 2) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(d)}`;
 const head = (s: ChannelSignal) =>
   `${s.symbol === "XAGUSD" ? "🥈" : "🥇"} <b>${html(s.symbol)}</b>  ·  ${s.side === "BUY" ? "🟢 <b>BUY</b>" : "🔴 <b>SELL</b>"}`;
-const foot = (s: ChannelSignal) => `<i>تنفيذ حقيقي مؤكَّد من الوسيط · #${s.ticket}</i>\n@XDIAB_BOT ┃ @FXDIAB`;
+const foot = (s: ChannelSignal) => `<i>تنفيذ حقيقي مؤكَّد من الوسيط · #${s.ticket}</i>\n🤖 @XDIAB_BOT | 📢 @FXDIAB`;
 
 /** Initial risk as a price distance; null when the entry stop is unknown. */
 export function riskOf(s: Pick<ChannelSignal, "entry" | "sl">): number | null {
@@ -88,6 +88,7 @@ export function openCaption(s: ChannelSignal): string {
     `🎯 Entry: ${px(s.symbol, s.entry)}`,
     `🛑 SL: ${ok(s.sl) ? px(s.symbol, s.sl) : "—"}${riskPts ? `  (−${riskPts} pts)` : ""}`,
     `🏁 TP: ${ok(s.tp) ? px(s.symbol, s.tp) : "—"}${rr !== null ? `  (${rr.toFixed(1)}R)` : ""}`,
+    `📏 مخاطرة البداية (1R): ${riskPts ? `${riskPts} pts` : "غير متاحة"}`,
     LINE,
     foot(s),
   ].join("\n");

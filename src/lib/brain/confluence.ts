@@ -196,11 +196,6 @@ const why: string[] = [];
   let slPts = Math.abs(entry - structStop);
   if (slPts > HTF.slAtrMax * atr) return no("الستوب الهيكلي أوسع من الحد المسموح", score);
   slPts = Math.max(slPts, HTF.slAtrMin * atr);
-  const opp = swings(a.h1.slice(-60))[side === "long" ? "hi" : "lo"].filter(
-    (x) => (x - entry) * d > 0,
-  );
-  const liq = opp.length ? (side === "long" ? Math.min(...opp) : Math.max(...opp)) : null;
-  const tgtDist = liq != null ? Math.abs(liq - entry) : HTF.minRR * slPts;
   const silver = a.symbol === "XAGUSD";
   if (silver && !validInstrument(a.instrument))
     return no("مواصفات عقد الفضة غير واصلة من MT5", score);
