@@ -103,21 +103,39 @@ describe("durable cross-strategy admission", () => {
   });
 });
 
-describe("strategy-scoped swing conflict admission", () => {
-  it.each(["scalp", "momentum"] as const)("blocks %s and records the precise reason", async (strategy) => {
-    const { db, rows, position } = database(); position(101);
-    rows['brain_signals']![0].strategy = "swing";
-    const publish = vi.fn(async () => {}), blocked = vi.fn();
-    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, strategy, blocked)).toBe(false);
-    expect(publish).not.toHaveBeenCalled();
-    expect(blocked).toHaveBeenCalledWith("blocked_opposite_unsecured_swing");
+describe("one bot direction per metal", () => {
+  const strategies = ["swing", "momentum", "scalp"];
+  it.each(strategies)("an open %s blocks the opposite side, even secured in profit", async (strategy) => {
+    for (const sl of [101, 100, 95]) {
+      const { db, rows, position } = database(); position(sl);
+      rows['brain_signals']![0].strategy = strategy;
+      const publish = vi.fn(async () => {}), blocked = vi.fn();
+      expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, blocked)).toBe(false);
+      expect(publish).not.toHaveBeenCalled();
+      expect(blocked).toHaveBeenCalledWith("opposite_position_open");
+    }
   });
-  it("allows a protected opposite swing and keeps swing/news admission unchanged", async () => {
-    const { db, rows, position } = database(); position(100);
-    rows['brain_signals']![0].strategy = "swing";
-    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, "scalp")).toBe(true);
-    rows['mt5_status']![0].payload.positions[0].sl = 101;
+  it.each(["pending", "leased", "unknown"])("a %s opposite order blocks before MT5 confirms it", async (state) => {
+    const { db, rows } = database();
+    rows['brain_signals']!.push({ symbol: "XAUUSD", side: "short", strategy: "momentum", execution_mode: "live", created_at: START, outcome: null, command_id: "first" });
+    rows['mt5_commands']!.push({ id: "first", status: state });
+    const publish = vi.fn(async () => {});
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, publish)).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  });
+  it("reopens the opposite side only after the broker ledger confirms the close", async () => {
+    const { db, rows, position } = database(); position(95);
+    rows['mt5_status']![0].payload.positions = [];
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {})).toBe(false);
+    rows['mt5_trade_pnl']!.push({ session_started_at: START, ticket: 1 });
     expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {})).toBe(true);
+  });
+  it("ignores an opposite manual ticket, the other metal, and an open position for news", async () => {
+    const manual = database();
+    manual.rows['mt5_status']![0].payload.positions.push({ ticket: 999, symbol: "XAUUSD.INZO", type: "SELL", price_open: 100, sl: 101 });
+    expect(await withCoordinatedEntry(manual.db, "XAUUSD", "long", START, async () => {})).toBe(true);
+    const { db, position } = database(); position(101);
+    expect(await withCoordinatedEntry(db, "XAGUSD", "long", START, async () => {})).toBe(true);
     expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, true)).toBe(true);
   });
   it("serializes opposite-side publications on one metal without a timed cooldown", async () => {
@@ -125,7 +143,7 @@ describe("strategy-scoped swing conflict admission", () => {
     const publish = vi.fn(async () => {});
     const results = await Promise.all([
       withCoordinatedEntry(db, "XAUUSD", "short", START, publish),
-      withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, "momentum"),
+      withCoordinatedEntry(db, "XAUUSD", "long", START, publish),
     ]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(publish).toHaveBeenCalledTimes(1);
@@ -138,24 +156,24 @@ describe("P8 observational entry hooks", () => {
     const { db, position } = database(); position(101);
     const publish = vi.fn(async () => {});
     const observe = vi.fn(async () => { throw new Error("observation offline"); });
-    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, publish, false, undefined, undefined, observe)).toBe(false);
+    expect(await withCoordinatedEntry(db, "XAUUSD", "short", START, publish, false, undefined, observe)).toBe(false);
     expect(observe).toHaveBeenCalledWith("same_side_unsecured");
     expect(publish).not.toHaveBeenCalled();
   });
   it("records the coordinated news gate without changing its original failure", async () => {
     const { db } = database(); const publish = vi.fn(async () => {}), observe = vi.fn(async () => {});
     vi.mocked(newsEntryBlock).mockResolvedValue("حماية الأخبار");
-    await expect(withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, undefined, undefined, observe)).rejects.toThrow("حماية الأخبار");
+    await expect(withCoordinatedEntry(db, "XAUUSD", "long", START, publish, false, undefined, observe)).rejects.toThrow("حماية الأخبار");
     expect(observe).toHaveBeenCalledWith("news_freeze"); expect(publish).not.toHaveBeenCalled();
   });
-  it("records the opposite swing without misclassifying lease contention", async () => {
-    const { db, rows, position } = database(); position(101); rows['brain_signals']![0].strategy = "swing";
+  it("records the opposite position without misclassifying lease contention", async () => {
+    const { db, rows, position } = database(); position(95); rows['brain_signals']![0].strategy = "momentum";
     const observe = vi.fn(async () => {});
-    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, "scalp", undefined, observe)).toBe(false);
-    expect(observe).toHaveBeenCalledWith("opposite_swing_unsecured");
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, undefined, observe)).toBe(false);
+    expect(observe).toHaveBeenCalledWith("opposite_position_open");
     rows['mt5_rate_limits']!.push({ bucket: `entry:coord:${START}:XAUUSD`, window_start: new Date().toISOString() });
     observe.mockClear();
-    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, "scalp", undefined, observe)).toBe(false);
+    expect(await withCoordinatedEntry(db, "XAUUSD", "long", START, async () => {}, false, undefined, observe)).toBe(false);
     expect(observe).not.toHaveBeenCalled();
   });
 });

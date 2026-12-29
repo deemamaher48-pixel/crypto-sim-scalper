@@ -1,5 +1,6 @@
 /** Observational only. Never imported by pure trading engines. */
 export const REJECTION_AR: Record<string, string> = {
+  opposite_position_open: 'توجد صفقة بوت مفتوحة بالاتجاه المعاكس على نفس المعدن',
   opposite_swing_unsecured: 'سوينغ معاكس لسا مو مؤمّن',
   momentum_other_metal_open: 'مومنتم مفتوح على المعدن الآخر',
   same_side_unsecured: 'صفقة بنفس الاتجاه لسا مو مؤمّنة',

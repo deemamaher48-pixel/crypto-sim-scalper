@@ -1,3 +1,4 @@
+import { REJECTION_AR } from "@/lib/p8-monitor";
 import { recordRejection, observeCandidate } from "@/lib/p8-monitor.server";
 import { chandelierBars, chandelierParams, chandelierStop } from "./profit-policy";
 import { sendManagedStop } from "./stop-manager.server";
@@ -458,8 +459,9 @@ export async function brainShadowTick(db: any) {
         }
       };
       if (live) {
-        if (!await withCoordinatedEntry(db, sym, s.side, state.started, publish, false, undefined, undefined, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
-          await status("انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق");
+        let blocked = "";
+        if (!await withCoordinatedEntry(db, sym, s.side, state.started, publish, false, (reason) => { blocked = reason; }, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
+          await status(REJECTION_AR[blocked] ?? "انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق");
           continue;
         }
       } else await publish();

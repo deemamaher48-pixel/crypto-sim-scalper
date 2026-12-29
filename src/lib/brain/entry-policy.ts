@@ -53,10 +53,9 @@ export function unprotectedSameSide(positions: CoordinatedPosition[], symbol: st
   return positions.some((p) => symbolOf(p.symbol) === symbolOf(symbol) && p.side === side &&
     (!(p.entry > 0) || !(p.sl > 0) || (p.sl - p.entry) * d < 0));
 }
-/** Only scalp/momentum yield to an opposite swing until its actual broker stop is secured. */
-export function unprotectedOppositeSwing(positions: CoordinatedPosition[], symbol: string, side: Side): boolean {
-  return positions.some((p) => p.strategy === "swing" && symbolOf(p.symbol) === symbolOf(symbol) &&
-    p.side !== side && (!(p.entry > 0) || !(p.sl > 0) || (p.sl - p.entry) * (p.side === "long" ? 1 : -1) < 0));
+/** One direction per metal: any opposite bot ticket blocks, whatever its strategy or stop. */
+export function hasOppositePosition(positions: CoordinatedPosition[], symbol: string, side: Side): boolean {
+  return positions.some((p) => symbolOf(p.symbol) === symbolOf(symbol) && p.side !== side);
 }
 /** Smart entry guards (owner): reject suicidal stops, buying a climax top / selling a
  * capitulation low, and re-riding a wave that just paid its target without a real pullback. */

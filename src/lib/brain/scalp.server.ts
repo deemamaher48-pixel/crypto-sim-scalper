@@ -1,8 +1,9 @@
+import { REJECTION_AR } from "@/lib/p8-monitor";
 import { recordRejection, observeCandidate } from "@/lib/p8-monitor.server";
 import { quotaStart } from "@/lib/trading-session";
 import { outcomeOfPnl } from "./htf";
 // MT5 X DIAB Scalp runner (metals, M5). Isolated from the swing runner: own signals (strategy "scalp"), own
-// switch (scalp_enabled), own limits and P&L; it never reads or blocks swing positions, and swing never blocks it.
+// switch (scalp_enabled), own limits and P&L; only entry-policy coordinates exposure with the other runners.
 import { decideScalp, SCALP, fitLot, valuePerLot } from "@/lib/brain/scalp";
 import { crossMetalStillFresh, freshMetalCandles } from "./cross-metal";
 import { shadowOutcome } from "@/lib/brain/htf";
@@ -309,8 +310,8 @@ export async function scalpTick(db: any) {
     };
     if (live) {
       let blocked = "";
-      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, "scalp", (reason) => { blocked = reason; }, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
-        notes.push(blocked ? `${tag}: ${blocked} — انتظار تأمين السوينغ المعاكس` : `${tag}: انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق`);
+      if (!await withCoordinatedEntry(db, sym, s.side, started, publish, false, (reason) => { blocked = reason; }, (reason) => recordRejection(db, observed, reason, { source: "cloud" }))) {
+        notes.push(`${tag}: ${REJECTION_AR[blocked] ?? "انتظار تأمين الصفقة بنفس الاتجاه أو تأكيد الأمر السابق"}`);
         continue;
       }
     } else await publish();

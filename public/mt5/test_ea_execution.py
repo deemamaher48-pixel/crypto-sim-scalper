@@ -43,4 +43,46 @@ assert(JsonEscape("a\\b\"c\n") == "a\\\\b\\\"c\\n");
             subprocess.run(['g++',str(path/'logic.cpp'),'-o',str(path/'logic')],check=True,capture_output=True)
             subprocess.run([str(path/'logic')],check=True,capture_output=True)
 
+    def test_opposite_bot_position_blocks_every_strategy(self):
+        source = Path(__file__).with_name('SimpleBridge.mq5').read_text()
+        guard = re.search(r'bool OppositeBotPositionOpen\(.*?\n}', source, re.S)
+        call = re.search(r'if \((StringFind\(cmt, "brain"\) == 0 && OppositeBotPositionOpen\(sym, buy\))\) \{ '
+                         r'Reply\(id, false, 0, 0, "opposite_position_open"\); return; }', source)
+        self.assertIsNotNone(guard); self.assertIsNotNone(call)
+        self.assertLess(source.index('"same_side_unsecured"'), call.start())
+        self.assertLess(call.start(), source.index('trade.Buy('))
+        code = r'''
+#include <string>
+#include <vector>
+using string = std::string;
+int POSITION_COMMENT=0, POSITION_TYPE=1, POSITION_TYPE_BUY=2;
+struct P { string sym, comment; bool buy; }; std::vector<P> book; int at=0;
+int PositionsTotal(){return (int)book.size();}
+string PositionGetSymbol(int i){at=i;return book[i].sym;}
+string PositionGetString(int){return book[at].comment;}
+long PositionGetInteger(int){return book[at].buy?2:3;}
+int StringFind(const string& s,const string& w){size_t p=s.find(w);return p==string::npos?-1:(int)p;}
+''' + guard.group() + r'''
+bool blocked(string cmt, string sym, bool buy){ return ''' + call.group(1) + r'''; }
+int main(){
+  for (string open : {"brain fvg", "brain mom", "brain scalp"}) for (string next : {"brain ob", "brain mom", "brain scalp"}) {
+    book = {{"XAUUSD", open, false}};
+    if (!blocked(next, "XAUUSD", true)) return 1;
+    if (blocked(next, "XAUUSD", false)) return 2;
+    if (blocked(next, "XAGUSD", true)) return 3;
+    book[0].buy = true;
+    if (!blocked(next, "XAUUSD", false)) return 4;
+  }
+  book = {{"XAUUSD", "manual", false}, {"XAUUSD", "", false}, {"XAUUSD", "test manual", false}};
+  if (blocked("brain scalp", "XAUUSD", true)) return 5;
+  book.push_back({"XAUUSD", "brain mom", false});
+  if (blocked("test manual", "XAUUSD", true)) return 6;
+  if (!blocked("brain scalp", "XAUUSD", true)) return 7;
+}
+'''
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root); (path/'net.cpp').write_text(code)
+            subprocess.run(['g++', str(path/'net.cpp'), '-o', str(path/'net')], check=True, capture_output=True)
+            subprocess.run([str(path/'net')], check=True)
+
 if __name__ == '__main__': unittest.main()

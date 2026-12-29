@@ -1,3 +1,4 @@
+// SimpleBridge v18.3: one bot direction per metal; any opposite bot ticket blocks a new entry, secured or not.
 // SimpleBridge v18.2 (P8 Smart Sync): synchronized timing; entry slippage still compares Bid to Bid.
 // SimpleBridge v18 (P8): stop-relative slippage cap, one momentum ticket across metals, no scalp/momentum against an unsecured swing.
 // SimpleBridge v17: resolves broker metal names, single instance, atomic command claim/reply, id replay cache.
@@ -141,6 +142,17 @@ bool UnprotectedSameSide(string sym, bool buy) {
       if (existingBuy != buy) continue;
       double entry = PositionGetDouble(POSITION_PRICE_OPEN), sl = PositionGetDouble(POSITION_SL);
       if (sl <= 0 || (buy ? sl < entry : sl > entry)) return true;
+   }
+   return false;
+}
+
+// v18.3: one direction per metal across all bot strategies; manual trades are ignored.
+bool OppositeBotPositionOpen(string sym, bool buy) {
+   for (int i = PositionsTotal() - 1; i >= 0; i--) {
+      if (PositionGetSymbol(i) != sym) continue;
+      if (StringFind(PositionGetString(POSITION_COMMENT), "brain") != 0) continue;
+      bool existingBuy = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
+      if (existingBuy != buy) return true;
    }
    return false;
 }
@@ -318,6 +330,7 @@ void Handle(string cmdFile) {
       if (CountOn(sym, StrategyOf(cmt)) >= MaxPositions) { Reply(id, false, 0, 0, "already_open"); return; }
       bool buy = act == "BUY";
       if (StringFind(cmt, "brain") == 0 && UnprotectedSameSide(sym, buy)) { Reply(id, false, 0, 0, "same_side_unsecured"); return; }
+      if (StringFind(cmt, "brain") == 0 && OppositeBotPositionOpen(sym, buy)) { Reply(id, false, 0, 0, "opposite_position_open"); return; }
       int strat = StringFind(cmt, "brain") == 0 ? StrategyOf(cmt) : -1;
       if (strat == 2 && MomentumOpenAnywhere()) { Reply(id, false, 0, 0, "momentum_other_metal_open"); return; }
       if ((strat == 1 || strat == 2) && UnprotectedOppositeSwing(sym, buy)) { Reply(id, false, 0, 0, "opposite_swing_unsecured"); return; }

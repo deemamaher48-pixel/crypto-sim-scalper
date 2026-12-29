@@ -1,12 +1,12 @@
 import { entryDataBlock } from "@/lib/mt5-entry-safety";
 import type { BotSymbol } from "@/lib/symbol-config";
 import type { Bar, Side } from "./htf";
-import { overextendedBlock, postTargetBlock, SMART, stopCapBlock, unprotectedSameSide, unprotectedOppositeSwing, type CoordinatedPosition } from "./entry-policy";
+import { overextendedBlock, postTargetBlock, SMART, stopCapBlock, hasOppositePosition, unprotectedSameSide, type CoordinatedPosition } from "./entry-policy";
 import { newsEntryBlock } from "./news-protocol.server";
 
 /** Exposure is re-read while a uniquely inserted database lease is held through publication.
  * Release after publication: secured trades do not suffer an arbitrary timed cooldown. */
-export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Side, started: string, publish: () => Promise<void>, news = false, strategy?: "scalp" | "momentum", onBlocked?: (reason: string) => void, observe?: (reason: string) => Promise<void>): Promise<boolean> {
+export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Side, started: string, publish: () => Promise<void>, news = false, onBlocked?: (reason: string) => void, observe?: (reason: string) => Promise<void>): Promise<boolean> {
   const bucket = `entry:coord:${started}:${symbol}`;
   const token = new Date().toISOString();
   const { error: pruneError } = await db.from("mt5_rate_limits").delete().eq("bucket", bucket)
@@ -16,7 +16,7 @@ export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Sid
   if (leaseError?.code === "23505") return false;
   if (leaseError) throw leaseError;
   try {
-    if (!await exposureAllowsEntry(db, symbol, side, started, !news && strategy != null, onBlocked, observe)) return false;
+    if (!await exposureAllowsEntry(db, symbol, side, started, news, onBlocked, observe)) return false;
     const block = await newsEntryBlock(news);
     if (block) { await safeObserve(observe, "news_freeze"); throw new Error(block); }
     await publish();
@@ -27,14 +27,14 @@ export async function withCoordinatedEntry(db: any, symbol: BotSymbol, side: Sid
   }
 }
 
-async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, started: string, guardSwing: boolean, onBlocked?: (reason: string) => void, observe?: (reason: string) => Promise<void>): Promise<boolean> {
+async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, started: string, news: boolean, onBlocked?: (reason: string) => void, observe?: (reason: string) => Promise<void>): Promise<boolean> {
   const { data: st, error: stError } = await db.from("mt5_status").select("payload,updated_at").eq("id", 1).maybeSingle();
   if (stError || entryDataBlock(st, Date.now())) return false;
   const { data: signals, error } = await db.from("brain_signals")
     .select("command_id,broker_ticket,side,strategy").eq("symbol", symbol)
     .eq("execution_mode", "live").gte("created_at", started).is("outcome", null).limit(100);
   if (error) throw error;
-  const relevant = (signals ?? []).filter((s: any) => s.side === side || (guardSwing && s.strategy === "swing"));
+  const relevant = signals ?? [];
   const ids = relevant.map((s: any) => s.command_id).filter(Boolean);
   const positions: CoordinatedPosition[] = [];
   if (ids.length) {
@@ -62,9 +62,9 @@ async function exposureAllowsEntry(db: any, symbol: BotSymbol, side: Side, start
         entry: Number(pos.price_open), sl: Number(pos.sl) });
     }
   }
-  if (guardSwing && unprotectedOppositeSwing(positions, symbol, side)) {
-    onBlocked?.("blocked_opposite_unsecured_swing");
-    await safeObserve(observe, "opposite_swing_unsecured");
+  if (!news && hasOppositePosition(positions, symbol, side)) {
+    onBlocked?.("opposite_position_open");
+    await safeObserve(observe, "opposite_position_open");
     return false;
   }
   if (unprotectedSameSide(positions, symbol, side)) {

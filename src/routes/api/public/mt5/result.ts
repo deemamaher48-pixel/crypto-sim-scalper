@@ -119,7 +119,7 @@ export const Route = createFileRoute("/api/public/mt5/result")({
               const rejectionReason = String(r.error ?? "").split(" ")[0] ?? "";
               // Existing failure alert remains the single Telegram notice; this sink is isolated.
               if (["BUY", "SELL"].includes(c.action) && String(c.comment ?? "").startsWith("brain") &&
-                  ["slippage_guard_exceeded", "spread_wide", "momentum_other_metal_open", "opposite_swing_unsecured"].includes(rejectionReason)) {
+                  ["slippage_guard_exceeded", "spread_wide", "momentum_other_metal_open", "opposite_swing_unsecured", "opposite_position_open"].includes(rejectionReason)) {
                 try {
                   const { data: signal } = await db.from("brain_signals").select("symbol,strategy,side,entry,sl_pts,bar_time").eq("command_id", c.id).maybeSingle();
                   if (signal) {

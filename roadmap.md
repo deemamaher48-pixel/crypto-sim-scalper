@@ -5,4 +5,7 @@
 - [x] Revoke client access to internal tables, keeping RLS and privileged server access.
 - [x] Checks: Vitest 360/360; Pytest 40/40 (+3 subtests); latest platform type/build check OK. Verified changes prepared for commit.
 - [ ] VPS installation and owner private preview await owner action; public broadcasting stays off.
-- [ ] GitHub main and existing Cloudflare deployment verification await platform synchronization after commit.
+- [x] Previous update (304c7c1) reached GitHub main and its Cloudflare deployment succeeded.
+- [x] One bot direction per metal in the cloud and EA v18.3; Vitest 365/365, Pytest 41/41, typecheck OK.
+- [ ] Cloudflare deployment of the one-direction rule awaits platform synchronization after commit.
+- [ ] Owner installs and compiles SimpleBridge v18.3 on the VPS.

@@ -46,5 +46,5 @@
 - Emergency stop blocks only BUY/SELL (/pending + relay); expired commands swept at /pending and bot-tick.
 - Missed profits: display-only src/lib/telegram-missed.ts, never in the ledger/risk — keeps it truthful.
 
-- Scalp/momentum admission checks opposite unresolved swing exposure against broker-confirmed stops under a per-metal publication lease; swing/news admission rules are unchanged.
+- One bot direction per metal, enforced in cloud and EA (src/lib/brain/AGENTS.md) — strategies must not bet against each other.
 - Entry planned price travels via ptsTag/parsePts and relay planned_entry as candle Bid; EA compares fresh Bid for both sides with its stop-relative cap, while BUY execution uses Ask and spread is guarded separately — avoids counting spread as adverse movement.
