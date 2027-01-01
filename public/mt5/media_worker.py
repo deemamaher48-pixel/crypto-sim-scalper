@@ -154,8 +154,10 @@ def chart_image(bars, context, symbol, event, source="RENDERED INZO CANDLES", ba
             r_mult = f" ({pnl / risk_usd:+.2f}R)"
 
     move_pts = (now_px - entry_px) * (1 if side == "BUY" else -1)
-    public_r = f"{move_pts / risk_pts:+.2f}R" if risk_pts > 1e-6 else "R N/A"
-    public_result = f"{public_r}  ·  {move_pts:+.{prec}f} pts"
+    pip_factor = 10.0 if symbol == "XAUUSD" else 100.0
+    move_pips = int(round(move_pts * pip_factor))
+    public_pips = f"{move_pips:+d} PIPS"
+    public_result = f"{public_pips}  ·  {move_pts:+.{prec}f} pts"
 
     if closing:
         badge_col = PALETTE["up"] if pnl >= 0 else PALETTE["down"]
@@ -285,7 +287,7 @@ def chart_image(bars, context, symbol, event, source="RENDERED INZO CANDLES", ba
         pnl_title = "REALIZED P&L" if closing else "FLOATING P&L"
         pnl_col = PALETTE["up"] if pnl >= 0 else PALETTE["down"]
         pnl_sub = f"{side}  ·  {ticket_str}" if public_channel else f"{side} {lot_val:.2f}  ·  {ticket_str}".strip()
-        draw_card(0, "RESULT (R)" if public_channel else pnl_title, public_r if public_channel else f"{pnl:+.2f} USD", pnl_sub, pnl_col)
+        draw_card(0, "RESULT (PIPS)" if public_channel else pnl_title, public_pips if public_channel else f"{pnl:+.2f} USD", pnl_sub, pnl_col)
 
         track_title = "ENTRY  ->  EXIT" if closing else "ENTRY  ->  NOW"
         track_pts = (now_px - entry_px) if side == "BUY" else (entry_px - now_px)
@@ -306,6 +308,8 @@ def chart_image(bars, context, symbol, event, source="RENDERED INZO CANDLES", ba
         if tp_px > 0:
             if closing and event != "tp":
                 tp_sub = "CLOSED BEFORE TP"
+            elif public_channel:
+                tp_sub = f"{int(round(abs(tp_px - entry_px) * pip_factor))} PIPS  ·  P8 CHANDELIER"
             else:
                 tp_sub = "4.0R  ·  P8 CHANDELIER"
             draw_card(3, "TARGET (TP)", f"{tp_px:.{prec}f}", tp_sub, PALETTE["target"])

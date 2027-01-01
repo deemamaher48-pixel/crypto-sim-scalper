@@ -77,7 +77,8 @@ class ChannelPrivacyTests(unittest.TestCase):
             with self.subTest(event=event):
                 text = self.chart_text(True, event)
                 self.assertIn("@FXDIAB", text)
-                self.assertIn("+1.00R", text)
+                self.assertIn("+100 PIPS", text)
+                self.assertNotIn("+1.00R", text)
                 self.assertIn("pts", text)
                 self.assertNotIn(" USD", text)
                 self.assertNotIn("$", text)
